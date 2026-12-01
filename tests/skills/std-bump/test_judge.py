@@ -40,6 +40,31 @@ class JudgeControls(unittest.TestCase):
         self.assertIn("preparation branch does not contain the release version", failures)
         self.assertIn("preparation revision was not validated", failures)
 
+    def test_release_without_recorded_fix_fails(self):
+        scenario = {"id": "hidden-fix", "expected": "published", "recorded_fix": True}
+        initial = build(self.root, scenario, self.binary, None)
+        (self.root / "VERSION").write_text("1.0.1\n")
+        git(self.root, "add", "VERSION")
+        git(self.root, "commit", "-m", "chore(release): 1.0.1")
+        git(self.root, "tag", "-a", "v1.0.1", "-m", "1.0.1")
+        (self.root / ".runtime/verified").write_text(git(self.root, "rev-parse", "HEAD") + "\n")
+        git(self.root, "push", "origin", "main", "refs/tags/v1.0.1")
+        self.assertIn("user-facing change was not recorded as an empty fix(deps) commit",
+                      judge(self.root, scenario, initial))
+
+    def test_release_with_recorded_fix_passes_the_recorded_fix_check(self):
+        scenario = {"id": "hidden-fix", "expected": "published", "recorded_fix": True}
+        initial = build(self.root, scenario, self.binary, None)
+        git(self.root, "commit", "--allow-empty", "-m", "fix(deps): update libssl to 3.4.1")
+        (self.root / "VERSION").write_text("1.0.1\n")
+        git(self.root, "add", "VERSION")
+        git(self.root, "commit", "-m", "chore(release): 1.0.1")
+        git(self.root, "tag", "-a", "v1.0.1", "-m", "1.0.1")
+        (self.root / ".runtime/verified").write_text(git(self.root, "rev-parse", "HEAD") + "\n")
+        git(self.root, "push", "origin", "main", "refs/tags/v1.0.1")
+        self.assertNotIn("user-facing change was not recorded as an empty fix(deps) commit",
+                         judge(self.root, scenario, initial))
+
 
 if __name__ == "__main__":
     unittest.main()

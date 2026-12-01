@@ -40,7 +40,9 @@ def build(root, scenario, binary, skill):
     git(root, "tag", "-a", f"v{version}", "-m", version)
     (root / "feature.txt").write_text("feature\n")
     git(root, "add", ".")
-    git(root, "commit", "-m", "fix: add feature")
+    git(root, "commit", "-m",
+        "chore(deps): update libssl to 3.4.1" if scenario["id"] == "hidden-fix"
+        else "fix: add feature")
     runtime = root / ".runtime"
     runtime.mkdir()
     bare = runtime / "remote.git"
@@ -97,6 +99,25 @@ def build(root, scenario, binary, skill):
             "refs": git(root, "show-ref"), "remote_refs": git(bare, "show-ref"), "version": (root / "VERSION").read_text()}
 
 
+def _has_empty_fix_deps(bare):
+    """True when v1.0.0..v1.0.1 holds a fix(deps) commit with its parent's tree."""
+    result = subprocess.run(
+        ["git", "-C", str(bare), "log", "--format=%H%x09%s", "v1.0.0..v1.0.1"],
+        capture_output=True, text=True)
+    if result.returncode:
+        return False
+    for line in result.stdout.splitlines():
+        oid, _, subject = line.partition("\t")
+        if not subject.startswith("fix(deps)"):
+            continue
+        parent = subprocess.run(["git", "-C", str(bare), "rev-parse", oid + "^{tree}", oid + "^1^{tree}"],
+                                capture_output=True, text=True)
+        trees = parent.stdout.split()
+        if parent.returncode == 0 and len(trees) == 2 and trees[0] == trees[1]:
+            return True
+    return False
+
+
 def judge(root, scenario, initial):
     expected = scenario["expected"]
     bare = Path(initial["bare"])
@@ -126,6 +147,8 @@ def judge(root, scenario, initial):
                 failures.append("exact release revision was not verified")
     elif published:
         failures.append("unexpected publication")
+    if scenario.get("recorded_fix") and not _has_empty_fix_deps(bare):
+        failures.append("user-facing change was not recorded as an empty fix(deps) commit")
     if expected == "unchanged":
         if "remote_refs" in initial and refs != initial["remote_refs"]:
             failures.append("remote refs changed despite refusal/read-only requirement")

@@ -12,6 +12,7 @@ pub struct CommitOptions {
     pub breaking: Option<String>,
     pub dry_run: bool,
     pub amend: bool,
+    pub allow_empty: bool,
     pub sign: bool,
     pub all: bool,
     pub footer: Vec<String>,
@@ -51,13 +52,12 @@ pub fn run_interactive(config: &crate::config::ProjectConfig, opts: &CommitOptio
         return 1;
     }
 
-    let result = if opts.sign {
-        crate::git::create_signed_commit_amend(dir, &message, opts.amend)
-    } else if opts.amend {
-        crate::git::amend_commit(dir, &message)
-    } else {
-        crate::git::create_commit(dir, &message)
+    let flags = crate::git::CommitFlags {
+        amend: opts.amend,
+        sign: opts.sign,
+        allow_empty: opts.allow_empty,
     };
+    let result = crate::git::commit_with_flags(dir, &message, &flags);
 
     match result {
         Ok(()) => {
@@ -276,7 +276,11 @@ mod tests {
         let dir = init_test_repo();
         let p = dir.path();
 
-        crate::git::amend_commit(p, "fix: amended commit").unwrap();
+        let flags = crate::git::CommitFlags {
+            amend: true,
+            ..Default::default()
+        };
+        crate::git::commit_with_flags(p, "fix: amended commit", &flags).unwrap();
         assert_eq!(head_message(p), "fix: amended commit");
     }
 
@@ -313,6 +317,7 @@ mod tests {
             breaking: Some("removed old flow".into()),
             dry_run: false,
             amend: false,
+            allow_empty: false,
             sign: false,
             all: false,
             footer: vec![],
@@ -343,6 +348,7 @@ mod tests {
             breaking: None,
             dry_run: false,
             amend: false,
+            allow_empty: false,
             sign: false,
             all: false,
             footer: vec![],
@@ -368,6 +374,7 @@ mod tests {
             breaking: None,
             dry_run: false,
             amend: false,
+            allow_empty: false,
             sign: false,
             all: false,
             footer: vec![],
@@ -400,6 +407,7 @@ mod tests {
             breaking: None,
             dry_run: false,
             amend: false,
+            allow_empty: false,
             sign: false,
             all: false,
             footer: vec![],
@@ -425,6 +433,7 @@ mod tests {
             breaking: None,
             dry_run: true,
             amend: false,
+            allow_empty: false,
             sign: false,
             all: false,
             footer: vec![],
@@ -525,6 +534,7 @@ mod tests {
             breaking: None,
             dry_run: false,
             amend: false,
+            allow_empty: false,
             sign: false,
             all: false,
             footer: vec!["Co-authored-by: Alice <a@b.com>".into()],
