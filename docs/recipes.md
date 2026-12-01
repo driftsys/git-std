@@ -335,8 +335,11 @@ commit is blocked if any check fails.
 ### pre-commit: auto-format
 
 Automatically format staged files and re-stage the result.
-The `~` prefix handles the stash dance so unstaged changes
-are preserved.
+The `~` prefix formats the staged content only. Unstaged edits
+of a staged file stay unstaged after the hook. When the
+formatter changes the lines that an unstaged edit touches, the
+hook stops, restores your changes, and names a patch file that
+holds the edit.
 
 `.githooks/pre-commit.hooks`:
 

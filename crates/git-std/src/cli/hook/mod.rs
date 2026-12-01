@@ -8,6 +8,7 @@ mod output;
 mod run;
 mod setup;
 mod stash;
+mod unstaged;
 
 pub use enable::{disable, enable};
 pub use list::list;

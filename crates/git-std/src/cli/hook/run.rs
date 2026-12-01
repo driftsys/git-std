@@ -13,7 +13,7 @@ use crate::ui;
 use super::output::{CommandExecutionJson, emit_json_result, format_display, print_failure_hints};
 use super::read_and_parse_hooks_for;
 use super::setup::HookRunSetup;
-use super::{failure, setup, stash};
+use super::{failure, setup, stash, unstaged};
 
 /// The result of executing a single hook command.
 struct CommandResult {
@@ -162,6 +162,7 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
         staged_rename_targets,
         staged_deletions,
         hook_stash,
+        unstaged_edits,
     } = match setup::prepare(hook, &commands, format) {
         Ok(setup) => setup,
         Err(code) => return code,
@@ -270,18 +271,17 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
                 let restaged = stash::restage_files(&staged_files)
                     .and_then(|()| stash::restage_deletions(&staged_deletions));
                 if let Err(message) = restaged {
-                    // Already returning 1 for the fail-fast failure, but
-                    // ensure the stash is cleaned up before returning.
-                    if let Some(ref stash_sha) = hook_stash
-                        && let Err(code) = failure::drop_stash(format, stash_sha)
-                    {
-                        return code;
-                    }
-                    let code = failure::emit(format, message);
-                    if format != OutputFormat::Json {
-                        ui::blank();
-                        print_failure_hints(hook);
-                    }
+                    return unstaged::abort(
+                        unstaged_edits.as_ref(),
+                        format,
+                        hook,
+                        hook_stash.as_deref(),
+                        message,
+                    );
+                }
+                if let Err(code) =
+                    unstaged::put_back(unstaged_edits.as_ref(), format, hook, hook_stash.as_deref())
+                {
                     return code;
                 }
                 if let Some(ref stash_sha) = hook_stash
@@ -333,18 +333,25 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
         // This always runs when fix-mode is active, whether or not a stash
         // was created (no stash means no unstaged changes to protect, but
         // re-staging is still needed to pick up formatter output).
+        // Re-stage renamed files too: targets that were unstaged to prevent
+        // stash corruption (#387) are added back, and targets that stayed
+        // staged (#604) are added again. This stages the whole work tree
+        // content, so the unstaged edits are put back afterwards (#607).
         let restaged = stash::restage_files(&staged_files)
-            .and_then(|()| stash::restage_deletions(&staged_deletions));
+            .and_then(|()| stash::restage_deletions(&staged_deletions))
+            .and_then(|()| stash::restage_renames(&staged_rename_targets));
         if let Err(message) = restaged {
-            if let Some(ref stash_sha) = hook_stash
-                && let Err(code) = failure::drop_stash(format, stash_sha)
-            {
-                return code;
-            }
-            let code = failure::emit(format, message);
-            if format != OutputFormat::Json {
-                print_failure_hints(hook);
-            }
+            return unstaged::abort(
+                unstaged_edits.as_ref(),
+                format,
+                hook,
+                hook_stash.as_deref(),
+                message,
+            );
+        }
+        if let Err(code) =
+            unstaged::put_back(unstaged_edits.as_ref(), format, hook, hook_stash.as_deref())
+        {
             return code;
         }
 
@@ -355,12 +362,7 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
             let now_unstaged = match stash::fetch_unstaged_files() {
                 Ok(files) => files,
                 Err(message) => {
-                    return cleanup_after_inspection_failure(
-                        format,
-                        message,
-                        stash_sha,
-                        &staged_rename_targets,
-                    );
+                    return cleanup_after_inspection_failure(format, message, stash_sha);
                 }
             };
             for file in &now_unstaged {
@@ -372,18 +374,6 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
             if let Err(code) = failure::drop_stash(format, stash_sha) {
                 return code;
             }
-        }
-
-        // Re-stage renamed files after the stash dance completes. Targets
-        // that were unstaged to prevent stash corruption (#387) are added
-        // back. Targets that stayed staged (#604) are added again, which
-        // also stages any unstaged edit of them (#607).
-        if let Err(message) = stash::restage_renames(&staged_rename_targets) {
-            let code = failure::emit(format, message);
-            if format != OutputFormat::Json {
-                print_failure_hints(hook);
-            }
-            return code;
         }
     }
 
@@ -442,13 +432,9 @@ fn cleanup_after_inspection_failure(
     format: OutputFormat,
     original: String,
     stash_sha: &str,
-    rename_targets: &[String],
 ) -> i32 {
     let mut failures = vec![original];
     if let Err(message) = stash::stash_drop(stash_sha) {
-        failures.push(message);
-    }
-    if let Err(message) = stash::restage_renames(rename_targets) {
         failures.push(message);
     }
     failure::emit(format, failures.join("; "))

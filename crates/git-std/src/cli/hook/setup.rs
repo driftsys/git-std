@@ -4,7 +4,7 @@ use crate::app::OutputFormat;
 use crate::ui;
 
 use super::output::print_failure_hints;
-use super::{case_collision, failure, stash};
+use super::{case_collision, failure, stash, unstaged};
 
 pub(super) struct HookRunSetup {
     pub(super) staged_files: Vec<String>,
@@ -13,6 +13,7 @@ pub(super) struct HookRunSetup {
     pub(super) staged_rename_targets: Vec<String>,
     pub(super) staged_deletions: Vec<String>,
     pub(super) hook_stash: Option<String>,
+    pub(super) unstaged_edits: Option<unstaged::Saved>,
 }
 
 pub(super) fn prepare(
@@ -104,6 +105,11 @@ pub(super) fn prepare(
             staged_deletions.push(source);
         }
     }
+    let unstaged_edits = if use_stash_dance {
+        report(format, unstaged::save(&staged_files))?
+    } else {
+        None
+    };
     if use_stash_dance && !stash::unstage_renames(&unstageable_rename_targets) {
         let code = failure::emit(format, "failed to unstage renames before stash dance");
         if format != OutputFormat::Json {
@@ -119,6 +125,8 @@ pub(super) fn prepare(
                 return Err(fail_after_rename_unstage(
                     format,
                     &staged_rename_targets,
+                    unstaged_edits.as_ref(),
+                    None,
                     message,
                 ));
             }
@@ -126,18 +134,37 @@ pub(super) fn prepare(
     } else {
         None
     };
-    if let Some(ref stash_sha) = hook_stash
-        && let Err(message) = case_collision::remove_work_tree_files(&colliding_rename_sources)
+    let applied = match hook_stash {
+        Some(ref stash_sha) => case_collision::remove_work_tree_files(&colliding_rename_sources)
             .and_then(|()| stash::stash_apply(stash_sha))
-            .and_then(|()| case_collision::restore_target_names(&colliding_rename_targets))
-    {
-        let code = fail_after_rename_unstage(format, &staged_rename_targets, message);
+            .and_then(|()| case_collision::restore_target_names(&colliding_rename_targets)),
+        None => Ok(()),
+    }
+    // The formatters must see the staged content, without the unstaged edits.
+    .and_then(|()| {
+        unstaged_edits
+            .as_ref()
+            .map_or(Ok(()), unstaged::reset_work_tree)
+    });
+    if let Err(message) = applied {
+        let code = fail_after_rename_unstage(
+            format,
+            &staged_rename_targets,
+            unstaged_edits.as_ref(),
+            hook_stash.as_deref(),
+            message,
+        );
         if format != OutputFormat::Json {
-            ui::hint(&format!(
-                "your original changes are preserved in the stash ({stash_sha}) — resolve \
-                 the conflict, inspect it with `git stash show -p {stash_sha}`, then drop it \
-                 from `git stash list` once recovered"
-            ));
+            // With saved edits the failure message already names the stash.
+            if let Some(ref stash_sha) = hook_stash
+                && unstaged_edits.is_none()
+            {
+                ui::hint(&format!(
+                    "your original changes are preserved in the stash ({stash_sha}) — resolve \
+                     the conflict, inspect it with `git stash show -p {stash_sha}`, then drop it \
+                     from `git stash list` once recovered"
+                ));
+            }
             print_failure_hints(hook);
         }
         return Err(code);
@@ -150,6 +177,7 @@ pub(super) fn prepare(
         staged_rename_targets,
         staged_deletions,
         hook_stash,
+        unstaged_edits,
     })
 }
 
@@ -160,9 +188,19 @@ fn report<T>(format: OutputFormat, result: Result<T, String>) -> Result<T, i32> 
 fn fail_after_rename_unstage(
     format: OutputFormat,
     rename_targets: &[String],
+    unstaged_edits: Option<&unstaged::Saved>,
+    stash_sha: Option<&str>,
     original: impl Into<String>,
 ) -> i32 {
     let original = original.into();
+    // `restage_renames` would stage unstaged edits of the targets, so the
+    // saved index is the way back when edits were saved.
+    if unstaged_edits.is_some() {
+        return failure::emit(
+            format,
+            unstaged::with_restore(unstaged_edits, original, stash_sha),
+        );
+    }
     let message = match stash::restage_renames(rename_targets) {
         Ok(()) => original,
         Err(rollback) => {

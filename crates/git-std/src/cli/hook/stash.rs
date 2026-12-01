@@ -231,7 +231,7 @@ pub(super) fn fetch_staged_rename_sources() -> Result<Vec<String>, String> {
 ///
 /// A staged name such as `a*.txt` or `[ab].txt` is a pathspec pattern for
 /// Git by default, and would match unrelated files (#606).
-fn literal_git() -> Command {
+pub(super) fn literal_git() -> Command {
     let mut command = Command::new("git");
     command.env("GIT_LITERAL_PATHSPECS", "1");
     command
@@ -304,8 +304,9 @@ pub(super) fn unstage_renames(rename_targets: &[String]) -> bool {
 /// Re-stage rename targets after the stash dance.
 ///
 /// Targets that were temporarily unstaged are added back. Targets that stayed
-/// staged (colliding renames) are added again; an unstaged edit of such a
-/// target is staged too (#607).
+/// staged (colliding renames) are added again. The command stages the whole
+/// work tree content of each target, so the caller must put unstaged edits
+/// back only after it ran (see [`super::unstaged`], #607).
 ///
 /// Returns an error when Git cannot restore the original staged rename state.
 pub(super) fn restage_renames(rename_targets: &[String]) -> Result<(), String> {

@@ -194,8 +194,7 @@ fn recover_and_rerun(path: &Path, before: &Snapshot, stderr: &str, dirty: bool) 
 
     assert_eq!(git(path, &["stash", "list"]), "", "no leftover stash");
     if dirty {
-        // Fix mode stages edits of staged files (#607), so only the content
-        // and the untracked file are checked after the hook.
+        // The edit of the staged file stays unstaged (#607).
         // The stash dance may bring the directory back under its old case,
         // so compare the names ignoring case.
         let untracked = git(path, &["ls-files", "--others", "--exclude-standard"]);
@@ -209,6 +208,10 @@ fn recover_and_rerun(path: &Path, before: &Snapshot, stderr: &str, dirty: bool) 
             std::fs::read_to_string(path.join("DIR/b.txt")).unwrap(),
             "edited\n",
             "the edit stays in the work tree"
+        );
+        assert!(
+            git(path, &["diff", "--name-only"]).eq_ignore_ascii_case("DIR/b.txt"),
+            "the edit is still unstaged"
         );
     } else {
         assert_eq!(git(path, &["diff", "--name-only"]), "", "no unstaged edits");

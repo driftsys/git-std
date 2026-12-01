@@ -911,6 +911,34 @@ start another merge or delete the recovery directory until recovery is complete.
 For a reference recovery record, restore the saved OID with `git update-ref` in
 the affected worktree; copying it into `.git` does not restore a reftable ref.
 
+Fix-mode pre-commit commands (`~`) run on the staged content only. When a
+staged file also has unstaged edits, the hook saves them as a binary patch
+(`git diff --binary --no-renames`, index to work tree) in
+`unstaged.patch` in a new recovery directory `git-std-hook-<pid>-<n>` inside
+the current worktree's Git directory, and records the index as a tree, before
+it changes anything. A repository with an intent-to-add entry (`git add -N`)
+fails at this point, before any change. The hook then turns the work tree
+content of those files back into the staged content, runs the commands, and
+stages their output. Last, it applies the patch to the work tree only, with
+`git apply`, and deletes the recovery directory. The edits stay unstaged, and
+`git diff` shows exactly them. A file that has no unstaged edit, and an
+unstaged edit of a file that is not staged, are not touched.
+
+When the patch does not apply, a command changed lines that the edits touch,
+for example by appending text at the end of a file that has an unstaged edit at
+its end. The hook then restores the index and the content of the staged files
+to their state before the hook and exits with code 2. The hook keeps its stash
+and the recovery directory, and the message names both, because a command can
+also change files that are not staged, and only the stash holds their original
+content. The hook does not restore a file outside the staged set that a command
+changes, and it does not protect such a file on a successful run.
+The user inspects the stash with `git stash show -p <sha>` and drops it once
+recovered. The user can stage or discard the edits and run the commit again, or
+skip the hook with `GIT_STD_SKIP_HOOKS=1`. The same restore happens when a
+later step of the hook fails after the commands ran. When a command fails, the
+hook puts the edits back in the same way, or restores the original state when
+it cannot.
+
 A fix-mode pre-commit hook stops before it unstages or stashes anything when a
 staged rename target has a directory whose case differs from the directory on
 disk. This happens on a case-insensitive filesystem when `core.ignorecase` is
