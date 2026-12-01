@@ -1,6 +1,10 @@
 use crate::link::{LinkDefs, commit_link, link_ref, linkify_issue_numbers, version_heading};
 use crate::model::{ChangelogConfig, ChangelogEntry, RepoHost, VersionRelease};
 
+/// Line written under the heading of a release that has no user-facing
+/// entries.
+pub const MAINTENANCE_NOTE: &str = "Maintenance release with no user-facing changes.";
+
 /// Wrap a changelog entry across multiple lines at word boundaries.
 ///
 /// `prefix` is the first part (e.g. `- **scope:** description`).
@@ -58,6 +62,9 @@ fn wrap_words(text: &str, indent: &str, max_width: usize) -> String {
 ///
 /// Lines are word-wrapped at 80 characters with 2-space continuation
 /// indents for markdown list items.
+///
+/// When every group is empty and there are no breaking changes, the heading
+/// is followed by [`MAINTENANCE_NOTE`] instead of entries.
 pub fn render_version(
     release: &VersionRelease,
     config: &ChangelogConfig,
@@ -68,6 +75,16 @@ pub fn render_version(
 
     out.push_str(&version_heading(release, host, &mut defs));
     out.push('\n');
+
+    let has_entries = release
+        .groups
+        .iter()
+        .any(|(_, entries)| !entries.is_empty());
+    if !has_entries && release.breaking_changes.is_empty() {
+        out.push('\n');
+        out.push_str(MAINTENANCE_NOTE);
+        out.push('\n');
+    }
 
     for (section_name, entries) in &release.groups {
         if entries.is_empty() {
@@ -135,6 +152,7 @@ pub fn render_version(
 ///
 /// Replaces any prior `## Unreleased` block and adds a `# <title>`
 /// heading if one is missing. Previous version sections are preserved.
+/// A release with no visible entries is written as a maintenance section.
 ///
 /// Returns the updated changelog content as a string, ready to write
 /// to `CHANGELOG.md`.
@@ -170,10 +188,6 @@ pub fn prepend_release(
     host: &RepoHost,
 ) -> String {
     let filtered = filter_release(release, config);
-    if filtered.groups.is_empty() && filtered.breaking_changes.is_empty() {
-        return existing.to_string();
-    }
-
     let new_section = render_version(&filtered, config, host);
     let title_line = format!("# {}\n", config.title);
 
@@ -213,8 +227,9 @@ fn strip_unreleased_section(content: &str) -> String {
 /// Render a full changelog from multiple releases.
 ///
 /// Produces a complete `CHANGELOG.md` starting with `# <title>`, followed
-/// by each release rendered via [`render_version`]. Releases with no
-/// visible groups are skipped.
+/// by each release rendered via [`render_version`]. Every release it is given is
+/// rendered; a release with no visible entries gets the maintenance note.
+/// Callers must not pass an empty "Unreleased" release.
 pub fn render(releases: &[VersionRelease], config: &ChangelogConfig, host: &RepoHost) -> String {
     let mut out = String::new();
 
@@ -223,9 +238,6 @@ pub fn render(releases: &[VersionRelease], config: &ChangelogConfig, host: &Repo
     for release in releases {
         // Filter out hidden types and empty groups
         let filtered = filter_release(release, config);
-        if filtered.groups.is_empty() && filtered.breaking_changes.is_empty() {
-            continue;
-        }
 
         out.push('\n');
         out.push_str(&render_version(&filtered, config, host));
@@ -582,6 +594,73 @@ mod tests {
         // All content present.
         assert!(output.contains("- a fix (ddd4444)"));
         assert!(output.contains("- second (bbb2222)"));
+        assert!(output.contains("- first (aaa1111)"));
+    }
+
+    fn empty_release() -> VersionRelease {
+        VersionRelease {
+            tag: "1.0.1".to_string(),
+            date: "2026-03-14".to_string(),
+            prev_tag: Some("1.0.0".to_string()),
+            groups: vec![],
+            breaking_changes: vec![],
+        }
+    }
+
+    #[test]
+    fn render_version_writes_maintenance_note_for_empty_release() {
+        let output = render_version(
+            &empty_release(),
+            &ChangelogConfig::default(),
+            &RepoHost::Unknown,
+        );
+        assert_eq!(output.matches(MAINTENANCE_NOTE).count(), 1);
+        assert!(!output.contains("### "));
+        assert!(output.starts_with("## 1.0.1 (2026-03-14)\n\n"));
+    }
+
+    #[test]
+    fn render_full_includes_empty_release_with_maintenance_note() {
+        let output = render(
+            &[empty_release()],
+            &ChangelogConfig::default(),
+            &RepoHost::Unknown,
+        );
+        assert!(output.contains("## 1.0.1 (2026-03-14)"));
+        assert_eq!(output.matches(MAINTENANCE_NOTE).count(), 1);
+    }
+
+    #[test]
+    fn render_version_omits_maintenance_note_with_entries() {
+        let mut release = empty_release();
+        release.groups = vec![(
+            "Bug Fixes".to_string(),
+            vec![ChangelogEntry {
+                scope: None,
+                description: "a fix".to_string(),
+                hash: "ddd4444".to_string(),
+                is_breaking: false,
+                refs: vec![],
+            }],
+        )];
+        let output = render_version(&release, &ChangelogConfig::default(), &RepoHost::Unknown);
+        assert!(!output.contains(MAINTENANCE_NOTE));
+    }
+
+    #[test]
+    fn prepend_release_with_empty_release() {
+        let existing =
+            "# Changelog\n\n## 1.0.0 (2026-03-01)\n\n### Features\n\n- first (aaa1111)\n";
+        let output = prepend_release(
+            existing,
+            &empty_release(),
+            &ChangelogConfig::default(),
+            &RepoHost::Unknown,
+        );
+        let pos_new = output.find("## 1.0.1").unwrap();
+        let pos_note = output.find(MAINTENANCE_NOTE).unwrap();
+        let pos_old = output.find("## 1.0.0").unwrap();
+        assert!(pos_new < pos_note && pos_note < pos_old);
         assert!(output.contains("- first (aaa1111)"));
     }
 

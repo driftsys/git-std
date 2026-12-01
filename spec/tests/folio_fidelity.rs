@@ -244,7 +244,7 @@ fn workspace_dependency_only_root_is_an_exact_planned_and_applied_effect() {
 }
 
 #[test]
-fn release_without_changelog_content_declares_no_changelog_effect() {
+fn skipped_changelog_declares_no_changelog_effect() {
     let mut repo = TestRepo::new().with_config("monorepo = false\n");
     repo.write(
         "Cargo.toml",
@@ -265,6 +265,7 @@ fn release_without_changelog_content_declares_no_changelog_effect() {
             "bump",
             "--release-as",
             "1.0.1",
+            "--skip-changelog",
             "--dry-run",
             "--format",
             "json",
@@ -286,6 +287,7 @@ fn release_without_changelog_content_declares_no_changelog_effect() {
             "bump",
             "--release-as",
             "1.0.1",
+            "--skip-changelog",
             "--expect-plan",
             plan_id,
             "--format",
@@ -298,6 +300,42 @@ fn release_without_changelog_content_declares_no_changelog_effect() {
     assert_eq!(result["changelog"], false);
     assert!(!repo.path().join("CHANGELOG.md").exists());
     assert!(!repo.path().join("post-changelog-ran").exists());
+}
+
+#[test]
+fn forced_release_with_only_hidden_commits_declares_changelog_effect() {
+    let mut repo = TestRepo::new().with_config("monorepo = false\n");
+    repo.write(
+        "Cargo.toml",
+        "[package]\nname = \"fixture\"\nversion = \"1.0.0\"\n",
+    );
+    repo.git(&["add", "."]);
+    repo.add_commit("chore: init");
+    repo.create_tag("v1.0.0");
+    repo.add_commit("chore(deps): update things");
+
+    let (status, plan) = run_json(
+        &repo,
+        &[
+            "bump",
+            "--release-as",
+            "patch",
+            "--dry-run",
+            "--format",
+            "json",
+        ],
+    );
+
+    assert!(status.success(), "{plan}");
+    assert_eq!(plan["changelog"], true);
+    assert!(
+        plan["effects"]
+            .as_array()
+            .expect("effects")
+            .iter()
+            .any(|effect| effect["target"] == "CHANGELOG.md"),
+        "{plan}"
+    );
 }
 
 #[test]

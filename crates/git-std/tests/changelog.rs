@@ -187,3 +187,134 @@ fn changelog_range_no_warning_for_same_commit_tags() {
         "should report no conventional commits, got stderr: {stderr}"
     );
 }
+
+// --- Changelog --full maintenance sections ---
+
+#[test]
+fn changelog_full_includes_maintenance_section_for_hidden_only_tag() {
+    let dir = tempfile::tempdir().unwrap();
+    init_bump_repo(dir.path());
+    add_commit(dir.path(), "a.txt", "feat: add feature A");
+    create_tag(dir.path(), "v1.0.0");
+    add_commit(dir.path(), "b.txt", "chore: update deps");
+    create_tag(dir.path(), "v1.0.1");
+
+    Command::cargo_bin("git-std")
+        .unwrap()
+        .args(["changelog", "--full"])
+        .current_dir(dir.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("## 1.0.1"))
+        .stdout(predicate::str::contains(
+            "Maintenance release with no user-facing changes.",
+        ))
+        .stdout(predicate::str::contains("add feature A"));
+}
+
+#[test]
+fn changelog_full_omits_unreleased_with_only_hidden_commits() {
+    let dir = tempfile::tempdir().unwrap();
+    init_bump_repo(dir.path());
+    add_commit(dir.path(), "a.txt", "feat: add feature A");
+    create_tag(dir.path(), "v1.0.0");
+    add_commit(dir.path(), "b.txt", "chore: update deps");
+
+    Command::cargo_bin("git-std")
+        .unwrap()
+        .args(["changelog", "--full"])
+        .current_dir(dir.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("## 1.0.0"))
+        .stdout(predicate::str::contains("Unreleased").not())
+        .stdout(predicate::str::contains("Maintenance release").not());
+}
+
+#[test]
+fn changelog_incremental_writes_no_section_for_only_hidden_commits() {
+    let dir = tempfile::tempdir().unwrap();
+    init_bump_repo(dir.path());
+    add_commit(dir.path(), "a.txt", "feat: add feature A");
+    create_tag(dir.path(), "v1.0.0");
+    add_commit(dir.path(), "b.txt", "chore: update deps");
+
+    Command::cargo_bin("git-std")
+        .unwrap()
+        .args(["changelog", "--write"])
+        .current_dir(dir.path())
+        .assert()
+        .success();
+
+    assert!(
+        !dir.path().join("CHANGELOG.md").exists(),
+        "no CHANGELOG.md should be written for only hidden commits"
+    );
+}
+
+#[test]
+fn changelog_full_skips_extra_tags_on_a_release_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    init_bump_repo(dir.path());
+    add_commit(dir.path(), "a.txt", "feat: add feature A");
+    create_tag(dir.path(), "v1.0.0");
+    add_commit(dir.path(), "b.txt", "chore(release): 1.0.1");
+    create_tag(dir.path(), "v1.0.1");
+    create_tag(dir.path(), "core@1.0.1");
+    create_tag(dir.path(), "latest");
+
+    let assert = Command::cargo_bin("git-std")
+        .unwrap()
+        .args(["changelog", "--full"])
+        .current_dir(dir.path())
+        .assert()
+        .success();
+
+    let stdout = String::from_utf8_lossy(&assert.get_output().stdout);
+    assert_eq!(stdout.matches("## 1.0.1").count(), 1, "got: {stdout}");
+    assert!(!stdout.contains("core@"), "got: {stdout}");
+    assert!(!stdout.contains("latest"), "got: {stdout}");
+    assert!(stdout.contains("## 1.0.0"), "got: {stdout}");
+}
+
+#[test]
+fn changelog_range_to_tag_with_only_hidden_commits_renders_maintenance() {
+    let dir = tempfile::tempdir().unwrap();
+    init_bump_repo(dir.path());
+    create_tag(dir.path(), "v1.0.0");
+    add_commit(dir.path(), "a.txt", "chore: update deps");
+    create_tag(dir.path(), "v1.0.1");
+
+    Command::cargo_bin("git-std")
+        .unwrap()
+        .args(["changelog", "--range", "v1.0.0..v1.0.1"])
+        .current_dir(dir.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("## 1.0.1"))
+        .stdout(predicate::str::contains(
+            "Maintenance release with no user-facing changes.",
+        ));
+}
+
+#[test]
+fn changelog_range_to_branch_with_only_hidden_commits_reports_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    init_bump_repo(dir.path());
+    create_tag(dir.path(), "v1.0.0");
+    add_commit(dir.path(), "a.txt", "chore: update deps");
+
+    let assert = Command::cargo_bin("git-std")
+        .unwrap()
+        .args(["changelog", "--range", "v1.0.0..HEAD"])
+        .current_dir(dir.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Maintenance release").not());
+
+    let stderr = String::from_utf8_lossy(&assert.get_output().stderr);
+    assert!(
+        stderr.contains("no conventional commits found"),
+        "got stderr: {stderr}"
+    );
+}

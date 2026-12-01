@@ -128,6 +128,16 @@ fn write_output(content: &str, opts: &ChangelogOptions) -> i32 {
     0
 }
 
+/// Shorten each commit id to 7 characters and call `f` with `(&str, &str)` pairs.
+fn with_commit_pairs<T>(commits: &[(String, String)], f: impl FnOnce(&[(&str, &str)]) -> T) -> T {
+    let pairs: Vec<(String, &str)> = commits
+        .iter()
+        .map(|(oid, msg)| (oid[..7].to_string(), msg.as_str()))
+        .collect();
+    let refs: Vec<(&str, &str)> = pairs.iter().map(|(h, m)| (h.as_str(), *m)).collect();
+    f(&refs)
+}
+
 /// Convert raw `(String, String)` commits to `(&str, &str)` pairs and call
 /// `standard_changelog::build_release`.
 pub(crate) fn build_release_from_commits(
@@ -136,12 +146,25 @@ pub(crate) fn build_release_from_commits(
     prev_tag: Option<&str>,
     config: &ChangelogConfig,
 ) -> Option<VersionRelease> {
-    let pairs: Vec<(String, &str)> = commits
-        .iter()
-        .map(|(oid, msg)| (oid[..7].to_string(), msg.as_str()))
-        .collect();
-    let refs: Vec<(&str, &str)> = pairs.iter().map(|(h, m)| (h.as_str(), *m)).collect();
-    standard_changelog::build_release(&refs, version, prev_tag, config)
+    with_commit_pairs(commits, |refs| {
+        standard_changelog::build_release(refs, version, prev_tag, config)
+    })
+}
+
+/// Convert raw `(String, String)` commits to `(&str, &str)` pairs and call
+/// `standard_changelog::build_tagged_release`.
+///
+/// Always returns a release, even when no commit is visible. Use this for
+/// tagged versions; use [`build_release_from_commits`] for "Unreleased".
+pub(crate) fn build_tagged_release_from_commits(
+    commits: &[(String, String)],
+    version: &str,
+    prev_tag: Option<&str>,
+    config: &ChangelogConfig,
+) -> VersionRelease {
+    with_commit_pairs(commits, |refs| {
+        standard_changelog::build_tagged_release(refs, version, prev_tag, config)
+    })
 }
 
 /// Build only the unreleased version (commits since the last tag).
@@ -227,7 +250,23 @@ fn run_range(
     // Use the "to" ref as the version label, stripping a leading 'v' if present.
     let version = to_spec.strip_prefix('v').unwrap_or(to_spec);
 
-    let release = match build_release_from_commits(&commits, version, Some(from_spec), config) {
+    // A tag with only hidden commits is still a release; any other end ref
+    // with nothing visible has nothing to report.
+    let ends_at_release = git::resolve_rev(dir, &format!("refs/tags/{to_spec}")).is_ok()
+        && commits
+            .iter()
+            .any(|(_, message)| standard_commit::parse(message).is_ok());
+    let release = if ends_at_release {
+        Some(build_tagged_release_from_commits(
+            &commits,
+            version,
+            Some(from_spec),
+            config,
+        ))
+    } else {
+        build_release_from_commits(&commits, version, Some(from_spec), config)
+    };
+    let release = match release {
         Some(mut r) => {
             // Use the commit date of the "to" ref.
             if let Ok(date) = git::commit_date(dir, &to_oid) {
@@ -273,6 +312,8 @@ fn build_releases(dir: &std::path::Path, config: &ChangelogConfig) -> Result<Vec
         }
     }
 
+    let tags = one_tag_per_commit(tags);
+
     for (i, (tag_oid, tag_name)) in tags.iter().enumerate() {
         let prev_tag = tags.get(i + 1).map(|(_, name)| name.clone());
         let prev_oid = tags.get(i + 1).map(|(oid, _)| oid.as_str());
@@ -283,15 +324,44 @@ fn build_releases(dir: &std::path::Path, config: &ChangelogConfig) -> Result<Vec
 
         let commits = git::walk_commits(dir, tag_oid, prev_oid)?;
 
-        if let Some(mut release) =
-            build_release_from_commits(&commits, version, prev_tag.as_deref(), config)
-        {
-            release.date = date;
-            releases.push(release);
+        // A release always contains its own commits. An empty range is an
+        // extra tag (for example `latest`) and is not a release.
+        if commits.is_empty() {
+            continue;
         }
+
+        let mut release =
+            build_tagged_release_from_commits(&commits, version, prev_tag.as_deref(), config);
+        release.date = date;
+        releases.push(release);
     }
 
     Ok(releases)
+}
+
+/// Keep one tag per commit, preferring a version-like name (`v1.2.3`, `1.2.3`)
+/// over other names such as `latest` or `core@1.2.3`.
+///
+/// The input is ordered newest first; the kept tag takes the position of the
+/// first tag seen for its commit.
+fn one_tag_per_commit(tags: Vec<(String, String)>) -> Vec<(String, String)> {
+    let is_version_like = |name: &str| {
+        name.strip_prefix('v')
+            .unwrap_or(name)
+            .starts_with(|c: char| c.is_ascii_digit())
+    };
+    let mut kept: Vec<(String, String)> = Vec::new();
+    for (oid, name) in tags {
+        match kept.iter_mut().find(|(kept_oid, _)| *kept_oid == oid) {
+            Some((_, kept_name)) => {
+                if !is_version_like(kept_name) && is_version_like(&name) {
+                    *kept_name = name;
+                }
+            }
+            None => kept.push((oid, name)),
+        }
+    }
+    kept
 }
 
 // ── Per-package changelog ──────────────────────────────────────────

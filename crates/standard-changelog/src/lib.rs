@@ -7,6 +7,8 @@
 //! # Main entry points
 //!
 //! - [`build_release`] — parse raw commits into a [`VersionRelease`]
+//! - [`build_tagged_release`] — like `build_release`, but always returns a
+//!   release (rendered as a maintenance line when nothing is visible)
 //! - [`render`] — render multiple releases into a full `CHANGELOG.md`
 //! - [`render_version`] — render a single version section
 //! - [`prepend_release`] — splice a new release into an existing changelog
@@ -39,8 +41,8 @@ mod link;
 mod model;
 mod references;
 mod render;
-pub use build::build_release;
+pub use build::{build_release, build_tagged_release};
 pub use date::{days_to_date, format_date};
 pub use host::detect_host;
 pub use model::*;
-pub use render::{prepend_release, render, render_version};
+pub use render::{MAINTENANCE_NOTE, prepend_release, render, render_version};

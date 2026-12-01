@@ -608,3 +608,53 @@ fn bump_push_failure_exits_nonzero() {
         .assert()
         .failure();
 }
+
+/// A forced release whose commits are all hidden still writes a changelog
+/// section with the maintenance note, and commits it.
+#[test]
+fn bump_forced_with_only_hidden_commits_writes_maintenance_section() {
+    let mut repo = TestRepo::new().with_cargo_toml("1.0.0");
+    repo.git(&["add", "."]);
+    repo.add_commit("chore: init");
+    repo.create_tag("v1.0.0");
+    repo.add_commit("chore(deps): update things");
+
+    Command::new(TestRepo::bin_path())
+        .args(["bump", "--release-as", "patch"])
+        .current_dir(repo.path())
+        .assert()
+        .success();
+
+    let changelog = repo.read("CHANGELOG.md");
+    assert!(changelog.contains("## 1.0.1"), "got: {changelog}");
+    assert!(
+        changelog.contains("Maintenance release with no user-facing changes."),
+        "got: {changelog}"
+    );
+    let stat = repo.git(&["show", "HEAD", "--stat"]);
+    assert!(stat.contains("CHANGELOG.md"), "got: {stat}");
+}
+
+/// The dry run plans the maintenance changelog section.
+#[test]
+fn bump_forced_with_only_hidden_commits_dry_run_plans_changelog() {
+    let mut repo = TestRepo::new().with_cargo_toml("1.0.0");
+    repo.git(&["add", "."]);
+    repo.add_commit("chore: init");
+    repo.create_tag("v1.0.0");
+    repo.add_commit("chore(deps): update things");
+
+    let output = Command::new(TestRepo::bin_path())
+        .args(["bump", "--release-as", "patch", "--dry-run"])
+        .current_dir(repo.path())
+        .assert()
+        .success()
+        .get_output()
+        .stderr
+        .clone();
+    let stderr = String::from_utf8_lossy(&output);
+    assert!(
+        stderr.contains("Would update: CHANGELOG.md"),
+        "got: {stderr}"
+    );
+}

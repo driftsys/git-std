@@ -69,6 +69,12 @@ is explicitly refused. These are documented boundaries, not exact guarantees.
 | Resolve Windows executable suffix/PATHEXT  | v0.12.1 `contract/tool_resolution.rs`; native executable and CMD-only lookup tests; `Windows tool resolution` CI job |
 | Changed-input and exact-effect regressions | v0.12.1 passes the three fidelity/input/clean-state targets above (19 tests)                                         |
 
+Note on the "Omit unchanged changelog effects" row: this row records v0.12.1.
+Issue #618 later changed the behaviour. A forced release whose commits are all
+hidden now declares a changelog effect and writes a maintenance section. The
+omission case is now pinned by `skipped_changelog_declares_no_changelog_effect`
+(`--skip-changelog`), which replaces the test named in the row.
+
 The Windows job runs resolver unit tests on a Windows filesystem. It qualifies
 lookup semantics, not execution of every ecosystem tool or the complete Windows
 CLI contract. The extra CMD-only and executable-precedence tests and Windows job

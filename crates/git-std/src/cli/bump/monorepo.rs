@@ -730,15 +730,12 @@ fn write_changelogs(
             plan.prev_version.as_deref(),
             &pkg_cl_config,
         );
-        if let Some(release) = release {
-            let existing = std::fs::read_to_string(&pkg_changelog_path).unwrap_or_default();
-            let output =
-                standard_changelog::prepend_release(&existing, &release, &pkg_cl_config, host);
-            if let Err(e) = std::fs::write(&pkg_changelog_path, &output) {
-                ui::warning(&format!("{}: cannot write CHANGELOG.md: {e}", plan.name));
-            } else {
-                paths.push(pkg_changelog_path);
-            }
+        let existing = std::fs::read_to_string(&pkg_changelog_path).unwrap_or_default();
+        let output = standard_changelog::prepend_release(&existing, &release, &pkg_cl_config, host);
+        if let Err(e) = std::fs::write(&pkg_changelog_path, &output) {
+            ui::warning(&format!("{}: cannot write CHANGELOG.md: {e}", plan.name));
+        } else {
+            paths.push(pkg_changelog_path);
         }
     }
 
@@ -750,28 +747,24 @@ fn write_changelogs(
             root.prev_version.as_deref(),
             changelog_config,
         );
-        if let Some(release) = release {
-            let existing = std::fs::read_to_string(&root_changelog_path).unwrap_or_default();
-            let output =
-                standard_changelog::prepend_release(&existing, &release, changelog_config, host);
-            if let Err(e) = std::fs::write(&root_changelog_path, &output) {
-                ui::error(&format!("cannot write root CHANGELOG.md: {e}"));
-                return Err(1);
-            }
-            paths.push(root_changelog_path);
+        let existing = std::fs::read_to_string(&root_changelog_path).unwrap_or_default();
+        let output =
+            standard_changelog::prepend_release(&existing, &release, changelog_config, host);
+        if let Err(e) = std::fs::write(&root_changelog_path, &output) {
+            ui::error(&format!("cannot write root CHANGELOG.md: {e}"));
+            return Err(1);
         }
+        paths.push(root_changelog_path);
     }
 
     if opts.format != OutputFormat::Json {
         ui::blank();
         ui::info("Changelog:");
         for plan in package_plans {
-            if !plan.raw_commits.is_empty() {
-                ui::item(
-                    &format!("{}/CHANGELOG.md", plan.path),
-                    &format!("prepended {} section", plan.tag_name),
-                );
-            }
+            ui::item(
+                &format!("{}/CHANGELOG.md", plan.path),
+                &format!("prepended {} section", plan.tag_name),
+            );
         }
         if let Some(root) = root_plan {
             ui::item("CHANGELOG.md", &format!("prepended {} section", root.tag));
