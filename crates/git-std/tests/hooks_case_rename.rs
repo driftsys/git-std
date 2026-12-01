@@ -368,9 +368,9 @@ fn ordinary_rename_target_is_unstaged_while_commands_run() {
 /// #604 — An unstaged edit on the case-renamed file keeps the new on-disk
 /// name and its content.
 ///
-/// The hook stages the edit (known issue #607), so the staged blob holds it.
-/// The on-disk name must be `RULES.md` with no untracked file under the old
-/// name.
+/// The edit stays unstaged (#607), so the staged blob has the committed
+/// content. The on-disk name must be `RULES.md` with no untracked file under
+/// the old name.
 fn unstaged_edit_keeps_new_name(ignore_case: IgnoreCase) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path();
@@ -383,14 +383,15 @@ fn unstaged_edit_keeps_new_name(ignore_case: IgnoreCase) {
     assert_eq!(on_disk_names(path), ["RULES.md"], "on-disk names");
     assert_eq!(
         status_without_hooks_dir(path),
-        ["R  dir/rules.md -> dir/RULES.md"]
+        ["RM dir/rules.md -> dir/RULES.md"]
     );
     assert_eq!(git(path, &["stash", "list"]), "");
     assert_eq!(
         std::fs::read_to_string(path.join("dir/RULES.md")).unwrap(),
         "dir/rules.md\nedit\n"
     );
-    assert_eq!(git(path, &["show", ":dir/RULES.md"]), "dir/rules.md\nedit");
+    assert_eq!(git(path, &["show", ":dir/RULES.md"]), "dir/rules.md");
+    assert_eq!(git(path, &["diff", "--name-only"]), "dir/RULES.md");
 }
 for_each_ignore_case!(
     unstaged_edit_keeps_new_name,

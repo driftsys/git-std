@@ -261,7 +261,7 @@ pub enum Command {
     /// line. Each line may start with an optional execution-mode prefix:
     ///
     ///   !  required   — run the command; abort the hook on non-zero exit
-    ///   ~  fix        — stash unstaged changes, run, re-stage result, restore
+    ///   ~  fix        — run on staged content, re-stage result, keep unstaged edits
     ///   ?  advisory   — run the command; warn on failure, never abort
     ///
     /// Lines without a prefix use the hook's default mode (fail-fast for most
