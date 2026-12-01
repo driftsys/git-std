@@ -14,14 +14,18 @@ use super::version_facts::collect_version_facts;
 use super::{BumpOptions, FinalizeContext};
 
 /// Build a `VersionRelease` from raw commits for changelog generation.
+///
+/// The release always exists: a version with no visible commits gets a
+/// maintenance note instead of being skipped.
 pub(super) fn build_version_release(
     commits: &[(String, String)],
     version: &str,
     prev_tag: Option<&str>,
     config: &standard_changelog::ChangelogConfig,
-) -> Option<VersionRelease> {
-    let mut release =
-        super::super::changelog::build_release_from_commits(commits, version, prev_tag, config)?;
+) -> VersionRelease {
+    let mut release = super::super::changelog::build_tagged_release_from_commits(
+        commits, version, prev_tag, config,
+    );
 
     // Use today's date.
     let secs = std::time::SystemTime::now()
@@ -30,7 +34,7 @@ pub(super) fn build_version_release(
         .as_secs() as i64;
     release.date = standard_changelog::format_date(secs);
 
-    Some(release)
+    release
 }
 
 /// Shared finalize logic for both semver and calver bump paths.
@@ -444,7 +448,7 @@ fn planned_changelog(
         &ctx.new_version,
         ctx.prev_version,
         &changelog_config,
-    )?;
+    );
     let existing = std::fs::read_to_string(workdir.join("CHANGELOG.md")).unwrap_or_default();
     Some(standard_changelog::prepend_release(
         &existing,

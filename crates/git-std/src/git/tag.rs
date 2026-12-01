@@ -4,7 +4,8 @@ use std::path::Path;
 
 use super::cmd::{GitError, git};
 
-/// Collect all tags as `(commit_sha, tag_name)` pairs sorted by creator date (newest first).
+/// Collect all tags as `(commit_sha, tag_name)` pairs sorted by creator date (newest first, ties broken by
+/// descending version name).
 ///
 /// For annotated tags the dereferenced commit OID is used.
 pub fn collect_tags(dir: &Path) -> Result<Vec<(String, String)>, GitError> {
@@ -12,6 +13,9 @@ pub fn collect_tags(dir: &Path) -> Result<Vec<(String, String)>, GitError> {
         dir,
         &[
             "for-each-ref",
+            // The last --sort key is the primary key. The version sort breaks
+            // ties between tags created within the same second.
+            "--sort=-version:refname",
             "--sort=-creatordate",
             "--format=%(objectname) %(*objectname) %(refname:strip=2)",
             "refs/tags/",

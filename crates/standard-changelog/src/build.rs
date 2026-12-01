@@ -5,7 +5,8 @@ use crate::{ChangelogConfig, ChangelogEntry, VersionRelease};
 /// Each entry in `commits` is a `(short_hash, full_message)` pair. Messages
 /// are parsed with [`standard_commit::parse`]; non-conventional messages are
 /// silently skipped. Commits whose type appears in [`ChangelogConfig::hidden`]
-/// are excluded.
+/// get no entry, but a breaking hidden commit still contributes its breaking
+/// change notes.
 ///
 /// Returns `None` when no visible groups or breaking changes are produced.
 ///
@@ -30,6 +31,48 @@ pub fn build_release(
     prev_tag: Option<&str>,
     config: &ChangelogConfig,
 ) -> Option<VersionRelease> {
+    let release = assemble_release(commits, version, prev_tag, config);
+    if release.groups.is_empty() && release.breaking_changes.is_empty() {
+        None
+    } else {
+        Some(release)
+    }
+}
+
+/// Build a [`VersionRelease`] for a tagged release, even when nothing is
+/// visible.
+///
+/// Works like [`build_release`], but always returns a release. When every
+/// commit is hidden or non-conventional, `groups` and `breaking_changes` are
+/// empty. [`render_version`](crate::render_version) renders such a release as
+/// a maintenance line.
+///
+/// # Example
+///
+/// ```
+/// use standard_changelog::{build_tagged_release, ChangelogConfig};
+///
+/// let commits = vec![("abc1234", "chore(deps): update x")];
+/// let config = ChangelogConfig::default();
+/// let release = build_tagged_release(&commits, "1.0.1", Some("v1.0.0"), &config);
+/// assert!(release.groups.is_empty());
+/// assert_eq!(release.prev_tag.as_deref(), Some("1.0.0"));
+/// ```
+pub fn build_tagged_release(
+    commits: &[(&str, &str)],
+    version: &str,
+    prev_tag: Option<&str>,
+    config: &ChangelogConfig,
+) -> VersionRelease {
+    assemble_release(commits, version, prev_tag, config)
+}
+
+fn assemble_release(
+    commits: &[(&str, &str)],
+    version: &str,
+    prev_tag: Option<&str>,
+    config: &ChangelogConfig,
+) -> VersionRelease {
     use std::collections::{HashMap, HashSet};
 
     let section_map: HashMap<&str, &str> = config
@@ -51,6 +94,26 @@ pub fn build_release(
         };
 
         if hidden_set.contains(parsed.r#type.as_str()) {
+            // A hidden commit gets no entry, but its breaking information
+            // still reaches the release notes.
+            if parsed.is_breaking {
+                let notes: Vec<&str> = parsed
+                    .footers
+                    .iter()
+                    .filter(|f| matches!(f.token.as_str(), "BREAKING CHANGE" | "BREAKING-CHANGE"))
+                    .map(|f| f.value.as_str())
+                    .collect();
+                let notes = if notes.is_empty() {
+                    vec![parsed.description.as_str()]
+                } else {
+                    notes
+                };
+                for note in notes {
+                    if seen_breaking_changes.insert(note.to_string()) {
+                        breaking_changes.push(note.to_string());
+                    }
+                }
+            }
             continue;
         }
 
@@ -101,22 +164,66 @@ pub fn build_release(
         })
         .collect();
 
-    if groups.is_empty() && breaking_changes.is_empty() {
-        return None;
-    }
-
-    Some(VersionRelease {
+    VersionRelease {
         tag: version.to_string(),
         date: String::new(),
         prev_tag: prev_tag.map(|t| t.strip_prefix('v').unwrap_or(t).to_string()),
         groups,
         breaking_changes,
-    })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn build_tagged_release_returns_empty_release_when_all_hidden() {
+        let config = ChangelogConfig::default();
+        let commits = vec![("abc1234", "chore(deps): update x\n")];
+        let release = build_tagged_release(&commits, "1.0.1", Some("v1.0.0"), &config);
+        assert_eq!(release.tag, "1.0.1");
+        assert!(release.groups.is_empty());
+        assert!(release.breaking_changes.is_empty());
+        assert_eq!(release.prev_tag, Some("1.0.0".to_string()));
+    }
+
+    #[test]
+    fn build_tagged_release_matches_build_release_when_visible() {
+        let config = ChangelogConfig::default();
+        let commits = vec![("abc1234", "feat: add feature\n")];
+        let tagged = build_tagged_release(&commits, "1.0.0", None, &config);
+        let plain = build_release(&commits, "1.0.0", None, &config).unwrap();
+        assert_eq!(
+            format!("{:?}", tagged.groups),
+            format!("{:?}", plain.groups)
+        );
+        assert_eq!(tagged.breaking_changes, plain.breaking_changes);
+    }
+
+    #[test]
+    fn hidden_breaking_commit_with_footer_keeps_breaking_note() {
+        let config = ChangelogConfig::default();
+        let commits = vec![(
+            "abc1234",
+            "build!: drop support for Rust 1.70\n\nBREAKING CHANGE: MSRV is now 1.80",
+        )];
+        let release = build_tagged_release(&commits, "2.0.0", Some("v1.0.0"), &config);
+        assert_eq!(release.breaking_changes, vec!["MSRV is now 1.80"]);
+        assert!(release.groups.is_empty());
+        let rendered = crate::render_version(&release, &config, &crate::RepoHost::Unknown);
+        assert!(!rendered.contains("Maintenance release"), "got: {rendered}");
+        assert!(build_release(&commits, "2.0.0", None, &config).is_some());
+    }
+
+    #[test]
+    fn hidden_breaking_commit_without_footer_uses_description() {
+        let config = ChangelogConfig::default();
+        let commits = vec![("abc1234", "chore!: drop node 18\n")];
+        let release = build_tagged_release(&commits, "2.0.0", None, &config);
+        assert_eq!(release.breaking_changes, vec!["drop node 18"]);
+        assert!(release.groups.is_empty());
+    }
 
     #[test]
     fn build_release_basic() {

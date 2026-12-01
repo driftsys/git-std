@@ -296,6 +296,39 @@ fn monorepo_cascade_bumps_dependent() {
 }
 
 #[test]
+fn monorepo_cascade_only_package_gets_maintenance_changelog_section() {
+    let dir = tempfile::tempdir().unwrap();
+    init_monorepo(dir.path());
+    create_tag(dir.path(), "v0.1.0");
+    create_tag(dir.path(), "core@0.1.0");
+    create_tag(dir.path(), "cli@0.1.0");
+
+    // Only change core -- cli is bumped by the cascade with no commits of its own.
+    add_commit(
+        dir.path(),
+        "crates/core/src/lib.rs",
+        "feat: add core feature",
+    );
+
+    Command::cargo_bin("git-std")
+        .unwrap()
+        .args(["bump"])
+        .current_dir(dir.path())
+        .assert()
+        .success();
+
+    let cli_changelog = std::fs::read_to_string(dir.path().join("crates/cli/CHANGELOG.md"))
+        .expect("cascade-only package should get a CHANGELOG.md");
+    assert!(
+        cli_changelog.contains("Maintenance release with no user-facing changes."),
+        "got: {cli_changelog}"
+    );
+    let core_changelog =
+        std::fs::read_to_string(dir.path().join("crates/core/CHANGELOG.md")).unwrap();
+    assert!(!core_changelog.contains("Maintenance release"));
+}
+
+#[test]
 fn monorepo_cascade_skipped_with_package_filter() {
     let dir = tempfile::tempdir().unwrap();
     init_monorepo(dir.path());

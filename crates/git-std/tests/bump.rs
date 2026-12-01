@@ -1808,3 +1808,25 @@ fn bump_release_branch_config_respected() {
         .assert()
         .success();
 }
+
+#[test]
+fn bump_forced_with_visible_commit_has_no_maintenance_line() {
+    let dir = tempfile::tempdir().unwrap();
+    init_bump_repo(dir.path());
+    create_tag(dir.path(), "v1.0.0");
+    add_commit(dir.path(), "h.txt", "fix: a visible fix");
+
+    Command::cargo_bin("git-std")
+        .unwrap()
+        .args(["bump", "--release-as", "patch"])
+        .current_dir(dir.path())
+        .assert()
+        .success();
+
+    let changelog = std::fs::read_to_string(dir.path().join("CHANGELOG.md")).unwrap();
+    assert!(changelog.contains("a visible fix"), "got: {changelog}");
+    assert!(
+        !changelog.contains("Maintenance release"),
+        "got: {changelog}"
+    );
+}

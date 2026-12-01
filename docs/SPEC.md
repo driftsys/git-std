@@ -449,6 +449,12 @@ changelog, commit, and tag.
    | `pyproject.toml` | `poetry.lock`       | `poetry lock --no-update`             |
 
 9. Generate changelog section for this release via `standard-changelog`.
+   Any released version whose commits are all hidden (for example
+   `--release-as`, `--force`, calver, or a package bumped only by the
+   dependency cascade) still gets a section, containing the line
+   "Maintenance release with no user-facing changes." A hidden commit that is
+   breaking still contributes its breaking change notes, so such a release is
+   not a maintenance release.
 10. Prepend the section to `CHANGELOG.md`.
 11. Create commit: `chore(release): <version>`.
     All updated version files and synced lock files are
@@ -665,6 +671,8 @@ dependencies from workspace manifests (Cargo, npm). If
 package A bumps and package B depends on A, B receives
 at least a patch bump. Dev-dependencies are excluded.
 The cascade iterates until stable (no new bumps).
+A package bumped only by the cascade gets a changelog section containing the
+maintenance line.
 
 The `-p` / `--package` flag skips cascade — only the
 named packages are bumped.
@@ -819,6 +827,13 @@ using `standard-changelog`.
 3. Group commits by type → changelog section. Hidden types excluded.
 4. Render as CommonMark with reference-style links.
 5. Print to stdout (default) or write to file when `-w` is given.
+
+Every tagged version gets a section. A tag whose commits are all hidden gets
+the line "Maintenance release with no user-facing changes." Promoting a
+pre-release to a stable release with no new commits also writes that line. When
+several tags point at one commit, the version-like tag (`v1.2.3`) names the
+section and the other tags get none. The "Unreleased" section is omitted when
+it has no visible entries.
 
 **Flags:**
 
