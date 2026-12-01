@@ -203,7 +203,7 @@ well-formed conventional commit message and runs
    conventional commit spec (same rules as
    `git std lint`).
 5. Run `git commit -m "<message>"` with any passthrough
-   flags (`--sign`, `--amend`, `--all`).
+   flags (`--sign`, `--amend`, `--allow-empty`, `--all`).
 
 **Flags:**
 
@@ -218,6 +218,7 @@ well-formed conventional commit message and runs
 | `--signoff` / `-s` | Add `Signed-off-by` trailer from git `user.name` / `user.email`           |
 | `--dry-run`        | Print the assembled message to stdout, do not commit                      |
 | `--amend`          | Pass `--amend` to `git commit`                                            |
+| `--allow-empty`    | Pass `--allow-empty` to `git commit` (record a change already in history) |
 | `--sign` / `-S`    | Pass `--gpg-sign` to `git commit`                                         |
 | `--all` / `-a`     | Pass `--all` to `git commit` (stage tracked changes)                      |
 

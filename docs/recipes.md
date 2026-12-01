@@ -44,6 +44,36 @@ git std bump --release-as 3.0.0  # force a specific version
 git std bump --release-as patch  # force a patch bump with no bump-worthy commits
 ```
 
+## Record a user-facing change committed as chore
+
+A change can reach users even though it was committed as `chore`, `build` or
+`ci`. For example, a runtime dependency update can fix a security issue. These
+types do not trigger a bump, so `git std bump` reports nothing to release.
+
+Record what users receive with an empty commit, then bump:
+
+```bash
+git std commit --allow-empty --type fix --scope deps -m "update libssl to 3.4.1"
+git std bump
+```
+
+The empty commit adds a `fix` entry to the changelog and a patch bump. Plain
+git works too:
+
+```bash
+git commit --allow-empty -m "fix(deps): update libssl to 3.4.1"
+```
+
+Use `deps` as the scope if `git std --context` lists it as an allowed scope,
+otherwise the scope of the package that shipped the change.
+
+An empty commit describes a change that is already in the history. It is never
+used only to trigger a release. To release without a user-facing change, use
+`git std bump --release-as patch`.
+
+In a monorepo, package versions are computed from path-filtered commits, so an
+empty commit does not affect them. Only the root version sees it.
+
 ## Calver workflow
 
 Set the scheme in `.git-std.toml`:

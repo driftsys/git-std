@@ -39,9 +39,23 @@ repository policy. Never bump again to recover an existing release.
 
 Run `git std bump --dry-run --format json` with the intended version and package
 options. Read the planned version, files, tags and warnings. Keep the complete
-package/version list for a multi-package release. Do not force a bump when no
-bump-worthy commits exist without approval. Select `--first-release`,
+package/version list for a multi-package release. Select `--first-release`,
 `--prerelease`, `--release-as` or package flags only when warranted.
+
+If the dry run reports no bump-worthy commits, list the hidden commits with
+`git log <last-tag>..HEAD --oneline` (`chore`, `build`, `ci`, ...) and decide
+whether one changed what users receive, for example a runtime dependency update
+with a security fix. If so, propose recording it with
+`git std commit --allow-empty --type fix --scope <scope> -m "<what users get>"`,
+wait for approval, then re-run the dry run. Use `deps` as the scope if
+`git std --context` lists it as an allowed scope, otherwise the scope of the
+package that shipped the change. An empty commit describes a change that is
+already in the history; never use one only to trigger a release. In a monorepo,
+an empty commit changes only the root version, not a package version, because
+package bumps use path-filtered history.
+
+Otherwise do not force a bump without approval. To release without a
+user-facing change, use `git std bump --release-as patch`.
 
 Show the concrete plan. Existing approval for that exact scope is sufficient;
 ask if the plan changes it. Where supported, bind apply with `--expect-plan`

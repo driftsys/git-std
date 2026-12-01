@@ -86,6 +86,9 @@ pub enum Command {
         /// Amend the previous commit instead of creating a new one.
         #[arg(long)]
         amend: bool,
+        /// Allow a commit with no staged changes (records a change already in history).
+        #[arg(long)]
+        allow_empty: bool,
         /// GPG-sign the commit.
         #[arg(short = 'S', long)]
         sign: bool,

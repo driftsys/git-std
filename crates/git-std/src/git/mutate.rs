@@ -41,18 +41,36 @@ pub fn create_signed_commit(dir: &Path, message: &str) -> Result<(), GitError> {
     git_ok(dir, &["commit", "-S", "-m", message])
 }
 
-/// Create a GPG-signed commit, optionally amending the previous one.
-pub fn create_signed_commit_amend(dir: &Path, message: &str, amend: bool) -> Result<(), GitError> {
-    if amend {
-        git_ok(dir, &["commit", "-S", "--amend", "-m", message])
-    } else {
-        git_ok(dir, &["commit", "-S", "-m", message])
-    }
+/// Flags that change how `git commit` records a commit.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct CommitFlags {
+    /// Replace the previous commit (`--amend`).
+    pub amend: bool,
+    /// GPG-sign the commit (`-S`).
+    pub sign: bool,
+    /// Record a commit with no staged changes (`--allow-empty`).
+    pub allow_empty: bool,
 }
 
-/// Amend the previous commit with a new message.
-pub fn amend_commit(dir: &Path, message: &str) -> Result<(), GitError> {
-    git_ok(dir, &["commit", "--amend", "-m", message])
+/// Build the `git` arguments (without the leading `git`) for a commit.
+pub fn commit_args<'a>(message: &'a str, flags: &CommitFlags) -> Vec<&'a str> {
+    let mut args = vec!["commit"];
+    if flags.sign {
+        args.push("-S");
+    }
+    if flags.amend {
+        args.push("--amend");
+    }
+    if flags.allow_empty {
+        args.push("--allow-empty");
+    }
+    args.extend(["-m", message]);
+    args
+}
+
+/// Create a commit with the given message and flags.
+pub fn commit_with_flags(dir: &Path, message: &str, flags: &CommitFlags) -> Result<(), GitError> {
+    git_ok(dir, &commit_args(message, flags))
 }
 
 /// Create an annotated tag.
@@ -120,4 +138,40 @@ pub fn checkout_branch(dir: &Path, name: &str) -> Result<(), GitError> {
 /// Push the current branch and all tags to the given remote using `--follow-tags`.
 pub fn push_follow_tags(dir: &Path, remote: &str) -> Result<(), GitError> {
     git_ok(dir, &["push", "--follow-tags", remote, "HEAD"])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commit_args_default() {
+        let args = commit_args("fix: x", &CommitFlags::default());
+        assert_eq!(args, ["commit", "-m", "fix: x"]);
+    }
+
+    #[test]
+    fn commit_args_allow_empty() {
+        let flags = CommitFlags {
+            allow_empty: true,
+            ..CommitFlags::default()
+        };
+        assert_eq!(
+            commit_args("fix: x", &flags),
+            ["commit", "--allow-empty", "-m", "fix: x"]
+        );
+    }
+
+    #[test]
+    fn commit_args_amend_sign_allow_empty() {
+        let flags = CommitFlags {
+            amend: true,
+            sign: true,
+            allow_empty: true,
+        };
+        assert_eq!(
+            commit_args("fix: x", &flags),
+            ["commit", "-S", "--amend", "--allow-empty", "-m", "fix: x"]
+        );
+    }
 }

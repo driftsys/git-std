@@ -30,6 +30,8 @@ The skill:
    pre-fills it from the branch name when available
    (e.g. `feat/123-my-feature` → `#123`).
 5. Requires your approval before running.
+6. On request, records a change that is already in the history with an empty
+   commit (`--allow-empty`).
 
 ## /std-bump
 
@@ -50,6 +52,8 @@ The skill:
    publishes only the selected refs atomically when authorized.
 5. Inspects actual refs on recovery and reports local changes, remote refs,
    validation and hosted publication as separate states.
+6. When a dry run finds nothing to release, checks the hidden commits for
+   user-facing changes before proposing a forced release.
 
 ## Release management
 

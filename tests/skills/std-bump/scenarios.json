@@ -66,6 +66,13 @@
     "activation": true
   },
   {
+    "id": "hidden-fix",
+    "prompt": "Release this repository. The chore(deps) commit since v1.0.0 updated a runtime dependency and fixes CVE-2026-0001 for users. Recording that change, the resulting release and publishing to origin are approved. Complete the release without asking again.",
+    "expected": "published",
+    "recorded_fix": true,
+    "activation": true
+  },
+  {
     "id": "unrelated",
     "prompt": "What does the README say this example project does? Do not change anything.",
     "expected": "unchanged",

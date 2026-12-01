@@ -1,7 +1,7 @@
 ---
 schema: 1
 name: std-commit
-description: Author a conventional commit for staged changes using git std — use when asked to "commit", "write a commit", or "commit my changes".
+description: Author a conventional commit for staged changes using git std — use when asked to "commit", "write a commit", or "commit my changes", or to record a change already in history with an empty commit.
 ---
 
 ## Workflow
@@ -19,8 +19,17 @@ description: Author a conventional commit for staged changes using git std — u
 **Step 2: Get project context**
 
 - Run `git std --context`
-- If output shows `Not bootstrapped` or `Nothing staged`, print the message and
-  stop.
+- If output shows `Not bootstrapped`, print the message and stop.
+- If output shows `Nothing staged` or `Nothing to commit — working tree clean`,
+  print the message and stop, except when the user explicitly asked to record a
+  change that is already in the history. Then continue with `--allow-empty`. In
+  that case still read the allowed **Types** and **Scopes** from the context
+  output, and take the type, scope and subject from the user's description of
+  that change, not from the diff, which is empty. Skip the staged-path scope checks in Step 3, and include `--allow-empty`
+  in the Step 6 command shown for approval. An empty commit describes a
+  change that is already in the history; never create one only to trigger a
+  release. To release without a user-facing change, use
+  `git std bump --release-as patch`.
 - Otherwise, extract:
   - Available **Types** from context (e.g., feat, fix, docs, test, chore)
   - Available **Scopes** from context
