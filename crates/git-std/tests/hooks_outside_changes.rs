@@ -1,10 +1,10 @@
 //! #624 — fix-mode hooks save their stash as a backup when a command changes
 //! a file outside the staged set whose original content only the stash holds.
 //!
-//! Every test stages one file, prepares a file outside the staged set, runs
-//! a pre-commit hook whose command changes that file, and checks the warning,
-//! the backup ref, the stash list, and that the original content can be
-//! recovered.
+//! Each test stages one file, prepares files outside the staged set, runs a
+//! pre-commit hook whose command changes, deletes, or leaves those files, and
+//! checks the warning, the backup ref, the stash list, and, where a backup is
+//! expected, that the original content can be recovered.
 
 use std::path::Path;
 use std::process::Command as StdCommand;
@@ -277,7 +277,7 @@ fn command_changing_non_utf8_untracked_file_saves_backup() {
     saved_backup(dir.path(), &stderr);
 }
 
-/// Repeated runs do not pile up entries in the stash list: each backup moves
+/// Repeated runs do not add an entry to the stash list on every run: each backup moves
 /// the backup ref, and the reflog keeps the earlier one.
 #[test]
 fn repeated_runs_keep_earlier_backups_in_reflog() {
@@ -301,4 +301,114 @@ fn repeated_runs_keep_earlier_backups_in_reflog() {
         git(dir.path(), &["show", &format!("{first}^3:notes.txt")]),
         "first notes"
     );
+}
+
+/// A command that deletes an untracked file changes it: the backup holds the
+/// content and the warning names the file.
+#[test]
+fn command_deleting_untracked_file_saves_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path(), "~ rm notes.txt\n");
+    std::fs::write(dir.path().join("notes.txt"), "my notes\n").unwrap();
+
+    let stderr = run_hook_ok(dir.path());
+
+    let sha = saved_backup(dir.path(), &stderr);
+    assert!(stderr.contains("notes.txt"), "file not named: {stderr}");
+    assert_eq!(
+        git(dir.path(), &["show", &format!("{sha}^3:notes.txt")]),
+        "my notes"
+    );
+}
+
+/// A command that deletes a tracked file with an unstaged edit changes it:
+/// the backup holds the edit and the warning names the file.
+#[test]
+fn command_deleting_edited_tracked_file_saves_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path(), "~ rm tracked.txt\n");
+    std::fs::write(dir.path().join("tracked.txt"), "my edit\n").unwrap();
+
+    let stderr = run_hook_ok(dir.path());
+
+    let sha = saved_backup(dir.path(), &stderr);
+    assert!(stderr.contains("tracked.txt"), "file not named: {stderr}");
+    assert_eq!(
+        git(dir.path(), &["show", &format!("{sha}:tracked.txt")]),
+        "my edit"
+    );
+}
+
+/// A formatter that changes only the staged file is the expected use: no
+/// warning and no backup, although an outside file exists.
+#[test]
+fn command_changing_only_staged_file_gives_no_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path(), "~ echo formatted >> staged.txt\n");
+    std::fs::write(dir.path().join("notes.txt"), "my notes\n").unwrap();
+    std::fs::write(dir.path().join("tracked.txt"), "my edit\n").unwrap();
+
+    let stderr = run_hook_ok(dir.path());
+
+    assert!(!stderr.contains("warning"), "unexpected warning: {stderr}");
+    assert!(stash_list(dir.path()).is_empty(), "stash left: {stderr}");
+    assert_eq!(backup(dir.path()), None, "unexpected backup: {stderr}");
+    assert_eq!(
+        git(dir.path(), &["show", ":staged.txt"]),
+        "staged.txt staged\nformatted"
+    );
+}
+
+/// The target of a staged rename is a staged path, so a command that changes
+/// it gives no warning, although the stash holds it as an untracked file.
+#[test]
+fn command_changing_rename_target_gives_no_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path(), "~ echo formatted >> renamed.txt\n");
+    git(dir.path(), &["mv", "clean.txt", "renamed.txt"]);
+
+    let stderr = run_hook_ok(dir.path());
+
+    assert!(!stderr.contains("warning"), "unexpected warning: {stderr}");
+    assert!(stash_list(dir.path()).is_empty(), "stash left: {stderr}");
+    assert_eq!(backup(dir.path()), None, "unexpected backup: {stderr}");
+    let status = git(dir.path(), &["diff", "--cached", "--name-status"]);
+    assert!(
+        status.contains("clean.txt\trenamed.txt"),
+        "rename must stay staged: {status}"
+    );
+}
+
+/// `diff.relative=true` lists paths relative to the current directory, so the
+/// comparison pins `--no-relative`. The hook runs in a subdirectory and a
+/// command changes a file above it.
+#[test]
+fn relative_diff_setting_does_not_hide_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path(), "~ echo changed > ../notes.txt\n");
+    git(dir.path(), &["config", "diff.relative", "true"]);
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    std::fs::write(dir.path().join("notes.txt"), "my notes\n").unwrap();
+
+    let stderr = run_hook_ok(&dir.path().join("sub"));
+
+    saved_backup(dir.path(), &stderr);
+    assert!(stderr.contains("notes.txt"), "file not named: {stderr}");
+}
+
+/// With `diff.autoRefreshIndex=false`, `git diff` lists every file whose
+/// modification time differs from the index. The comparison pins the setting,
+/// so a file that only a touch changed gives no warning.
+#[test]
+fn disabled_index_refresh_does_not_report_touched_files() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path(), "~ touch -t 202001010000 clean.txt\n");
+    git(dir.path(), &["config", "diff.autoRefreshIndex", "false"]);
+    std::fs::write(dir.path().join("notes.txt"), "my notes\n").unwrap();
+
+    let stderr = run_hook_ok(dir.path());
+
+    assert!(!stderr.contains("warning"), "unexpected warning: {stderr}");
+    assert!(stash_list(dir.path()).is_empty(), "stash left: {stderr}");
+    assert_eq!(backup(dir.path()), None, "unexpected backup: {stderr}");
 }

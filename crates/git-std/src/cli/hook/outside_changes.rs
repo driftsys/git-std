@@ -8,8 +8,9 @@
 //! because the commands are expected to change them. Paths staged as deleted
 //! are left out of the tracked comparison: on a case-insensitive file system
 //! the stash records the source of a case-only rename as present, because the
-//! target file answers to its name. A file recreated at a deleted path is
-//! untracked, so the comparison of untracked files still covers it.
+//! file system matches the target file to that name. A file that a user
+//! recreates at a deleted path is not covered: `git stash apply` fails before
+//! the commands run in that case, which issue #632 tracks.
 //!
 //! When a changed file had an unstaged edit or was untracked, the stash holds
 //! the only copy of its original content. The hook then saves the stash
@@ -130,6 +131,7 @@ fn inspect(
                 "--name-only",
                 "-z",
                 "--no-renames",
+                "--no-relative",
                 "--ignore-submodules",
                 stash_sha,
             ],
@@ -143,6 +145,7 @@ fn inspect(
             "--name-only",
             "-z",
             "--no-renames",
+            "--no-relative",
             "--ignore-submodules",
             &format!("{stash_sha}^2"),
             stash_sha,
@@ -164,7 +167,10 @@ fn inspect(
         let index = index.to_str().ok_or("temporary index path is not UTF-8")?;
         git_paths(&["read-tree", &untracked_tree], Some(index))?;
         let untracked = outside(
-            git_paths(&["diff", "--name-only", "-z", "--no-renames"], Some(index))?,
+            git_paths(
+                &["diff", "--name-only", "-z", "--no-renames", "--no-relative"],
+                Some(index),
+            )?,
             &staged,
         );
         is_only_in_stash |= !untracked.is_empty();
@@ -200,9 +206,17 @@ fn has_revision(revision: &str) -> Result<bool, String> {
 
 /// Run Git with `-z` output, optionally on another index file, and return the
 /// raw paths.
+///
+/// Two settings of the user would break the comparison, so they are pinned:
+/// `diff.autoRefreshIndex=true` makes `git diff` skip files whose only change
+/// is the modification time (the callers also pass `--no-relative`, because
+/// `diff.relative=true` would list paths relative to the current directory and
+/// omit files above it).
 fn git_paths(args: &[&str], index: Option<&str>) -> Result<Vec<Vec<u8>>, String> {
     let mut command = Command::new("git");
-    command.args(args);
+    command
+        .args(["-c", "diff.autoRefreshIndex=true"])
+        .args(args);
     if let Some(index) = index {
         command.env("GIT_INDEX_FILE", index);
     }

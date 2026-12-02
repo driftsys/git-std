@@ -27,9 +27,9 @@ use std::process::Command;
 use crate::app::OutputFormat;
 use crate::ui;
 
+use super::failure;
 use super::output::print_failure_hints;
 use super::stash::literal_git;
-use super::{failure, stash};
 
 /// The unstaged edits of the staged files, saved before the hook changes
 /// anything.
@@ -262,8 +262,11 @@ pub(super) fn with_restore(
 
 /// Stop the hook after a failure in fix mode and return the exit code.
 ///
-/// With saved edits, restore the original state and keep the stash. Without
-/// them, drop the hook's stash as before.
+/// Keep the hook's stash and name it in the message, with or without saved
+/// edits. The stash can hold the only copy of an untracked file or of an
+/// unstaged edit that a command changed, and the hook cannot tell whether a
+/// command changed one when it stops here. With saved edits, also restore the
+/// original state.
 pub(super) fn abort(
     saved: Option<&Saved>,
     format: OutputFormat,
@@ -271,13 +274,10 @@ pub(super) fn abort(
     stash_sha: Option<&str>,
     message: String,
 ) -> i32 {
-    let mut message = with_restore(saved, message, stash_sha);
-    if saved.is_none()
-        && let Some(sha) = stash_sha
-        && let Err(error) = stash::stash_drop(sha)
-    {
-        message = format!("{message}; {error}");
-    }
+    let message = match saved {
+        Some(_) => with_restore(saved, message, stash_sha),
+        None => format!("{message}{}", stash_notice(stash_sha)),
+    };
     let code = failure::emit(format, message);
     if format != OutputFormat::Json {
         if saved.is_some() {
