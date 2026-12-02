@@ -1,4 +1,4 @@
-//! Tests for committing, staging, and dry-run behaviour against a repo.
+//! Tests for `run_interactive` (amend, staging, dry run) and for committing in a temporary repository.
 
 use crate::cli::commit::{CommitOptions, run_interactive};
 use crate::config::{ProjectConfig, ScopesConfig};
