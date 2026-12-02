@@ -832,7 +832,7 @@ Every tagged version gets a section. A tag whose commits are all hidden gets
 the line "Maintenance release with no user-facing changes." Promoting a
 pre-release to a stable release with no new commits also writes that line. When
 several tags point at one commit, the version-like tag names the section and
-the other tags get none. A tag that starts with the configured
+the other tags get none. A tag that starts with a non-empty configured
 `tag_prefix` is version-like when a digit follows the prefix; any other tag is
 version-like when it starts with a digit, optionally after a `v`. So with
 `tag_prefix = "app-"` the tag `app-1.0.1` wins over `core@1.0.1`. A breaking
@@ -844,10 +844,27 @@ A `--range` that ends at a tag and contains at least one commit renders a
 release section for that tag, with the maintenance line when no commit is
 visible or conventional, as `--full` does. The entries and the compare link
 come from the commits in the range, so a range that starts earlier than the
-previous tag lists more than the `--full` section. The end of the range may be
-written as `X` or as `refs/tags/X`, and the start likewise; both forms give the
-same output. An empty range, or a range that does not end at a tag, prints "no
-conventional commits found" when nothing is visible.
+previous tag lists more than the `--full` section. The start and the end of the
+range may each be written as `X` or as `refs/tags/X`; all forms give the same
+output. A range that does not end at a tag prints "no conventional commits
+found" when nothing is visible. An empty range prints the same message, except
+that a reversed range (one whose inverse has commits) prints a warning with a
+hint for the corrected range and exits 1.
+
+**Flags:**
+
+| Flag                   | Description                                            |
+| ---------------------- | ------------------------------------------------------ |
+| `--full`               | Regenerate the entire changelog from the first commit  |
+| `--range <range>`      | Generate changelog for a tag range (e.g. `v1.0..v2.0`) |
+| `-w`, `--write [path]` | Write to file (default: `CHANGELOG.md`)                |
+
+Output goes to stdout by default. Pass `-w` / `--write` to
+write to `CHANGELOG.md`, or `-w <path>` to write to a
+custom file. Without `--full` or `--range`, generates an
+incremental changelog (unreleased commits since the last
+tag) and prepends to the output file. `--range` and `--full`
+are mutually exclusive.
 
 ### 2.5 `git std hook`
 

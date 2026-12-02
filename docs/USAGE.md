@@ -208,8 +208,10 @@ commits since the last tag.
 
 A `--range` that ends at a tag and contains at least one commit renders a
 section for that tag from the commits in the range, with the maintenance line
-when no commit is visible. An empty range, or a range that does not end at a
-tag, prints "no conventional commits found" when nothing is visible.
+when no commit is visible. A range that does not end at a tag, or an empty
+range, prints "no conventional commits found" when nothing is visible. A
+reversed range prints a warning with a hint for the corrected range and exits
+1.
 
 ## `git std init`
 

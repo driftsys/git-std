@@ -401,8 +401,57 @@ fn changelog_range_heading_links_compare_for_short_and_full_tag_refs() {
     create_tag(dir.path(), "v1.0.1");
 
     let link = "https://github.com/acme/demo/compare/v1.0.0...v1.0.1";
-    for range in ["v1.0.0..v1.0.1", "refs/tags/v1.0.0..refs/tags/v1.0.1"] {
+    let expected = changelog_in(dir.path(), &["--range", "v1.0.0..v1.0.1"]);
+    assert!(expected.contains(link), "got: {expected}");
+    for range in [
+        "refs/tags/v1.0.0..refs/tags/v1.0.1",
+        "refs/tags/v1.0.0..v1.0.1",
+        "v1.0.0..refs/tags/v1.0.1",
+    ] {
         let stdout = changelog_in(dir.path(), &["--range", range]);
-        assert!(stdout.contains(link), "range {range}, got: {stdout}");
+        assert_eq!(stdout, expected, "range {range}");
     }
+}
+
+#[test]
+fn changelog_range_start_as_full_tag_ref_links_compare_from_the_tag() {
+    let dir = tempfile::tempdir().unwrap();
+    init_bump_repo(dir.path());
+    git(
+        dir.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/acme/demo.git",
+        ],
+    );
+    create_tag(dir.path(), "v1.0.0");
+    add_commit(dir.path(), "a.txt", "feat: add feature A");
+
+    let short = changelog_in(dir.path(), &["--range", "v1.0.0..HEAD"]);
+    let full = changelog_in(dir.path(), &["--range", "refs/tags/v1.0.0..HEAD"]);
+    assert!(full.contains("/compare/v1.0.0..."), "got: {full}");
+    assert!(!full.contains("vrefs/tags"), "got: {full}");
+    assert_eq!(short, full);
+}
+
+#[test]
+fn changelog_full_prefers_prefixed_tag_when_it_is_seen_first() {
+    let dir = tempfile::tempdir().unwrap();
+    init_bump_repo(dir.path());
+    std::fs::write(
+        dir.path().join(".git-std.toml"),
+        "[versioning]\ntag_prefix = \"zeta-\"\n",
+    )
+    .unwrap();
+    add_commit(dir.path(), "a.txt", "feat: add feature A");
+    create_tag(dir.path(), "zeta-1.0.0");
+    add_commit(dir.path(), "b.txt", "fix: repair B");
+    create_tag(dir.path(), "core@1.0.1");
+    create_tag(dir.path(), "zeta-1.0.1");
+
+    let stdout = changelog_in(dir.path(), &["--full"]);
+    assert!(stdout.contains("## zeta-1.0.1"), "got: {stdout}");
+    assert!(!stdout.contains("core@"), "got: {stdout}");
 }

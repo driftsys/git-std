@@ -550,5 +550,6 @@ mod tests {
         assert!(is_version_like("v1.0.1", "app-"));
         assert!(is_version_like("1.0.1", "app-"));
         assert!(!is_version_like("core@1.0.1", "app-"));
+        assert!(!is_version_like("app-v1.0.1", "app-"));
     }
 }

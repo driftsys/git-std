@@ -407,4 +407,16 @@ mod squash_tests {
         let release = build_tagged_release(&commits, "1.0.1", None, &config);
         assert!(release.groups.is_empty());
     }
+
+    #[test]
+    fn hidden_type_listed_in_sections_keeps_breaking_note() {
+        let mut config = ChangelogConfig::default();
+        config
+            .sections
+            .push(("chore".to_string(), "Chores".to_string()));
+        let commits = vec![("abc1234", "chore!: drop X\n")];
+        let release = build_tagged_release(&commits, "2.0.0", None, &config);
+        assert_eq!(release.breaking_changes, vec!["drop X"]);
+        assert!(release.groups.is_empty());
+    }
 }
