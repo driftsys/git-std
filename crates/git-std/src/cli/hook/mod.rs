@@ -5,6 +5,7 @@ mod list;
 mod merge_refs;
 mod merge_state;
 mod output;
+mod outside_changes;
 mod run;
 mod setup;
 mod stash;

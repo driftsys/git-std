@@ -304,7 +304,7 @@ fn staged_file_query_failure_is_structured_json() {
 
 #[cfg(unix)]
 #[test]
-fn unstaged_query_failure_cleans_up_stash_and_preserves_rename() {
+fn outside_change_query_failure_keeps_stash_and_preserves_rename() {
     let mut repo = TestRepo::new().with_hooks_file("pre-commit", "~ true\n");
     repo.add_commit("chore: initialize");
     repo.git(&["mv", "file-1.txt", "renamed.txt"]);
@@ -314,8 +314,11 @@ fn unstaged_query_failure_cleans_up_stash_and_preserves_rename() {
 
     let output = run_with_git_failure(&repo, "unstaged-query");
 
-    assert_hook_run_error(&output, "failed to inspect unstaged files");
+    // The stash may hold the only copy of a file that a command changed, so
+    // it is kept when the comparison fails (#624), and the error names it.
+    let kept = stash_head(&repo).expect("the hook stash is kept");
+    assert_ne!(Some(&kept), before_stash.as_ref());
+    assert_hook_run_error(&output, &format!("the fix-mode stash ({kept}) is kept"));
     assert_eq!(staged_diff(&repo), before_diff);
-    assert_eq!(stash_head(&repo), before_stash);
     assert_eq!(repo.read("unstaged.txt"), "protect me\n");
 }
