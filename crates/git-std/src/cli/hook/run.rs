@@ -176,7 +176,7 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
     let mut results: Vec<CommandResult> = Vec::new();
     let mut json_results: Vec<CommandExecutionJson> = Vec::new();
     let mut has_failure = false;
-    let mut kept_stash: Option<String> = None;
+    let mut backup: Option<String> = None;
 
     let is_json = format == OutputFormat::Json;
 
@@ -292,7 +292,7 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
                         &staged_files,
                         &staged_deletions,
                     ) {
-                        Ok(stash) => kept_stash = stash,
+                        Ok(saved) => backup = saved,
                         Err(code) => return code,
                     }
                 }
@@ -314,7 +314,7 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
                         skipped: true,
                     });
                 }
-                return emit_json_result(hook, &json_results, has_failure, kept_stash.as_deref());
+                return emit_json_result(hook, &json_results, has_failure, backup.as_deref());
             }
             if remaining > 0 {
                 ui::blank();
@@ -364,7 +364,7 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
 
         if let Some(ref stash_sha) = hook_stash {
             match outside_changes::settle(format, stash_sha, &staged_files, &staged_deletions) {
-                Ok(stash) => kept_stash = stash,
+                Ok(saved) => backup = saved,
                 Err(code) => return code,
             }
         }
@@ -372,7 +372,7 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
 
     // Print summary
     if is_json {
-        return emit_json_result(hook, &json_results, has_failure, kept_stash.as_deref());
+        return emit_json_result(hook, &json_results, has_failure, backup.as_deref());
     }
 
     let failed_count = results

@@ -949,13 +949,19 @@ changed file, and for no other file. A path staged as deleted is compared only
 when it is untracked, because on a case-insensitive file system the stash
 records the source of a case-only rename as present. When the stash holds the
 only copy of the original content of a changed file, because that file had an
-unstaged edit or was untracked, the hook keeps the stash and prints its SHA and
-the `git restore --source=<sha>` command, with `<sha>^3` for an untracked file.
-The JSON output names the stash in a `kept_stash` field. Otherwise the hook
-drops the stash, because HEAD holds the original content. The hook still exits
-with code 0, because the staged content is correct. When the comparison fails,
-the hook keeps the stash, names it in the error, and exits with code 2. Ignored
-files are not stashed and not compared.
+unstaged edit or was untracked, the hook saves the stash commit as
+`refs/git-std/backup`, with a reflog entry, and then drops the stash, so a
+command that formats the whole work tree does not add an entry to `git stash
+list` on every commit. The hook prints the backup SHA and the `git restore
+--source=<sha>` command, with `<sha>^3` for an untracked file, and the JSON
+output names the commit in a `backup` field. `git reflog refs/git-std/backup`
+lists earlier backups; Git expires them after `gc.reflogExpireUnreachable` (30
+days by default), and the latest backup stays until the next one replaces it.
+Otherwise the hook drops the stash, because HEAD holds the original content. The
+hook still exits with code 0, because the staged content is correct. When the
+comparison or the backup fails, the hook keeps the stash in the stash list,
+names it in the error, and exits with code 2. Ignored files are not stashed and
+not compared.
 
 A fix-mode pre-commit hook stops before it unstages or stashes anything when a
 staged rename target has a directory whose case differs from the directory on

@@ -48,17 +48,17 @@ struct HooksRunResultJson {
     failed: usize,
     advisory_warnings: usize,
     skipped: usize,
-    /// The fix-mode stash, when it was kept because it holds the only copy of
-    /// a file that a command changed (#624).
+    /// The fix-mode backup commit, when the hook saved one because the stash
+    /// held the only copy of a file that a command changed (#624).
     #[serde(skip_serializing_if = "Option::is_none")]
-    kept_stash: Option<String>,
+    backup: Option<String>,
 }
 
 pub(super) fn emit_json_result(
     hook: &str,
     commands: &[CommandExecutionJson],
     has_failure: bool,
-    kept_stash: Option<&str>,
+    backup: Option<&str>,
 ) -> i32 {
     let passed = commands
         .iter()
@@ -83,7 +83,7 @@ pub(super) fn emit_json_result(
         failed,
         advisory_warnings,
         skipped,
-        kept_stash: kept_stash.map(str::to_string),
+        backup: backup.map(str::to_string),
     };
     println!("{}", serde_json::to_string(&result).unwrap());
     if has_failure { 1 } else { 0 }

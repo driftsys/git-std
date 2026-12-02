@@ -1,5 +1,6 @@
-//! #624 — a fix-mode pre-commit hook keeps its stash when a command changes
-//! a file outside the staged set whose original content only the stash holds.
+//! #624 — a fix-mode pre-commit hook saves its stash as a backup when a
+//! command changes a file outside the staged set whose original content only
+//! the stash holds.
 
 #[path = "../support/mod.rs"]
 mod support;
@@ -15,7 +16,7 @@ fn stash_list(repo: &TestRepo) -> Vec<String> {
 }
 
 #[test]
-fn hook_keeps_stash_when_command_changes_untracked_file() {
+fn hook_saves_backup_when_command_changes_untracked_file() {
     let mut repo = TestRepo::new().with_hooks_file("pre-commit", "~ echo changed > notes.txt\n");
     repo.add_commit("chore: init");
     repo.write("staged.txt", "staged\n");
@@ -29,16 +30,15 @@ fn hook_keeps_stash_when_command_changes_untracked_file() {
         .expect("run hook");
 
     assert!(output.status.success());
-    let stashes = stash_list(&repo);
-    assert_eq!(stashes.len(), 1);
-    let sha = &stashes[0];
-    let stderr = String::from_utf8_lossy(&output.stderr).replace(sha.as_str(), "<stash>");
+    assert!(stash_list(&repo).is_empty());
+    let sha = repo.git(&["rev-parse", "refs/git-std/backup"]);
+    let stderr = String::from_utf8_lossy(&output.stderr).replace(sha.as_str(), "<backup>");
     snapbox::assert_data_eq!(
         stderr,
         snapbox::str![[r#"
 ...
 warning: notes.txt: changed by a hook command but not staged
-  hint: the original content is kept in the stash (<stash>) — restore a file with `git restore --source=<stash> -- <file>`, or `--source=<stash>^3` for an untracked file, then drop the stash from `git stash list`
+  hint: the original content is saved in refs/git-std/backup (<backup>) — restore a file with `git restore --source=<backup> -- <file>`, or `--source=<backup>^3` for an untracked file; `git reflog refs/git-std/backup` lists earlier backups
 
 "#]]
     );

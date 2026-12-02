@@ -11,9 +11,13 @@
 //! target file answers to its name. A file recreated at a deleted path is
 //! untracked, so the comparison of untracked files still covers it.
 //!
-//! A changed file whose original content exists only in the stash, which is
-//! an unstaged edit or an untracked file, keeps the stash. Otherwise the
-//! stash is dropped, because HEAD still holds the original content.
+//! When a changed file had an unstaged edit or was untracked, the stash holds
+//! the only copy of its original content. The hook then saves the stash
+//! commit as [`BACKUP_REF`] before it drops the stash, so that a formatter
+//! that rewrites the whole work tree does not add an entry to the stash list
+//! on every commit. The reflog of that ref keeps the earlier backups until
+//! Git expires them. Otherwise the stash is dropped, because HEAD still holds
+//! the original content.
 
 use std::collections::HashSet;
 use std::process::Command;
@@ -23,6 +27,10 @@ use crate::ui;
 
 use super::failure;
 
+/// The ref that holds the latest fix-mode backup. Its reflog lists the
+/// earlier backups.
+const BACKUP_REF: &str = "refs/git-std/backup";
+
 /// The files outside the staged set that the commands changed.
 struct Inspection {
     /// Changed paths, in the order Git lists them.
@@ -31,12 +39,12 @@ struct Inspection {
     is_only_in_stash: bool,
 }
 
-/// Report the files outside the staged set that the commands changed. Then
-/// drop the hook's stash, or keep it when it holds the only copy of the
-/// original content of one of them.
+/// Report the files outside the staged set that the commands changed. When
+/// the stash holds the only copy of the original content of one of them,
+/// save the stash commit as [`BACKUP_REF`]. Then drop the stash.
 ///
-/// Returns the stash when it is kept. When the inspection fails, the stash
-/// is kept and the error names it.
+/// Returns the backup commit when one is saved. When the inspection or the
+/// backup fails, the stash stays in the stash list and the error names it.
 pub(super) fn settle(
     format: OutputFormat,
     stash_sha: &str,
@@ -61,14 +69,44 @@ pub(super) fn settle(
         failure::drop_stash(format, stash_sha)?;
         return Ok(None);
     }
+    save_backup(stash_sha).map_err(|message| {
+        failure::emit(
+            format,
+            format!("{message}; the fix-mode stash ({stash_sha}) is kept"),
+        )
+    })?;
+    failure::drop_stash(format, stash_sha)?;
     if format != OutputFormat::Json {
         ui::hint(&format!(
-            "the original content is kept in the stash ({stash_sha}) — restore a file with \
+            "the original content is saved in {BACKUP_REF} ({stash_sha}) — restore a file with \
              `git restore --source={stash_sha} -- <file>`, or `--source={stash_sha}^3` for an \
-             untracked file, then drop the stash from `git stash list`"
+             untracked file; `git reflog {BACKUP_REF}` lists earlier backups"
         ));
     }
     Ok(Some(stash_sha.to_string()))
+}
+
+/// Point [`BACKUP_REF`] at the stash commit, and record the change in the
+/// reflog of the ref, which Git does not create for this ref by default.
+fn save_backup(stash_sha: &str) -> Result<(), String> {
+    let status = Command::new("git")
+        .args([
+            "update-ref",
+            "--create-reflog",
+            "-m",
+            "git-std: fix-mode backup",
+            BACKUP_REF,
+            stash_sha,
+        ])
+        .status()
+        .map_err(|error| format!("failed to save the fix-mode backup: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "failed to save the fix-mode backup in {BACKUP_REF}"
+        ))
+    }
 }
 
 fn inspect(

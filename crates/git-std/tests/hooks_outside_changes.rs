@@ -1,9 +1,10 @@
-//! #624 — fix-mode hooks keep their stash when a command changes a file
-//! outside the staged set whose original content only the stash holds.
+//! #624 — fix-mode hooks save their stash as a backup when a command changes
+//! a file outside the staged set whose original content only the stash holds.
 //!
 //! Every test stages one file, prepares a file outside the staged set, runs
 //! a pre-commit hook whose command changes that file, and checks the warning,
-//! the stash list, and that the original content can be recovered.
+//! the backup ref, the stash list, and that the original content can be
+//! recovered.
 
 use std::path::Path;
 use std::process::Command as StdCommand;
@@ -65,6 +66,30 @@ fn stash_list(dir: &Path) -> Vec<String> {
         .collect()
 }
 
+const BACKUP_REF: &str = "refs/git-std/backup";
+
+fn backup(dir: &Path) -> Option<String> {
+    let output = StdCommand::new("git")
+        .current_dir(dir)
+        .args(["rev-parse", "--verify", "--quiet", BACKUP_REF])
+        .output()
+        .unwrap();
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8(output.stdout).unwrap().trim().to_string())
+}
+
+/// Assert that the hook saved a backup and left the stash list empty, and
+/// return the backup commit.
+fn saved_backup(dir: &Path, stderr: &str) -> String {
+    assert!(
+        stash_list(dir).is_empty(),
+        "stash left in the list: {stderr}"
+    );
+    backup(dir).unwrap_or_else(|| panic!("no backup saved: {stderr}"))
+}
+
 /// Run the hook, expect success, and return the standard error.
 fn run_hook_ok(dir: &Path) -> String {
     let output = run_hook(dir);
@@ -73,20 +98,18 @@ fn run_hook_ok(dir: &Path) -> String {
     stderr
 }
 
-/// The stash is kept, named in the output, and its untracked part holds the
-/// original content of the untracked file.
+/// The backup is saved, named in the output, and its untracked part holds
+/// the original content of the untracked file.
 #[test]
-fn command_changing_untracked_file_keeps_stash() {
+fn command_changing_untracked_file_saves_backup() {
     let dir = tempfile::tempdir().unwrap();
     init_repo(dir.path(), "~ echo changed > notes.txt\n");
     std::fs::write(dir.path().join("notes.txt"), "my notes\n").unwrap();
 
     let stderr = run_hook_ok(dir.path());
 
-    let stashes = stash_list(dir.path());
-    assert_eq!(stashes.len(), 1, "stash must be kept: {stderr}");
-    let sha = &stashes[0];
-    assert!(stderr.contains(sha.as_str()), "stash not named: {stderr}");
+    let sha = saved_backup(dir.path(), &stderr);
+    assert!(stderr.contains(sha.as_str()), "backup not named: {stderr}");
     assert!(stderr.contains("notes.txt"), "file not named: {stderr}");
     // The restore command that the hint prints brings the content back.
     git(
@@ -100,23 +123,19 @@ fn command_changing_untracked_file_keeps_stash() {
 }
 
 /// An unstaged edit of a tracked file outside the staged set is only in the
-/// stash, so the stash is kept.
+/// stash, so the backup is saved.
 #[test]
-fn command_changing_unstaged_edit_keeps_stash() {
+fn command_changing_unstaged_edit_saves_backup() {
     let dir = tempfile::tempdir().unwrap();
     init_repo(dir.path(), "~ echo changed > tracked.txt\n");
     std::fs::write(dir.path().join("tracked.txt"), "my edit\n").unwrap();
 
     let stderr = run_hook_ok(dir.path());
 
-    let stashes = stash_list(dir.path());
-    assert_eq!(stashes.len(), 1, "stash must be kept: {stderr}");
+    let sha = saved_backup(dir.path(), &stderr);
     assert!(stderr.contains("tracked.txt"), "file not named: {stderr}");
     assert_eq!(
-        git(
-            dir.path(),
-            &["show", &format!("{}:tracked.txt", stashes[0])]
-        ),
+        git(dir.path(), &["show", &format!("{sha}:tracked.txt")]),
         "my edit"
     );
 }
@@ -134,6 +153,7 @@ fn untouched_outside_files_give_no_warning() {
 
     assert!(!stderr.contains("warning"), "unexpected warning: {stderr}");
     assert!(stash_list(dir.path()).is_empty(), "stash left: {stderr}");
+    assert_eq!(backup(dir.path()), None, "unexpected backup: {stderr}");
     assert_eq!(
         std::fs::read_to_string(dir.path().join("tracked.txt")).unwrap(),
         "my edit\n"
@@ -156,12 +176,13 @@ fn command_changing_clean_file_warns_and_drops_stash() {
         "untouched file named: {stderr}"
     );
     assert!(stash_list(dir.path()).is_empty(), "stash left: {stderr}");
+    assert_eq!(backup(dir.path()), None, "unexpected backup: {stderr}");
 }
 
 /// A command that fails after it changed an outside file stops the hook in
-/// fail-fast mode; the stash is still kept.
+/// fail-fast mode; the backup is still saved.
 #[test]
-fn fail_fast_path_keeps_stash() {
+fn fail_fast_path_saves_backup() {
     let dir = tempfile::tempdir().unwrap();
     init_repo(dir.path(), "~ echo changed > notes.txt && false\n");
     std::fs::write(dir.path().join("notes.txt"), "my notes\n").unwrap();
@@ -169,12 +190,12 @@ fn fail_fast_path_keeps_stash() {
     let output = run_hook(dir.path());
 
     assert!(!output.status.success());
-    assert_eq!(stash_list(dir.path()).len(), 1);
+    saved_backup(dir.path(), &String::from_utf8_lossy(&output.stderr));
 }
 
-/// JSON output names the kept stash.
+/// JSON output names the backup.
 #[test]
-fn json_output_names_kept_stash() {
+fn json_output_names_backup() {
     let dir = tempfile::tempdir().unwrap();
     init_repo(dir.path(), "~ echo changed > notes.txt\n");
     std::fs::write(dir.path().join("notes.txt"), "my notes\n").unwrap();
@@ -188,9 +209,8 @@ fn json_output_names_kept_stash() {
 
     assert!(output.status.success());
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let stashes = stash_list(dir.path());
-    assert_eq!(stashes.len(), 1);
-    assert_eq!(json["kept_stash"], stashes[0].as_str());
+    let sha = saved_backup(dir.path(), "");
+    assert_eq!(json["backup"], sha.as_str());
 
     let schema_path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v1/cli/hook-run.schema.json");
@@ -202,28 +222,24 @@ fn json_output_names_kept_stash() {
         "output does not match schema: {json}"
     );
     let mut invalid = json.clone();
-    invalid["kept_stash"] = serde_json::Value::from("not-a-sha");
-    assert!(
-        !validator.is_valid(&invalid),
-        "schema accepts any kept_stash"
-    );
+    invalid["backup"] = serde_json::Value::from("not-a-sha");
+    assert!(!validator.is_valid(&invalid), "schema accepts any backup");
 }
 
 /// A dangling symlink that a command points somewhere else is detected:
 /// the comparison is on the link target, not on the file it points to.
 #[cfg(unix)]
 #[test]
-fn command_retargeting_dangling_symlink_keeps_stash() {
+fn command_retargeting_dangling_symlink_saves_backup() {
     let dir = tempfile::tempdir().unwrap();
     init_repo(dir.path(), "~ ln -sfn other-missing link\n");
     std::os::unix::fs::symlink("missing", dir.path().join("link")).unwrap();
 
     let stderr = run_hook_ok(dir.path());
 
-    let stashes = stash_list(dir.path());
-    assert_eq!(stashes.len(), 1, "stash must be kept: {stderr}");
+    let sha = saved_backup(dir.path(), &stderr);
     assert_eq!(
-        git(dir.path(), &["show", &format!("{}^3:link", stashes[0])]),
+        git(dir.path(), &["show", &format!("{sha}^3:link")]),
         "missing"
     );
 }
@@ -231,25 +247,21 @@ fn command_retargeting_dangling_symlink_keeps_stash() {
 /// A file mode change counts as a change.
 #[cfg(unix)]
 #[test]
-fn command_changing_mode_of_untracked_file_keeps_stash() {
+fn command_changing_mode_of_untracked_file_saves_backup() {
     let dir = tempfile::tempdir().unwrap();
     init_repo(dir.path(), "~ chmod +x run.sh\n");
     std::fs::write(dir.path().join("run.sh"), "echo hi\n").unwrap();
 
     let stderr = run_hook_ok(dir.path());
 
-    assert_eq!(
-        stash_list(dir.path()).len(),
-        1,
-        "stash must be kept: {stderr}"
-    );
+    saved_backup(dir.path(), &stderr);
 }
 
 /// A file name that is not valid UTF-8 is protected like any other.
 /// macOS file systems reject such names, so this runs on Linux only.
 #[cfg(target_os = "linux")]
 #[test]
-fn command_changing_non_utf8_untracked_file_keeps_stash() {
+fn command_changing_non_utf8_untracked_file_saves_backup() {
     use std::os::unix::ffi::OsStrExt;
 
     let dir = tempfile::tempdir().unwrap();
@@ -262,9 +274,31 @@ fn command_changing_non_utf8_untracked_file_keeps_stash() {
 
     let stderr = run_hook_ok(dir.path());
 
+    saved_backup(dir.path(), &stderr);
+}
+
+/// Repeated runs do not pile up entries in the stash list: each backup moves
+/// the backup ref, and the reflog keeps the earlier one.
+#[test]
+fn repeated_runs_keep_earlier_backups_in_reflog() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path(), "~ echo changed > notes.txt\n");
+    std::fs::write(dir.path().join("notes.txt"), "first notes\n").unwrap();
+    let first_stderr = run_hook_ok(dir.path());
+    let first = saved_backup(dir.path(), &first_stderr);
+    std::fs::write(dir.path().join("notes.txt"), "second notes\n").unwrap();
+
+    let stderr = run_hook_ok(dir.path());
+
+    let second = saved_backup(dir.path(), &stderr);
+    assert_ne!(first, second);
+    let reflog = git(dir.path(), &["reflog", "--format=%H", BACKUP_REF]);
     assert_eq!(
-        stash_list(dir.path()).len(),
-        1,
-        "stash must be kept: {stderr}"
+        reflog.lines().collect::<Vec<_>>(),
+        [second.as_str(), first.as_str()]
+    );
+    assert_eq!(
+        git(dir.path(), &["show", &format!("{first}^3:notes.txt")]),
+        "first notes"
     );
 }

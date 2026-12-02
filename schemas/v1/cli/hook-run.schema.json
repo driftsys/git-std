@@ -16,7 +16,7 @@
         "failed": { "type": "integer", "minimum": 0 },
         "advisory_warnings": { "type": "integer", "minimum": 0 },
         "skipped": { "type": "integer", "minimum": 0 },
-        "kept_stash": { "type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$" }
+        "backup": { "type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$" }
       },
       "additionalProperties": true
     },
