@@ -62,7 +62,7 @@ fn run_full(
     host: &RepoHost,
     opts: &ChangelogOptions,
 ) -> i32 {
-    let releases = match build_releases(dir, config) {
+    let releases = match build_releases(dir, config, &opts.tag_prefix) {
         Ok(r) => r,
         Err(e) => {
             ui::error(&e.to_string());
@@ -248,14 +248,15 @@ fn run_range(
     }
 
     // Use the "to" ref as the version label, stripping a leading 'v' if present.
-    let version = to_spec.strip_prefix('v').unwrap_or(to_spec);
+    // A full tag ref (`refs/tags/X`) is the same end as the tag name `X`.
+    let to_name = to_spec.strip_prefix("refs/tags/").unwrap_or(to_spec);
+    let version = to_name.strip_prefix('v').unwrap_or(to_name);
 
-    // A tag with only hidden commits is still a release; any other end ref
-    // with nothing visible has nothing to report.
-    let ends_at_release = git::resolve_rev(dir, &format!("refs/tags/{to_spec}")).is_ok()
-        && commits
-            .iter()
-            .any(|(_, message)| standard_commit::parse(message).is_ok());
+    // A range that ends at a tag describes a release, as `--full` does, even
+    // when no commit is visible. Any other end ref with nothing visible has
+    // nothing to report.
+    let ends_at_release =
+        !commits.is_empty() && git::resolve_rev(dir, &format!("refs/tags/{to_name}")).is_ok();
     let release = if ends_at_release {
         Some(build_tagged_release_from_commits(
             &commits,
@@ -293,7 +294,11 @@ fn run_range(
 }
 
 /// Build version releases from git history.
-fn build_releases(dir: &std::path::Path, config: &ChangelogConfig) -> Result<Vec<VersionRelease>> {
+fn build_releases(
+    dir: &std::path::Path,
+    config: &ChangelogConfig,
+    tag_prefix: &str,
+) -> Result<Vec<VersionRelease>> {
     let tags = git::collect_tags(dir)?;
 
     let mut releases = Vec::new();
@@ -312,7 +317,7 @@ fn build_releases(dir: &std::path::Path, config: &ChangelogConfig) -> Result<Vec
         }
     }
 
-    let tags = one_tag_per_commit(tags);
+    let tags = one_tag_per_commit(tags, tag_prefix);
 
     for (i, (tag_oid, tag_name)) in tags.iter().enumerate() {
         let prev_tag = tags.get(i + 1).map(|(_, name)| name.clone());
@@ -339,16 +344,22 @@ fn build_releases(dir: &std::path::Path, config: &ChangelogConfig) -> Result<Vec
     Ok(releases)
 }
 
-/// Keep one tag per commit, preferring a version-like name (`v1.2.3`, `1.2.3`)
-/// over other names such as `latest` or `core@1.2.3`.
+/// Keep one tag per commit, preferring a version-like name over other names
+/// such as `latest` or `core@1.2.3`.
+///
+/// A name is version-like when it starts with a digit after `tag_prefix` is
+/// removed, or, when it does not start with `tag_prefix`, after an optional
+/// `v` is removed.
 ///
 /// The input is ordered newest first; the kept tag takes the position of the
 /// first tag seen for its commit.
-fn one_tag_per_commit(tags: Vec<(String, String)>) -> Vec<(String, String)> {
+fn one_tag_per_commit(tags: Vec<(String, String)>, tag_prefix: &str) -> Vec<(String, String)> {
     let is_version_like = |name: &str| {
-        name.strip_prefix('v')
-            .unwrap_or(name)
-            .starts_with(|c: char| c.is_ascii_digit())
+        let rest = match name.strip_prefix(tag_prefix) {
+            Some(rest) if !tag_prefix.is_empty() => rest,
+            _ => name.strip_prefix('v').unwrap_or(name),
+        };
+        rest.starts_with(|c: char| c.is_ascii_digit())
     };
     let mut kept: Vec<(String, String)> = Vec::new();
     for (oid, name) in tags {

@@ -831,9 +831,20 @@ using `standard-changelog`.
 Every tagged version gets a section. A tag whose commits are all hidden gets
 the line "Maintenance release with no user-facing changes." Promoting a
 pre-release to a stable release with no new commits also writes that line. When
-several tags point at one commit, the version-like tag (`v1.2.3`) names the
-section and the other tags get none. The "Unreleased" section is omitted when
+several tags point at one commit, the version-like tag names the section and
+the other tags get none. A tag is version-like when a digit follows the
+configured `tag_prefix` (or, without that prefix, an optional `v`), so with
+`tag_prefix = "app-"` the tag `app-1.0.1` wins over `core@1.0.1`. A breaking
+commit contributes its breaking change notes even when its type is hidden or is
+not listed in `[changelog.sections]`. The "Unreleased" section is omitted when
 it has no visible entries.
+
+A `--range` that ends at a tag renders the same section that `--full` renders
+for that tag, including the maintenance line when no commit in the range is
+visible or conventional. The end of the range may be written as `X` or as
+`refs/tags/X`; both give the same output. A `--range` that does not end at a
+tag has no release to describe, so it prints "no conventional commits found"
+when nothing is visible.
 
 **Flags:**
 

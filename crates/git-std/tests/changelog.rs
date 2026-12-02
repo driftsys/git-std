@@ -145,11 +145,10 @@ fn changelog_range_no_conventional_commits() {
 
     // Add only non-conventional commits.
     add_commit(dir.path(), "a.txt", "random message with no type");
-    create_tag(dir.path(), "v1.0.1");
 
     let assert = Command::cargo_bin("git-std")
         .unwrap()
-        .args(["changelog", "--range", "v1.0.0..v1.0.1"])
+        .args(["changelog", "--range", "v1.0.0..HEAD"])
         .current_dir(dir.path())
         .assert()
         .success();
@@ -316,5 +315,70 @@ fn changelog_range_to_branch_with_only_hidden_commits_reports_nothing() {
     assert!(
         stderr.contains("no conventional commits found"),
         "got stderr: {stderr}"
+    );
+}
+
+fn changelog_in(dir: &Path, args: &[&str]) -> String {
+    let assert = Command::cargo_bin("git-std")
+        .unwrap()
+        .arg("changelog")
+        .args(args)
+        .current_dir(dir)
+        .assert()
+        .success();
+    String::from_utf8_lossy(&assert.get_output().stdout).to_string()
+}
+
+#[test]
+fn changelog_full_prefers_configured_tag_prefix_on_shared_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    init_bump_repo(dir.path());
+    std::fs::write(
+        dir.path().join(".git-std.toml"),
+        "[versioning]\ntag_prefix = \"app-\"\n",
+    )
+    .unwrap();
+    add_commit(dir.path(), "a.txt", "feat: add feature A");
+    create_tag(dir.path(), "app-1.0.0");
+    add_commit(dir.path(), "b.txt", "fix: repair B");
+    create_tag(dir.path(), "app-1.0.1");
+    create_tag(dir.path(), "core@1.0.1");
+
+    let stdout = changelog_in(dir.path(), &["--full"]);
+    assert!(stdout.contains("## app-1.0.1"), "got: {stdout}");
+    assert!(!stdout.contains("core@"), "got: {stdout}");
+}
+
+#[test]
+fn changelog_range_accepts_full_tag_ref_as_end() {
+    let dir = tempfile::tempdir().unwrap();
+    init_bump_repo(dir.path());
+    create_tag(dir.path(), "v1.0.0");
+    add_commit(dir.path(), "a.txt", "chore: update deps");
+    create_tag(dir.path(), "v1.0.1");
+
+    let short = changelog_in(dir.path(), &["--range", "v1.0.0..v1.0.1"]);
+    let full = changelog_in(dir.path(), &["--range", "v1.0.0..refs/tags/v1.0.1"]);
+    assert_eq!(short, full);
+    assert!(full.contains("## 1.0.1"), "got: {full}");
+    assert!(full.contains("Maintenance release"), "got: {full}");
+    assert!(!full.contains("refs/tags"), "got: {full}");
+}
+
+#[test]
+fn changelog_range_to_tag_with_only_non_conventional_commits_matches_full() {
+    let dir = tempfile::tempdir().unwrap();
+    init_bump_repo(dir.path());
+    create_tag(dir.path(), "v1.0.0");
+    add_commit(dir.path(), "a.txt", "random message with no type");
+    create_tag(dir.path(), "v1.0.1");
+
+    let range = changelog_in(dir.path(), &["--range", "v1.0.0..v1.0.1"]);
+    assert!(range.contains("## 1.0.1"), "got: {range}");
+    assert!(range.contains("Maintenance release"), "got: {range}");
+    let full = changelog_in(dir.path(), &["--full"]);
+    assert!(
+        full.contains(range.trim_end()),
+        "range: {range}\nfull: {full}"
     );
 }

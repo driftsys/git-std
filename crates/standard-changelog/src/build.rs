@@ -5,8 +5,9 @@ use crate::{ChangelogConfig, ChangelogEntry, VersionRelease};
 /// Each entry in `commits` is a `(short_hash, full_message)` pair. Messages
 /// are parsed with [`standard_commit::parse`]; non-conventional messages are
 /// silently skipped. Commits whose type appears in [`ChangelogConfig::hidden`]
-/// get no entry, but a breaking hidden commit still contributes its breaking
-/// change notes.
+/// get no entry, and neither do commits whose type is missing from
+/// [`ChangelogConfig::sections`]. A breaking commit of either kind still
+/// contributes its breaking change notes.
 ///
 /// Returns `None` when no visible groups or breaking changes are produced.
 ///
@@ -93,9 +94,11 @@ fn assemble_release(
             Err(_) => continue,
         };
 
-        if hidden_set.contains(parsed.r#type.as_str()) {
-            // A hidden commit gets no entry, but its breaking information
-            // still reaches the release notes.
+        let section_title = section_map.get(parsed.r#type.as_str());
+        if hidden_set.contains(parsed.r#type.as_str()) || section_title.is_none() {
+            // A commit without an entry (hidden type, or a type missing from
+            // the sections) still passes its breaking information to the
+            // release notes.
             if parsed.is_breaking {
                 let notes: Vec<&str> = parsed
                     .footers
@@ -116,11 +119,7 @@ fn assemble_release(
             }
             continue;
         }
-
-        let section_title = match section_map.get(parsed.r#type.as_str()) {
-            Some(title) => (*title).to_string(),
-            None => continue,
-        };
+        let section_title = (*section_title.unwrap()).to_string();
 
         let mut refs = Vec::new();
         for footer in &parsed.footers {
@@ -370,5 +369,28 @@ mod squash_tests {
         );
         let other = build_release(&commits[..1], "2.0.0", Some("1.0.0"), &config).unwrap();
         assert_eq!(other.breaking_changes.len(), 1);
+    }
+
+    #[test]
+    fn breaking_commit_with_type_missing_from_sections_keeps_breaking_note() {
+        let config = ChangelogConfig::default();
+        let commits = vec![(
+            "abc1234",
+            "custom!: drop X\n\nBREAKING CHANGE: X is removed",
+        )];
+        let release = build_tagged_release(&commits, "2.0.0", Some("v1.0.0"), &config);
+        assert_eq!(release.breaking_changes, vec!["X is removed"]);
+        assert!(release.groups.is_empty());
+        let rendered = crate::render_version(&release, &config, &crate::RepoHost::Unknown);
+        assert!(!rendered.contains("Maintenance release"), "got: {rendered}");
+        assert!(rendered.contains("X is removed"), "got: {rendered}");
+    }
+
+    #[test]
+    fn breaking_commit_with_unlisted_type_and_no_footer_uses_description() {
+        let config = ChangelogConfig::default();
+        let commits = vec![("abc1234", "custom!: drop X\n")];
+        let release = build_tagged_release(&commits, "2.0.0", None, &config);
+        assert_eq!(release.breaking_changes, vec!["drop X"]);
     }
 }
