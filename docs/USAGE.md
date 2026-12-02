@@ -206,10 +206,10 @@ write to `CHANGELOG.md`, or `-w <path>` for a custom path.
 either, generates an incremental changelog from unreleased
 commits since the last tag.
 
-A `--range` that ends at a tag renders the same section as `--full` does for
-that tag, including the maintenance line when no commit is visible. A range
-that does not end at a tag prints "no conventional commits found" when nothing
-is visible.
+A `--range` that ends at a tag and contains at least one commit renders a
+section for that tag from the commits in the range, with the maintenance line
+when no commit is visible. An empty range, or a range that does not end at a
+tag, prints "no conventional commits found" when nothing is visible.
 
 ## `git std init`
 

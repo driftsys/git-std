@@ -251,21 +251,22 @@ fn run_range(
     // A full tag ref (`refs/tags/X`) is the same end as the tag name `X`.
     let to_name = to_spec.strip_prefix("refs/tags/").unwrap_or(to_spec);
     let version = to_name.strip_prefix('v').unwrap_or(to_name);
+    let from_name = from_spec.strip_prefix("refs/tags/").unwrap_or(from_spec);
 
-    // A range that ends at a tag describes a release, as `--full` does, even
-    // when no commit is visible. Any other end ref with nothing visible has
-    // nothing to report.
+    // A range that ends at a tag and contains at least one commit describes a
+    // release, with the maintenance line when no commit is visible. An empty
+    // range, or any other end ref with nothing visible, has nothing to report.
     let ends_at_release =
         !commits.is_empty() && git::resolve_rev(dir, &format!("refs/tags/{to_name}")).is_ok();
     let release = if ends_at_release {
         Some(build_tagged_release_from_commits(
             &commits,
             version,
-            Some(from_spec),
+            Some(from_name),
             config,
         ))
     } else {
-        build_release_from_commits(&commits, version, Some(from_spec), config)
+        build_release_from_commits(&commits, version, Some(from_name), config)
     };
     let release = match release {
         Some(mut r) => {
@@ -344,6 +345,17 @@ fn build_releases(
     Ok(releases)
 }
 
+/// Whether a tag name looks like a version: a digit follows `tag_prefix`, or,
+/// for a name that does not start with a non-empty `tag_prefix`, a digit
+/// follows an optional `v`.
+fn is_version_like(name: &str, tag_prefix: &str) -> bool {
+    let rest = match name.strip_prefix(tag_prefix) {
+        Some(rest) if !tag_prefix.is_empty() => rest,
+        _ => name.strip_prefix('v').unwrap_or(name),
+    };
+    rest.starts_with(|c: char| c.is_ascii_digit())
+}
+
 /// Keep one tag per commit, preferring a version-like name over other names
 /// such as `latest` or `core@1.2.3`.
 ///
@@ -354,18 +366,11 @@ fn build_releases(
 /// The input is ordered newest first; the kept tag takes the position of the
 /// first tag seen for its commit.
 fn one_tag_per_commit(tags: Vec<(String, String)>, tag_prefix: &str) -> Vec<(String, String)> {
-    let is_version_like = |name: &str| {
-        let rest = match name.strip_prefix(tag_prefix) {
-            Some(rest) if !tag_prefix.is_empty() => rest,
-            _ => name.strip_prefix('v').unwrap_or(name),
-        };
-        rest.starts_with(|c: char| c.is_ascii_digit())
-    };
     let mut kept: Vec<(String, String)> = Vec::new();
     for (oid, name) in tags {
         match kept.iter_mut().find(|(kept_oid, _)| *kept_oid == oid) {
             Some((_, kept_name)) => {
-                if !is_version_like(kept_name) && is_version_like(&name) {
+                if !is_version_like(kept_name, tag_prefix) && is_version_like(&name, tag_prefix) {
                     *kept_name = name;
                 }
             }
@@ -521,4 +526,29 @@ fn run_full_monorepo(
     }
 
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_version_like;
+
+    #[test]
+    fn empty_prefix_falls_back_to_optional_v() {
+        assert!(is_version_like("v1.0.0", ""));
+        assert!(is_version_like("1.0.0", ""));
+        assert!(!is_version_like("latest", ""));
+    }
+
+    #[test]
+    fn name_with_prefix_needs_a_digit_after_the_prefix() {
+        assert!(is_version_like("app-1.0.1", "app-"));
+        assert!(!is_version_like("app-latest", "app-"));
+    }
+
+    #[test]
+    fn name_without_prefix_falls_back_to_optional_v() {
+        assert!(is_version_like("v1.0.1", "app-"));
+        assert!(is_version_like("1.0.1", "app-"));
+        assert!(!is_version_like("core@1.0.1", "app-"));
+    }
 }

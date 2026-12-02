@@ -94,8 +94,10 @@ fn assemble_release(
             Err(_) => continue,
         };
 
-        let section_title = section_map.get(parsed.r#type.as_str());
-        if hidden_set.contains(parsed.r#type.as_str()) || section_title.is_none() {
+        let section_title = section_map
+            .get(parsed.r#type.as_str())
+            .filter(|_| !hidden_set.contains(parsed.r#type.as_str()));
+        let Some(section_title) = section_title else {
             // A commit without an entry (hidden type, or a type missing from
             // the sections) still passes its breaking information to the
             // release notes.
@@ -118,8 +120,8 @@ fn assemble_release(
                 }
             }
             continue;
-        }
-        let section_title = (*section_title.unwrap()).to_string();
+        };
+        let section_title = (*section_title).to_string();
 
         let mut refs = Vec::new();
         for footer in &parsed.footers {
@@ -392,5 +394,17 @@ mod squash_tests {
         let commits = vec![("abc1234", "custom!: drop X\n")];
         let release = build_tagged_release(&commits, "2.0.0", None, &config);
         assert_eq!(release.breaking_changes, vec!["drop X"]);
+    }
+
+    #[test]
+    fn hidden_type_listed_in_sections_gets_no_entry() {
+        let mut config = ChangelogConfig::default();
+        config
+            .sections
+            .push(("chore".to_string(), "Chores".to_string()));
+        assert!(config.hidden.iter().any(|t| t == "chore"));
+        let commits = vec![("abc1234", "chore: tidy\n")];
+        let release = build_tagged_release(&commits, "1.0.1", None, &config);
+        assert!(release.groups.is_empty());
     }
 }

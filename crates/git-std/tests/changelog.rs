@@ -382,3 +382,27 @@ fn changelog_range_to_tag_with_only_non_conventional_commits_matches_full() {
         "range: {range}\nfull: {full}"
     );
 }
+
+#[test]
+fn changelog_range_heading_links_compare_for_short_and_full_tag_refs() {
+    let dir = tempfile::tempdir().unwrap();
+    init_bump_repo(dir.path());
+    git(
+        dir.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/acme/demo.git",
+        ],
+    );
+    create_tag(dir.path(), "v1.0.0");
+    add_commit(dir.path(), "a.txt", "feat: add feature A");
+    create_tag(dir.path(), "v1.0.1");
+
+    let link = "https://github.com/acme/demo/compare/v1.0.0...v1.0.1";
+    for range in ["v1.0.0..v1.0.1", "refs/tags/v1.0.0..refs/tags/v1.0.1"] {
+        let stdout = changelog_in(dir.path(), &["--range", range]);
+        assert!(stdout.contains(link), "range {range}, got: {stdout}");
+    }
+}
