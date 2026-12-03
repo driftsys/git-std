@@ -38,7 +38,7 @@ build: assemble check
 
 # Validate commits on branch and build — run before PR
 verify:
-    git std lint --range main..HEAD
+    git std lint --range origin/main..HEAD
     just build
 
 # Format Rust and Markdown
