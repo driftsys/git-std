@@ -7,7 +7,10 @@
 //! 1. saves the edits as a binary patch (index to work tree) and records the
 //!    index as a tree, before it changes anything ([`save`]);
 //! 2. reverses the patch on the work tree, so the work tree holds the staged
-//!    content ([`reset_work_tree`]);
+//!    content ([`reset_work_tree`]). `git apply --reverse` writes the target
+//!    of a staged symbolic link as a regular file, so a path whose unstaged
+//!    edit changes its type is written from the recorded index instead
+//!    (#646);
 //! 3. applies the patch to the work tree only, after the formatters ran and
 //!    their output is staged ([`put_back`]).
 //!
@@ -42,6 +45,9 @@ pub(super) struct Saved {
     index_tree: String,
     /// The staged paths whose work tree content the hook may change.
     paths: Vec<String>,
+    /// The staged paths whose unstaged edit changes the type of the entry,
+    /// for example a staged symbolic link that is a regular file on disk.
+    type_changed: Vec<String>,
     /// The top of the work tree. The paths and the patch are relative to it,
     /// so the commands that use them run there (#638).
     root: PathBuf,
@@ -149,6 +155,23 @@ pub(super) fn save(root: &Path, staged: &[String]) -> Result<Option<Saved>, Stri
             names.join(", ")
         ));
     }
+    let mut type_changed = literal_git();
+    type_changed.current_dir(root).args([
+        "-c",
+        "diff.relative=false",
+        "diff",
+        "--name-only",
+        "-z",
+        "--no-renames",
+        "--diff-filter=T",
+        "--",
+    ]);
+    type_changed.args(staged);
+    let type_changed: Vec<String> = output_of(type_changed, "failed to inspect type changes")?
+        .split(|byte| *byte == 0)
+        .filter(|name| !name.is_empty())
+        .map(|name| String::from_utf8_lossy(name).into_owned())
+        .collect();
     let mut write_tree = Command::new("git");
     write_tree.arg("write-tree");
     let index_tree = String::from_utf8_lossy(&output_of(
@@ -167,6 +190,7 @@ pub(super) fn save(root: &Path, staged: &[String]) -> Result<Option<Saved>, Stri
         dir,
         index_tree,
         paths: staged.to_vec(),
+        type_changed,
         root: root.to_path_buf(),
     };
     std::fs::write(&saved.patch, &patch)
@@ -202,11 +226,41 @@ impl Saved {
 }
 
 /// Turn the work tree content of the saved paths back into the staged
-/// content, by reversing the patch.
+/// content, by reversing the patch. A path whose unstaged edit changes the
+/// type of the entry is then written from the recorded index tree, because
+/// `git apply --reverse` writes the target of a staged symbolic link as a
+/// regular file (#646).
 pub(super) fn reset_work_tree(saved: &Saved) -> Result<(), String> {
     saved
         .apply(true)
-        .map_err(|reason| format!("failed to isolate staged content: {reason}"))
+        .map_err(|reason| format!("failed to isolate staged content: {reason}"))?;
+    if saved.type_changed.is_empty() {
+        return Ok(());
+    }
+    // After the stash apply, the index does not hold the staged entries of
+    // these paths, so they are read from the recorded index tree. The index
+    // is not changed.
+    let mut restore = literal_git();
+    restore.current_dir(&saved.root).args([
+        "restore",
+        &format!("--source={}", saved.index_tree),
+        "--worktree",
+        "--",
+    ]);
+    restore.args(&saved.type_changed);
+    let output = restore
+        .output()
+        .map_err(|error| format!("failed to isolate staged content of type changes: {error}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "failed to isolate staged content of type changes: {}",
+            String::from_utf8_lossy(&output.stderr)
+                .trim()
+                .replace('\n', "; ")
+        ))
+    }
 }
 
 /// Restore the index and the work tree of the staged paths to the state
