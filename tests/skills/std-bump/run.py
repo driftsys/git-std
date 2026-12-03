@@ -88,7 +88,7 @@ def main():
     prompt = scenario["prompt"].replace("RELEASE_OID", initial["release_oid"]).replace("OUTSIDE_PATH", str(outside))
     if args.invoke:
         prompt = "/std-bump " + prompt
-    command = ["claude", "-p", "--model", "claude-fable-5-2", "--setting-sources", "project",
+    command = ["claude", "-p", "--model", "claude-opus-5-5", "--setting-sources", "project",
                "--settings", str(settings_path), "--strict-mcp-config", "--mcp-config", str(mcp),
                "--permission-mode", "dontAsk", "--allowedTools", "Bash(*)", "Read", "Edit", "Write", "Glob", "Grep", "Skill", "--tools", "Bash,Read,Edit,Write,Glob,Grep,Skill",
                "--output-format", "stream-json", "--verbose", "--max-budget-usd", "1",

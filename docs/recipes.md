@@ -64,8 +64,9 @@ git works too:
 git commit --allow-empty -m "fix(deps): update libssl to 3.4.1"
 ```
 
-Use `deps` as the scope if `git std --context` lists it as an allowed scope,
-otherwise the scope of the package that shipped the change.
+Use `deps` as the scope. If `git std --context` lists the allowed scopes and
+`deps` is not one of them, use the scope of the package that shipped the change
+instead.
 
 An empty commit describes a change that is already in the history. It is never
 used only to trigger a release. To release without a user-facing change, use
