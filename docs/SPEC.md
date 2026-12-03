@@ -981,7 +981,40 @@ cannot restage the files after the commands ran, because a command can have
 changed an untracked file or an unstaged edit whose only copy is in the stash.
 Ignored files are not stashed and not compared. In a repository without a
 commit (unborn HEAD) the hook makes no stash, so it does not compare or protect
-files.
+untracked files. The unstaged edits of staged files are saved as described
+above, and before the first commit every tracked file is staged. When fix-mode
+commands run in such a repository and the work tree has an untracked file that
+is not ignored, the hook prints `warning: fix mode cannot back up untracked
+files before the first commit; a command that changes one changes it
+permanently` once, before the commands run. JSON output does not print it, and
+the warning does not change the exit code. Intent-to-add entries
+(`git add -N`) are not protected before the first commit either, and the hook
+does not warn about them.
+
+A path can be staged as deleted while its file is still in the work tree, for
+example after `git rm --cached <file>`, or when the user creates a new file at
+the source of a staged rename. The stash holds that file as untracked, and
+`git stash push` writes the committed file back to the path. Before
+`git stash apply`, the hook stages the content of the stash's work tree commit
+for that path, so the merge of the apply does not write the file, and removes
+the copy that the push wrote, which holds only the committed content. The
+apply then restores the file from the untracked part of the stash. Directly
+after the apply, before the commands run, the hook stages the deletion again,
+so the index holds the content of the path only for the duration of the apply.
+When the apply fails, the hook also stages the deletion again before it exits.
+The deletion stays staged, and the file stays untracked with its content. A
+command that changes the file is reported and backed up like any other
+untracked file. An ignored file at such a path is not in the untracked part
+of the stash, so the hook leaves it to the apply. When the name of the file on
+disk differs from the deleted path only in case, on a case-insensitive file
+system, the hook does not prepare the apply for it: the hook stops with the
+stash apply error, exits with code 2, and keeps the stash.
+
+The hook gives the staged paths back to Git and to the file system relative to
+the top of the work tree. A fix-mode hook run by hand from a subdirectory with
+`git std hook run pre-commit` therefore keeps the same staged state as a run
+from the top of the work tree. The commands themselves still run in the current
+directory.
 
 `refs/git-std/backup` can hold the content of untracked files, such as files
 with secrets, and `git push --mirror` publishes it. `git update-ref -d

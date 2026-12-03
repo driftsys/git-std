@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::process::Command;
 
 use crate::ui;
@@ -34,7 +35,9 @@ pub(super) fn fetch_staged(filter: &str) -> Result<Vec<String>, String> {
 ///
 /// Runs `git update-index --force-remove -- <files>` to restore the deletion
 /// state in the index without touching the working tree. This undoes the
-/// effect of `stash apply` which restores deleted files.
+/// effect of `stash apply` which restores deleted files. The hook also calls
+/// it directly after the stash apply, for the paths that
+/// [`super::staged_deletion::prepare_stash_apply`] staged (#632).
 ///
 /// `update-index --force-remove` is used instead of `git rm --cached`
 /// because it operates on exact index paths rather than resolving each path
@@ -45,13 +48,17 @@ pub(super) fn fetch_staged(filter: &str) -> Result<Vec<String>, String> {
 /// under that directory (#533). `update-index --force-remove` has neither
 /// problem: it is a no-op when the path is already gone from the index.
 ///
+/// `files` are relative to `root`, the top of the work tree, where the
+/// command runs, so the hook can run in a subdirectory (#638).
+///
 /// Returns an error if the command fails. A failure means the user's `git rm`
 /// intent would be silently lost — callers must treat this as fatal.
-pub(super) fn restage_deletions(files: &[String]) -> Result<(), String> {
+pub(super) fn restage_deletions(root: &Path, files: &[String]) -> Result<(), String> {
     if files.is_empty() {
         return Ok(());
     }
     let mut cmd = literal_git();
+    cmd.current_dir(root);
     cmd.args(["update-index", "--force-remove", "--"]);
     for f in files {
         cmd.arg(f);
@@ -278,12 +285,16 @@ fn git_paths(args: &[&str], failure: &str) -> Result<Vec<String>, String> {
 /// Temporarily unstage renamed files by restoring only the new names from
 /// the HEAD. This prevents git stash from corrupting the rename.
 ///
+/// `rename_targets` are relative to `root`, the top of the work tree, where
+/// the command runs.
+///
 /// Returns `true` on success, `false` on failure.
-pub(super) fn unstage_renames(rename_targets: &[String]) -> bool {
+pub(super) fn unstage_renames(root: &Path, rename_targets: &[String]) -> bool {
     if rename_targets.is_empty() {
         return true;
     }
     let mut cmd = literal_git();
+    cmd.current_dir(root);
     cmd.args(["restore", "--staged", "--"]);
     for f in rename_targets {
         cmd.arg(f);
@@ -298,12 +309,16 @@ pub(super) fn unstage_renames(rename_targets: &[String]) -> bool {
 /// work tree content of each target, so the caller must put unstaged edits
 /// back only after it ran (see [`super::unstaged`], #607).
 ///
+/// `rename_targets` are relative to `root`, the top of the work tree, where
+/// the command runs.
+///
 /// Returns an error when Git cannot restore the original staged rename state.
-pub(super) fn restage_renames(rename_targets: &[String]) -> Result<(), String> {
+pub(super) fn restage_renames(root: &Path, rename_targets: &[String]) -> Result<(), String> {
     if rename_targets.is_empty() {
         return Ok(());
     }
     let mut command = literal_git();
+    command.current_dir(root);
     command.args(["add", "--"]);
     for target in rename_targets {
         command.arg(target);
@@ -366,15 +381,18 @@ pub(super) fn stash_drop(stash_sha: &str) -> Result<(), String> {
 /// Files that no longer exist on disk are skipped with a warning to
 /// prevent a formatter-caused deletion from being silently staged (#279).
 ///
+/// `files` are relative to `root`, the top of the work tree, where the
+/// command runs, so the hook can run in a subdirectory (#638).
+///
 /// Returns an error if the command fails. A failure means formatted changes
 /// would be silently lost — callers must treat this as fatal.
-pub(super) fn restage_files(files: &[String]) -> Result<(), String> {
+pub(super) fn restage_files(root: &Path, files: &[String]) -> Result<(), String> {
     if files.is_empty() {
         return Ok(());
     }
     let mut existing: Vec<&String> = Vec::new();
     for f in files {
-        if std::path::Path::new(f).exists() {
+        if root.join(f).exists() {
             existing.push(f);
         } else {
             ui::warning(&format!("{f} was deleted by formatter — skipping restage"));
@@ -384,7 +402,7 @@ pub(super) fn restage_files(files: &[String]) -> Result<(), String> {
         return Ok(());
     }
     let mut cmd = literal_git();
-    cmd.arg("add").arg("--");
+    cmd.current_dir(root).arg("add").arg("--");
     for f in &existing {
         cmd.arg(f);
     }

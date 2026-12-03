@@ -42,6 +42,9 @@ pub(super) struct Saved {
     index_tree: String,
     /// The staged paths whose work tree content the hook may change.
     paths: Vec<String>,
+    /// The top of the work tree. The paths and the patch are relative to it,
+    /// so the commands that use them run there (#638).
+    root: PathBuf,
 }
 
 /// Resolve a file name inside the git directory. `--git-path` gives the
@@ -100,14 +103,17 @@ fn output_of(mut command: Command, failure: &str) -> Result<Vec<u8>, String> {
 /// are off because the paths are staged names: a rename target is a file of
 /// the index, and its source is not in the work tree.
 ///
+/// `staged` are relative to `root`, the top of the work tree.
+///
 /// Fails before the hook changes anything when the index has an
 /// intent-to-add entry, because `git write-tree` leaves such entries out and
 /// the restore could not bring them back.
-pub(super) fn save(staged: &[String]) -> Result<Option<Saved>, String> {
+pub(super) fn save(root: &Path, staged: &[String]) -> Result<Option<Saved>, String> {
     if staged.is_empty() {
         return Ok(None);
     }
     let mut diff = literal_git();
+    diff.current_dir(root);
     // `diff.relative` is a configuration key, because old Git versions have no
     // `--no-relative` option and ignore a key they do not know.
     diff.args([
@@ -161,6 +167,7 @@ pub(super) fn save(staged: &[String]) -> Result<Option<Saved>, String> {
         dir,
         index_tree,
         paths: staged.to_vec(),
+        root: root.to_path_buf(),
     };
     std::fs::write(&saved.patch, &patch)
         .and_then(|()| std::fs::write(saved.dir.join("index-tree"), &saved.index_tree))
@@ -174,7 +181,9 @@ pub(super) fn save(staged: &[String]) -> Result<Option<Saved>, String> {
 impl Saved {
     fn apply(&self, reverse: bool) -> Result<(), String> {
         let mut command = Command::new("git");
-        command.args(["apply", "--whitespace=nowarn"]);
+        command
+            .current_dir(&self.root)
+            .args(["apply", "--whitespace=nowarn"]);
         if reverse {
             command.arg("--reverse");
         }
@@ -213,7 +222,9 @@ fn restore(saved: &Saved) -> Result<(), String> {
         _ => return Err("failed to restore the index".to_string()),
     }
     let mut checkout = literal_git();
-    checkout.args(["checkout-index", "--force", "--"]);
+    checkout
+        .current_dir(&saved.root)
+        .args(["checkout-index", "--force", "--"]);
     checkout.args(&saved.paths);
     match checkout.status() {
         Ok(status) if status.success() => {}

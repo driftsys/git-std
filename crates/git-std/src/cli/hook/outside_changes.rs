@@ -8,9 +8,10 @@
 //! because the commands are expected to change them. Paths staged as deleted
 //! are left out of the tracked comparison: on a case-insensitive file system
 //! the stash records the source of a case-only rename as present, because the
-//! file system matches the target file to that name. A file that a user
-//! recreates at a deleted path is not covered: `git stash apply` fails before
-//! the commands run in that case, which issue #632 tracks.
+//! file system matches the target file to that name. A file at a path staged
+//! as deleted, such as a file kept by `git rm --cached`, is untracked, so it
+//! is compared with the third parent, from which the stash apply restored it
+//! before the commands ran (see [`super::staged_deletion`], #632).
 //!
 //! When a changed file had an unstaged edit or was untracked, the stash holds
 //! the only copy of its original content. The hook then saves the stash
@@ -186,7 +187,7 @@ fn outside(paths: Vec<Vec<u8>>, staged: &HashSet<&[u8]>) -> Vec<Vec<u8>> {
         .collect()
 }
 
-fn has_revision(revision: &str) -> Result<bool, String> {
+pub(super) fn has_revision(revision: &str) -> Result<bool, String> {
     let status = Command::new("git")
         .args(["rev-parse", "--verify", "--quiet", revision])
         .stdout(std::process::Stdio::null())

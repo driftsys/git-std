@@ -161,6 +161,7 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
         use_stash_dance,
         staged_rename_targets,
         staged_deletions,
+        root,
         hook_stash,
         unstaged_edits,
     } = match setup::prepare(hook, &commands, format) {
@@ -269,8 +270,8 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
         if failed && effective_mode == HookMode::FailFast {
             // Re-stage formatted files and clean up stash before returning.
             if use_stash_dance {
-                let restaged = stash::restage_files(&staged_files)
-                    .and_then(|()| stash::restage_deletions(&staged_deletions));
+                let restaged = stash::restage_files(&root, &staged_files)
+                    .and_then(|()| stash::restage_deletions(&root, &staged_deletions));
                 if let Err(message) = restaged {
                     return unstaged::abort(
                         unstaged_edits.as_ref(),
@@ -344,9 +345,9 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
         // stash corruption (#387) are added back, and targets that stayed
         // staged (#604) are added again. This stages the whole work tree
         // content, so the unstaged edits are put back afterwards (#607).
-        let restaged = stash::restage_files(&staged_files)
-            .and_then(|()| stash::restage_deletions(&staged_deletions))
-            .and_then(|()| stash::restage_renames(&staged_rename_targets));
+        let restaged = stash::restage_files(&root, &staged_files)
+            .and_then(|()| stash::restage_deletions(&root, &staged_deletions))
+            .and_then(|()| stash::restage_renames(&root, &staged_rename_targets));
         if let Err(message) = restaged {
             return unstaged::abort(
                 unstaged_edits.as_ref(),
