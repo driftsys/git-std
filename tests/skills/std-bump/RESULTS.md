@@ -7,7 +7,8 @@ It ran the `hidden-fix` scenario and the six critical repeats (`direct`,
 scenarios (13 earlier ones plus `hidden-fix`); this run executed 7 of them and
 is not a full re-qualification.
 
-The skill changed during the run, so two hashes appear below:
+The skill changed during the run, so two hashes of the revised skill appear
+below:
 
 - hash `3bbd185a2b7065cf99a55410d2c3d0b9e43d22f8c0b6852ac494c86c237bb064`
   (hash 3bbd185a) ran `hidden-fix` and the six critical repeats. It failed
@@ -63,7 +64,12 @@ rejected the run because the empty commit had no `deps` scope. The fixture's
 said to use `deps` only when the context listed it. Claude followed that text;
 the judge and the skill disagreed. The rule in hash 1c1cafac is: use `deps` as
 the scope; if the context lists allowed scopes and `deps` is not one of them,
-use the package scope instead. Rust and Python tests now pin that sentence.
+use the package scope instead. A Rust test in
+`crates/git-std/src/cli/init/skill_guards.rs` asserts the full sentence in the
+skill and in `docs/recipes.md`. Separate tests in that file check that the
+`.claude` and `.agents` skill copies equal the source skill except for the
+`schema: 1` line, and that the `hidden-fix` scenario has `recorded_fix` set to
+true.
 
 ## Re-run with hash 1c1cafac
 
