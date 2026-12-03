@@ -62,6 +62,30 @@ fn untracked_file_before_first_commit_gives_warning() {
     );
 }
 
+/// The hook runs from a subdirectory with `GIT_LITERAL_PATHSPECS=1`, and the
+/// untracked file is in the parent directory. The hook still finds it.
+#[test]
+fn untracked_file_outside_the_current_directory_gives_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    init_unborn_repo(dir.path(), "~ true\n");
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    std::fs::write(dir.path().join("sub/a.txt"), "a\n").unwrap();
+    git(dir.path(), &["add", "sub/a.txt"]);
+    std::fs::write(dir.path().join("notes.txt"), "my notes\n").unwrap();
+
+    let output = Command::cargo_bin("git-std")
+        .unwrap()
+        .args(["--color", "never", "hook", "run", "pre-commit"])
+        .env("GIT_LITERAL_PATHSPECS", "1")
+        .current_dir(dir.path().join("sub"))
+        .output()
+        .unwrap();
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "hook failed: {stderr}");
+    assert_eq!(stderr.matches(WARNING).count(), 1, "{stderr}");
+}
+
 #[test]
 fn no_untracked_file_before_first_commit_gives_no_warning() {
     let dir = tempfile::tempdir().unwrap();

@@ -14,6 +14,7 @@ fn hook_keeps_file_removed_from_index_with_git_rm_cached() {
     repo.git(&["add", "notes.txt"]);
     repo.add_commit("chore: init");
     repo.git(&["rm", "--cached", "--quiet", "notes.txt"]);
+    repo.write("notes.txt", "my local notes\n");
 
     let output = Command::new(TestRepo::bin_path())
         .args(["--color", "never", "hook", "run", "pre-commit"])
@@ -28,6 +29,6 @@ fn hook_keeps_file_removed_from_index_with_git_rm_cached() {
         repo.git(&["diff", "--cached", "--name-status"]),
         "D\tnotes.txt"
     );
-    assert_eq!(repo.read("notes.txt"), "my notes\n");
+    assert_eq!(repo.read("notes.txt"), "my local notes\n");
     assert_eq!(repo.git(&["stash", "list"]), "");
 }

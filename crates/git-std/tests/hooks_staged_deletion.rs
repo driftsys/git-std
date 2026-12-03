@@ -131,6 +131,7 @@ fn removed_from_index_file_changed_by_command_saves_backup() {
     let dir = tempfile::tempdir().unwrap();
     init_repo(dir.path(), "~ echo changed > notes.txt\n");
     git(dir.path(), &["rm", "--cached", "--quiet", "notes.txt"]);
+    std::fs::write(dir.path().join("notes.txt"), "my notes\n").unwrap();
 
     let stderr = run_hook_ok(dir.path());
 
@@ -142,7 +143,7 @@ fn removed_from_index_file_changed_by_command_saves_backup() {
     let sha = backup(dir.path()).unwrap_or_else(|| panic!("no backup saved: {stderr}"));
     assert_eq!(
         git(dir.path(), &["show", &format!("{sha}^3:notes.txt")]),
-        "notes.txt committed"
+        "my notes"
     );
     assert!(staged_status(dir.path()).contains("D\tnotes.txt"));
     assert_eq!(read(dir.path(), "notes.txt"), "changed\n");
@@ -150,7 +151,8 @@ fn removed_from_index_file_changed_by_command_saves_backup() {
 
 /// The hook runs from a subdirectory: the staged paths are relative to the
 /// top of the work tree, not to the current directory, so the stash apply
-/// still succeeds and the file keeps its content.
+/// still succeeds, the deletion stays staged, and the file keeps its content
+/// (#638).
 #[test]
 fn removed_from_index_file_is_handled_from_a_subdirectory() {
     let dir = tempfile::tempdir().unwrap();
@@ -162,8 +164,41 @@ fn removed_from_index_file_is_handled_from_a_subdirectory() {
 
     let stderr = run_hook_ok(&dir.path().join("sub"));
 
+    assert_eq!(
+        staged_status(dir.path()),
+        "D\tnotes.txt\nM\tstaged.txt",
+        "{stderr}"
+    );
+    assert_eq!(git(dir.path(), &["diff", "--name-only"]), "", "{stderr}");
     assert_eq!(read(dir.path(), "notes.txt"), "my notes\n");
     assert_eq!(stash_list(dir.path()), "", "stash left: {stderr}");
+}
+
+/// The deletion is staged again before the commands run, so the index holds
+/// the stash content of the path only while the stash is applied. A run that
+/// is stopped during a command then leaves the deletion staged.
+#[test]
+fn removed_from_index_file_is_staged_as_deleted_while_commands_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let record = outside.path().join("index.txt");
+    let hook = format!(
+        "~ git diff --cached --name-status --no-renames > '{}'\n",
+        record.display()
+    );
+    init_repo(dir.path(), &hook);
+    git(dir.path(), &["rm", "--cached", "--quiet", "notes.txt"]);
+    std::fs::write(dir.path().join("notes.txt"), "my notes\n").unwrap();
+
+    let stderr = run_hook_ok(dir.path());
+
+    assert_eq!(
+        std::fs::read_to_string(&record).unwrap(),
+        "D\tnotes.txt\n",
+        "{stderr}"
+    );
+    assert!(staged_status(dir.path()).contains("D\tnotes.txt"));
+    assert_eq!(read(dir.path(), "notes.txt"), "my notes\n");
 }
 
 /// After `git mv`, the user creates a new file at the old name. The rename

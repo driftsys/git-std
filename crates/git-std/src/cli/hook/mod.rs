@@ -12,6 +12,7 @@ mod setup;
 mod staged_deletion;
 mod stash;
 mod unstaged;
+mod work_tree;
 
 pub use enable::{disable, enable};
 pub use list::list;

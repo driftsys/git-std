@@ -14,8 +14,11 @@
 //! for such a path, so that the merge has nothing to change, and removes the
 //! copy that the push wrote. That copy holds only the committed content, so
 //! removing it loses nothing. The apply then writes the file from the
-//! untracked part, and the hook stages the deletion again after the commands
-//! ([`super::stash::restage_deletions`]).
+//! untracked part, and the hook stages the deletion again directly after the
+//! apply, before the commands run ([`super::stash::restage_deletions`]). The
+//! index therefore holds the stash content of the path only while the stash
+//! is applied, and a run that is stopped during a command leaves the deletion
+//! staged.
 //!
 //! Only paths in the untracked part are changed. An ignored file is not in
 //! it: the merge restores it, and removing it would lose it.
@@ -28,16 +31,19 @@ use super::stash::literal_git;
 /// Prepare the apply of the stash `stash_sha` for the staged deletions whose
 /// file the stash also holds as an untracked file.
 ///
+/// Returns those paths. The caller must stage their deletion again directly
+/// after the apply.
+///
 /// `root` is the top of the work tree. The paths from Git are relative to
 /// it, and the hook can run in a subdirectory.
 pub(super) fn prepare_stash_apply(
     root: &Path,
     stash_sha: &str,
     deletions: &[String],
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
     let untracked = untracked_in_stash(root, stash_sha, deletions)?;
     if untracked.is_empty() {
-        return Ok(());
+        return Ok(untracked);
     }
     let status = literal_git()
         .current_dir(root)
@@ -53,8 +59,8 @@ pub(super) fn prepare_stash_apply(
     if !status.success() {
         return Err("failed to prepare stash apply for paths staged as deleted".to_string());
     }
-    let copies: Vec<std::path::PathBuf> = untracked.iter().map(|path| root.join(path)).collect();
-    super::case_collision::remove_work_tree_files(&copies)
+    super::work_tree::remove_files(root, &untracked)?;
+    Ok(untracked)
 }
 
 /// Select the `deletions` that are files in the untracked part of the stash.

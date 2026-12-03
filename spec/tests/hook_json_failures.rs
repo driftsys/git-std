@@ -404,17 +404,72 @@ fn backup_failure_keeps_stash_and_names_it() {
 
 /// When `git stash apply` fails after the hook staged the stash content of a
 /// path removed with `git rm --cached` (#632), the staged deletion is
-/// restored, so the failure does not turn it into a staged addition.
+/// restored, so the failure does not turn it into a staged change. The stash
+/// stays in the stash list with the local content of the file.
 #[cfg(unix)]
 #[test]
 fn stash_apply_failure_keeps_staged_deletion() {
     let mut repo = TestRepo::new().with_hooks_file("pre-commit", "~ true\n");
     repo.add_commit("chore: initialize");
     repo.git(&["rm", "--cached", "--quiet", "file-1.txt"]);
+    repo.write("file-1.txt", "local content\n");
     let before_diff = staged_diff(&repo);
 
     let output = run_with_git_failure(&repo, "stash-apply");
 
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(staged_diff(&repo), before_diff);
+    assert_eq!(
+        repo.git(&["diff", "--cached", "--name-status"]),
+        "D\tfile-1.txt"
+    );
+    let stashes = stash_list(&repo);
+    assert_eq!(stashes.len(), 1, "the stash must be kept");
+    assert_eq!(
+        repo.git(&["show", &format!("{}^3:file-1.txt", stashes[0])]),
+        "local content"
+    );
+}
+
+/// When `git stash apply` fails with a staged rename and a path removed with
+/// `git rm --cached`, the hook restores the staged deletion even though the
+/// rename target cannot be staged again: the target is only in the stash.
+/// The error names both the apply failure and the rename failure.
+#[cfg(unix)]
+#[test]
+fn stash_apply_failure_keeps_staged_deletion_when_rename_restore_fails() {
+    let mut repo = TestRepo::new().with_hooks_file("pre-commit", "~ true\n");
+    repo.add_commit("chore: initialize");
+    repo.add_commit("chore: add a second file");
+    repo.git(&["mv", "file-2.txt", "renamed.txt"]);
+    repo.git(&["rm", "--cached", "--quiet", "file-1.txt"]);
+    repo.write("file-1.txt", "local content\n");
+
+    let output = run_with_git_failure(&repo, "stash-apply");
+
+    assert_eq!(output.status.code(), Some(2));
+    let document: Value = serde_json::from_slice(&output.stdout).expect("error document");
+    let message = document["diagnostics"][0]["message"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(message.contains("stash apply failed"), "{document}");
+    assert!(
+        message.contains("failed to re-stage renamed files"),
+        "{document}"
+    );
+    let staged = repo.git(&["diff", "--cached", "--name-status", "--no-renames"]);
+    assert!(
+        staged.lines().any(|line| line == "D\tfile-1.txt"),
+        "deletion must stay staged: {staged}"
+    );
+    let stashes = stash_list(&repo);
+    assert_eq!(stashes.len(), 1, "the stash must be kept");
+    assert_eq!(
+        repo.git(&["show", &format!("{}^3:file-1.txt", stashes[0])]),
+        "local content"
+    );
+    assert_eq!(
+        repo.git(&["show", &format!("{}^3:renamed.txt", stashes[0])]),
+        "chore: add a second file"
+    );
 }

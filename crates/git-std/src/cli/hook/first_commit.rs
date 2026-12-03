@@ -3,11 +3,14 @@
 //!
 //! `git stash` needs a commit, so in a repository without one the hook makes
 //! no stash. Before the first commit every tracked path is staged, and the
-//! unstaged edits of staged files are saved by [`super::unstaged`]. Untracked
-//! files are the only content that nothing saves, so a command that changes
-//! one changes it permanently. The hook warns about that before the commands
-//! run.
+//! unstaged edits of staged files are saved by [`super::unstaged`]. Nothing
+//! saves untracked files, so a command that changes one changes it
+//! permanently. The hook warns about that before the commands run.
+//!
+//! Intent-to-add entries (`git add -N`) are not saved either, and the hook
+//! does not warn about them.
 
+use std::path::Path;
 use std::process::Command;
 
 use crate::app::OutputFormat;
@@ -16,10 +19,12 @@ use crate::ui;
 /// Print one warning when HEAD has no commit and the work tree has untracked
 /// files that are not ignored.
 ///
+/// `root` is the top of the work tree.
+///
 /// Prints nothing in JSON mode, and nothing when Git cannot answer: the
 /// warning is advice, so it does not change the result of the hook.
-pub(super) fn warn_about_untracked_files(format: OutputFormat) {
-    if format == OutputFormat::Json || !is_head_unborn() || !has_untracked_files() {
+pub(super) fn warn_about_untracked_files(format: OutputFormat, root: &Path) {
+    if format == OutputFormat::Json || !is_head_unborn() || !has_untracked_files(root) {
         return;
     }
     ui::warning(
@@ -39,12 +44,14 @@ fn is_head_unborn() -> bool {
         .is_ok_and(|output| output.status.code() == Some(1))
 }
 
-/// Whether the work tree has an untracked file that is not ignored. The
-/// output is read as raw bytes, so a file name that is not valid UTF-8 counts
-/// too.
-fn has_untracked_files() -> bool {
+/// Whether the work tree under `root` has an untracked file that is not
+/// ignored. The command runs in `root`, so it lists the whole work tree from
+/// any current directory. The output is read as raw bytes, so a file name
+/// that is not valid UTF-8 counts too.
+fn has_untracked_files(root: &Path) -> bool {
     Command::new("git")
-        .args(["ls-files", "--others", "--exclude-standard", "-z", ":/"])
+        .current_dir(root)
+        .args(["ls-files", "--others", "--exclude-standard", "-z"])
         .output()
         .is_ok_and(|output| output.status.success() && !output.stdout.is_empty())
 }

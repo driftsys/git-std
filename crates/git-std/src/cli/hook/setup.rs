@@ -12,6 +12,9 @@ pub(super) struct HookRunSetup {
     pub(super) use_stash_dance: bool,
     pub(super) staged_rename_targets: Vec<String>,
     pub(super) staged_deletions: Vec<String>,
+    /// The top of the work tree. Staged paths are relative to it, so the
+    /// hook's own index and work tree commands run there (#638).
+    pub(super) root: std::path::PathBuf,
     pub(super) hook_stash: Option<String>,
     pub(super) unstaged_edits: Option<unstaged::Saved>,
 }
@@ -112,11 +115,11 @@ pub(super) fn prepare(
         }
     }
     let unstaged_edits = if use_stash_dance {
-        report(format, unstaged::save(&staged_files))?
+        report(format, unstaged::save(&root, &staged_files))?
     } else {
         None
     };
-    if use_stash_dance && !stash::unstage_renames(&unstageable_rename_targets) {
+    if use_stash_dance && !stash::unstage_renames(&root, &unstageable_rename_targets) {
         let code = failure::emit(format, "failed to unstage renames before stash dance");
         if format != OutputFormat::Json {
             print_failure_hints(hook);
@@ -125,7 +128,7 @@ pub(super) fn prepare(
     }
 
     if use_stash_dance {
-        first_commit::warn_about_untracked_files(format);
+        first_commit::warn_about_untracked_files(format, &root);
     }
     let hook_stash = if use_stash_dance {
         match stash::stash_push() {
@@ -133,6 +136,7 @@ pub(super) fn prepare(
             Err(message) => {
                 return Err(fail_after_rename_unstage(
                     format,
+                    &root,
                     &staged_rename_targets,
                     &staged_deletions,
                     unstaged_edits.as_ref(),
@@ -145,12 +149,19 @@ pub(super) fn prepare(
         None
     };
     let applied = match hook_stash {
-        Some(ref stash_sha) => case_collision::remove_work_tree_files(&colliding_rename_sources)
-            .and_then(|()| {
-                staged_deletion::prepare_stash_apply(&root, stash_sha, &staged_deletions)
-            })
-            .and_then(|()| stash::stash_apply(stash_sha))
-            .and_then(|()| case_collision::restore_target_names(&colliding_rename_targets)),
+        Some(ref stash_sha) => {
+            case_collision::remove_source_copies(&root, &colliding_rename_sources)
+                .and_then(|()| {
+                    staged_deletion::prepare_stash_apply(&root, stash_sha, &staged_deletions)
+                })
+                .and_then(|prepared| stash::stash_apply(stash_sha).map(|()| prepared))
+                // Stage the deletions again before any command runs, so an
+                // interrupted run does not leave the stash content staged.
+                .and_then(|prepared| stash::restage_deletions(&root, &prepared))
+                .and_then(|()| {
+                    case_collision::restore_target_names(&root, &colliding_rename_targets)
+                })
+        }
         None => Ok(()),
     }
     // The formatters must see the staged content, without the unstaged edits.
@@ -162,6 +173,7 @@ pub(super) fn prepare(
     if let Err(message) = applied {
         let code = fail_after_rename_unstage(
             format,
+            &root,
             &staged_rename_targets,
             &staged_deletions,
             unstaged_edits.as_ref(),
@@ -190,6 +202,7 @@ pub(super) fn prepare(
         use_stash_dance,
         staged_rename_targets,
         staged_deletions,
+        root,
         hook_stash,
         unstaged_edits,
     })
@@ -201,6 +214,7 @@ fn report<T>(format: OutputFormat, result: Result<T, String>) -> Result<T, i32> 
 
 fn fail_after_rename_unstage(
     format: OutputFormat,
+    root: &std::path::Path,
     rename_targets: &[String],
     deletions: &[String],
     unstaged_edits: Option<&unstaged::Saved>,
@@ -218,13 +232,21 @@ fn fail_after_rename_unstage(
     }
     // Staging the deletions again also undoes the stash content that
     // `staged_deletion::prepare_stash_apply` staged before the apply (#632).
-    let message = match stash::restage_renames(rename_targets)
-        .and_then(|()| stash::restage_deletions(deletions))
-    {
-        Ok(()) => original,
-        Err(rollback) => {
-            format!("{original}; failed to restore staged changes after setup failure: {rollback}")
-        }
+    // Both steps run, so a failure of the first does not skip the second.
+    let failures: Vec<String> = [
+        stash::restage_renames(root, rename_targets),
+        stash::restage_deletions(root, deletions),
+    ]
+    .into_iter()
+    .filter_map(Result::err)
+    .collect();
+    let message = if failures.is_empty() {
+        original
+    } else {
+        format!(
+            "{original}; failed to restore staged changes after setup failure: {}",
+            failures.join("; ")
+        )
     };
     failure::emit(format, message)
 }
