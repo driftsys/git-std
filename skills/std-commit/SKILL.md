@@ -72,10 +72,13 @@ description: Author a conventional commit for staged changes using git std — u
   - Example: "add login flow" (not "added login flow" or "Add login flow")
 
 - **Body** (`--body`, optional):
-  - Ask user: "Add a body? (yes/no)"
-  - If yes, ask: "Body (wrap at 72 characters per line; enter empty line to finish)"
-  - Explain _what_ changed and _why_ — not _how_ (the diff shows that)
-  - Aim for 2–5 sentences
+  - Propose a body unless the change is trivial (typo, formatting, rename,
+    or a dependency bump that changes nothing users receive); ask the user
+    to confirm, edit, or skip it
+  - Wrap the body at 72 characters per line
+  - The subject says what changed; the body says why and what it replaces,
+    not how (the diff shows that). Do not list tests or doc updates
+  - Keep it to at most 10 lines; put longer detail in the PR or the issue
 
 **Step 5: Check for special markers**
 
