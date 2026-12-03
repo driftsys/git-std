@@ -314,7 +314,10 @@ fn command_deleting_untracked_file_saves_backup() {
     let stderr = run_hook_ok(dir.path());
 
     let sha = saved_backup(dir.path(), &stderr);
-    assert!(stderr.contains("notes.txt"), "file not named: {stderr}");
+    assert!(
+        stderr.contains("notes.txt: changed by a hook command but not staged"),
+        "file not named: {stderr}"
+    );
     assert_eq!(
         git(dir.path(), &["show", &format!("{sha}^3:notes.txt")]),
         "my notes"
@@ -332,7 +335,10 @@ fn command_deleting_edited_tracked_file_saves_backup() {
     let stderr = run_hook_ok(dir.path());
 
     let sha = saved_backup(dir.path(), &stderr);
-    assert!(stderr.contains("tracked.txt"), "file not named: {stderr}");
+    assert!(
+        stderr.contains("tracked.txt: changed by a hook command but not staged"),
+        "file not named: {stderr}"
+    );
     assert_eq!(
         git(dir.path(), &["show", &format!("{sha}:tracked.txt")]),
         "my edit"
@@ -393,7 +399,29 @@ fn relative_diff_setting_does_not_hide_changes() {
     let stderr = run_hook_ok(&dir.path().join("sub"));
 
     saved_backup(dir.path(), &stderr);
-    assert!(stderr.contains("notes.txt"), "file not named: {stderr}");
+    assert!(
+        stderr.contains("notes.txt: changed by a hook command but not staged"),
+        "file not named: {stderr}"
+    );
+}
+
+/// With `diff.relative=true`, an unstaged edit of a tracked file above the
+/// current directory is still compared, and still saved in a backup.
+#[test]
+fn relative_diff_setting_does_not_hide_tracked_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path(), "~ echo changed > ../tracked.txt\n");
+    git(dir.path(), &["config", "diff.relative", "true"]);
+    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    std::fs::write(dir.path().join("tracked.txt"), "my edit\n").unwrap();
+
+    let stderr = run_hook_ok(&dir.path().join("sub"));
+
+    let sha = saved_backup(dir.path(), &stderr);
+    assert_eq!(
+        git(dir.path(), &["show", &format!("{sha}:tracked.txt")]),
+        "my edit"
+    );
 }
 
 /// With `diff.autoRefreshIndex=false`, `git diff` lists every file whose

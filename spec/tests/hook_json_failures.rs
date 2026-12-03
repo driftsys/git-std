@@ -393,7 +393,11 @@ fn backup_failure_keeps_stash_and_names_it() {
     assert_eq!(stashes.len(), 1, "the hook stash is kept");
     assert_hook_run_error(
         &output,
-        &format!("the fix-mode stash ({}) is kept", stashes[0]),
+        &format!(
+            "failed to save the fix-mode backup in refs/git-std/backup; the fix-mode stash ({}) \
+             is kept",
+            stashes[0]
+        ),
     );
     assert!(!backup_exists(&repo), "no backup ref expected");
 }

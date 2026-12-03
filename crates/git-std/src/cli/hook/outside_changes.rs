@@ -131,7 +131,6 @@ fn inspect(
                 "--name-only",
                 "-z",
                 "--no-renames",
-                "--no-relative",
                 "--ignore-submodules",
                 stash_sha,
             ],
@@ -145,7 +144,6 @@ fn inspect(
             "--name-only",
             "-z",
             "--no-renames",
-            "--no-relative",
             "--ignore-submodules",
             &format!("{stash_sha}^2"),
             stash_sha,
@@ -167,10 +165,7 @@ fn inspect(
         let index = index.to_str().ok_or("temporary index path is not UTF-8")?;
         git_paths(&["read-tree", &untracked_tree], Some(index))?;
         let untracked = outside(
-            git_paths(
-                &["diff", "--name-only", "-z", "--no-renames", "--no-relative"],
-                Some(index),
-            )?,
+            git_paths(&["diff", "--name-only", "-z", "--no-renames"], Some(index))?,
             &staged,
         );
         is_only_in_stash |= !untracked.is_empty();
@@ -209,13 +204,19 @@ fn has_revision(revision: &str) -> Result<bool, String> {
 ///
 /// Two settings of the user would break the comparison, so they are pinned:
 /// `diff.autoRefreshIndex=true` makes `git diff` skip files whose only change
-/// is the modification time (the callers also pass `--no-relative`, because
-/// `diff.relative=true` would list paths relative to the current directory and
-/// omit files above it).
+/// is the modification time, and `diff.relative=false` makes it list every
+/// path from the top of the work tree, not only the files below the current
+/// directory. The setting is used instead of `--no-relative`, which old Git
+/// versions do not have.
 fn git_paths(args: &[&str], index: Option<&str>) -> Result<Vec<Vec<u8>>, String> {
     let mut command = Command::new("git");
     command
-        .args(["-c", "diff.autoRefreshIndex=true"])
+        .args([
+            "-c",
+            "diff.autoRefreshIndex=true",
+            "-c",
+            "diff.relative=false",
+        ])
         .args(args);
     if let Some(index) = index {
         command.env("GIT_INDEX_FILE", index);
