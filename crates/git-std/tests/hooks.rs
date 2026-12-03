@@ -719,7 +719,7 @@ fn hooks_run_fix_mode_excludes_deleted_files_from_args() {
         combined.contains("kept.txt"),
         "kept.txt should appear in $@, got:\n{combined}"
     );
-    // deleted.txt should NOT be in $@ (already excluded by ACMR filter).
+    // deleted.txt should NOT be in $@ (deletions are not in the staged list).
     assert!(
         !combined.contains("deleted.txt"),
         "deleted.txt should not appear in $@, got:\n{combined}"

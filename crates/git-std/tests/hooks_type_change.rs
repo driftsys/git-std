@@ -106,6 +106,7 @@ fn file_replaced_by_link_stays_staged() {
     assert!(!stderr.contains("warning"), "unexpected warning: {stderr}");
     assert_eq!(staged_status(dir.path()), "T\tnotes.txt", "{stderr}");
     assert_eq!(index_mode(dir.path(), "notes.txt"), "120000");
+    assert_eq!(git(dir.path(), &["show", ":notes.txt"]), "other.txt");
     assert_eq!(
         std::fs::read_link(dir.path().join("notes.txt")).unwrap(),
         Path::new("other.txt")
@@ -126,6 +127,7 @@ fn file_replaced_by_dangling_link_stays_staged() {
     assert!(!stderr.contains("warning"), "unexpected warning: {stderr}");
     assert_eq!(staged_status(dir.path()), "T\tnotes.txt", "{stderr}");
     assert_eq!(index_mode(dir.path(), "notes.txt"), "120000");
+    assert_eq!(git(dir.path(), &["show", ":notes.txt"]), "missing.txt");
     assert_clean_stash(dir.path(), &stderr);
 }
 
@@ -145,6 +147,7 @@ fn type_changed_path_is_passed_to_commands() {
         "{stderr}"
     );
     assert_eq!(staged_status(dir.path()), "T\tnotes.txt", "{stderr}");
+    assert_clean_stash(dir.path(), &stderr);
 }
 
 /// A symbolic link replaced by a regular file is formatted and staged like any
@@ -195,4 +198,82 @@ fn file_replaced_by_submodule_entry_is_refused() {
     );
     assert_eq!(staged_status(dir.path()), "T\tnotes.txt", "{stderr}");
     assert_eq!(index_mode(dir.path(), "notes.txt"), "160000");
+    assert_clean_stash(dir.path(), &stderr);
+}
+
+/// A submodule entry replaced by a regular file is not a staged submodule:
+/// the hook accepts it and keeps the type change staged.
+#[test]
+fn submodule_entry_replaced_by_file_stays_staged() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path(), "~ true\n");
+    let head = git(dir.path(), &["rev-parse", "HEAD"]);
+    git(
+        dir.path(),
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("160000,{head},module"),
+        ],
+    );
+    git(
+        dir.path(),
+        &["commit", "--quiet", "-m", "add a submodule entry"],
+    );
+    git(dir.path(), &["rm", "--cached", "--quiet", "module"]);
+    std::fs::write(dir.path().join("module"), "now a file\n").unwrap();
+    git(dir.path(), &["add", "--", "module"]);
+
+    let stderr = run_hook_ok(dir.path());
+
+    assert_eq!(staged_status(dir.path()), "T\tmodule", "{stderr}");
+    assert_eq!(index_mode(dir.path(), "module"), "100644");
+    assert_eq!(git(dir.path(), &["show", ":module"]), "now a file");
+    assert_clean_stash(dir.path(), &stderr);
+}
+
+/// A new symbolic link to a missing file, and a symbolic link retargeted to a
+/// missing file, are staged again like any other staged path.
+#[test]
+fn added_and_retargeted_dangling_links_stay_staged() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path(), "~ true\n");
+    symlink("missing.txt", dir.path().join("new.txt")).unwrap();
+    std::fs::remove_file(dir.path().join("link.txt")).unwrap();
+    symlink("gone.txt", dir.path().join("link.txt")).unwrap();
+    git(dir.path(), &["add", "--", "new.txt", "link.txt"]);
+
+    let stderr = run_hook_ok(dir.path());
+
+    assert!(!stderr.contains("warning"), "unexpected warning: {stderr}");
+    assert_eq!(
+        staged_status(dir.path()),
+        "M\tlink.txt\nA\tnew.txt",
+        "{stderr}"
+    );
+    assert_eq!(git(dir.path(), &["show", ":new.txt"]), "missing.txt");
+    assert_eq!(git(dir.path(), &["show", ":link.txt"]), "gone.txt");
+    assert_clean_stash(dir.path(), &stderr);
+}
+
+/// A staged type change keeps an unstaged edit of the same path: the index
+/// holds the staged link target and the work tree the edited one.
+#[test]
+fn type_change_with_unstaged_retarget_keeps_both() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path(), "~ true\n");
+    stage_file_to_link(dir.path(), "other.txt");
+    std::fs::remove_file(dir.path().join("notes.txt")).unwrap();
+    symlink("link.txt", dir.path().join("notes.txt")).unwrap();
+
+    let stderr = run_hook_ok(dir.path());
+
+    assert_eq!(staged_status(dir.path()), "T\tnotes.txt", "{stderr}");
+    assert_eq!(git(dir.path(), &["show", ":notes.txt"]), "other.txt");
+    assert_eq!(
+        std::fs::read_link(dir.path().join("notes.txt")).unwrap(),
+        Path::new("link.txt")
+    );
+    assert_clean_stash(dir.path(), &stderr);
 }
