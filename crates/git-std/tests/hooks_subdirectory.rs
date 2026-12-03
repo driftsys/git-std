@@ -195,3 +195,69 @@ fn case_only_rename_with_unstaged_edit_from_a_subdirectory() {
     assert_eq!(read(dir.path(), "NOTES.txt"), "edited\n");
     assert_eq!(git(dir.path(), &["stash", "list"]), "", "{stderr}");
 }
+
+/// Names of the `.txt` files at the top of the work tree, read from the
+/// directory listing, which shows the exact case of each name.
+fn top_level_text_files(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".txt"))
+        .collect();
+    names.sort();
+    names
+}
+
+/// Stage the case-only rename `notes.txt` to `NOTES.txt` in two steps, because
+/// `git mv` refuses a target that the file system matches to the source when
+/// `core.ignorecase` is not true.
+fn stage_case_only_rename(dir: &Path) {
+    git(dir, &["mv", "notes.txt", "tmp.txt"]);
+    git(dir, &["mv", "tmp.txt", "NOTES.txt"]);
+}
+
+/// A case-only rename keeps the exact name of the target on disk when
+/// `core.ignorecase` is not true, so that the hook removes the copy of the
+/// source under the top of the work tree (#638).
+fn case_only_rename_from_a_subdirectory(ignore_case: Option<&str>) {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path(), "~ true\n");
+    match ignore_case {
+        Some(value) => {
+            git(dir.path(), &["config", "core.ignorecase", value]);
+        }
+        None => {
+            // Exits non-zero when the key is absent; that is fine here.
+            let _ = StdCommand::new("git")
+                .current_dir(dir.path())
+                .args(["config", "--unset", "core.ignorecase"])
+                .status();
+        }
+    }
+    stage_case_only_rename(dir.path());
+
+    let stderr = run_hook_in_subdirectory(dir.path());
+
+    assert_eq!(
+        git(dir.path(), &["diff", "--cached", "--name-status"]),
+        "R100\tnotes.txt\tNOTES.txt",
+        "{stderr}"
+    );
+    assert_eq!(
+        top_level_text_files(dir.path()),
+        ["NOTES.txt", "staged.txt"],
+        "{stderr}"
+    );
+    assert_eq!(read(dir.path(), "NOTES.txt"), "notes.txt committed\n");
+    assert_eq!(git(dir.path(), &["stash", "list"]), "", "{stderr}");
+}
+
+#[test]
+fn case_only_rename_with_ignorecase_false_from_a_subdirectory() {
+    case_only_rename_from_a_subdirectory(Some("false"));
+}
+
+#[test]
+fn case_only_rename_with_ignorecase_unset_from_a_subdirectory() {
+    case_only_rename_from_a_subdirectory(None);
+}

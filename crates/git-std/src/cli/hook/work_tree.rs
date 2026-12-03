@@ -36,4 +36,20 @@ mod tests {
         assert!(!root.path().join("dir/present.txt").exists());
         assert!(root.path().join("dir").exists());
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn remove_files_removes_a_symbolic_link_and_keeps_its_target() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("target.txt"), "kept").unwrap();
+        std::os::unix::fs::symlink("target.txt", root.path().join("link.txt")).unwrap();
+
+        assert_eq!(remove_files(root.path(), &["link.txt".to_string()]), Ok(()));
+
+        assert!(root.path().join("link.txt").symlink_metadata().is_err());
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("target.txt")).unwrap(),
+            "kept"
+        );
+    }
 }
