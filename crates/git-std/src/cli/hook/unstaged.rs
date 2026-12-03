@@ -226,7 +226,10 @@ impl Saved {
 }
 
 /// Turn the work tree content of the saved paths back into the staged
-/// content, by reversing the patch.
+/// content, by reversing the patch. A path whose unstaged edit changes the
+/// type of the entry is then written from the recorded index tree, because
+/// `git apply --reverse` writes the target of a staged symbolic link as a
+/// regular file (#646).
 pub(super) fn reset_work_tree(saved: &Saved) -> Result<(), String> {
     saved
         .apply(true)
@@ -234,9 +237,9 @@ pub(super) fn reset_work_tree(saved: &Saved) -> Result<(), String> {
     if saved.type_changed.is_empty() {
         return Ok(());
     }
-    // The index holds the content of HEAD after the stash apply, so the
-    // staged entries are read from the recorded index tree. The index is not
-    // changed (#646).
+    // After the stash apply, the index holds the content of HEAD for a path
+    // that HEAD has, so the staged entries are read from the recorded index
+    // tree. The index is not changed.
     let mut restore = literal_git();
     restore.current_dir(&saved.root).args([
         "restore",
@@ -245,7 +248,19 @@ pub(super) fn reset_work_tree(saved: &Saved) -> Result<(), String> {
         "--",
     ]);
     restore.args(&saved.type_changed);
-    output_of(restore, "failed to isolate staged content of type changes").map(|_| ())
+    let output = restore
+        .output()
+        .map_err(|error| format!("failed to isolate staged content of type changes: {error}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "failed to isolate staged content of type changes: {}",
+            String::from_utf8_lossy(&output.stderr)
+                .trim()
+                .replace('\n', "; ")
+        ))
+    }
 }
 
 /// Restore the index and the work tree of the staged paths to the state

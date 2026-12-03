@@ -62,15 +62,24 @@ fn put_file(dir: &Path, path: &str, content: &str) {
     std::fs::write(dir.join(path), content).unwrap();
 }
 
-fn run_hook_ok(dir: &Path) -> String {
+/// Run the hook in `cwd` and return whether it succeeded and its standard
+/// error.
+fn run_hook(cwd: &Path) -> (bool, String) {
     let output = Command::cargo_bin("git-std")
         .unwrap()
         .args(["--color", "never", "hook", "run", "pre-commit"])
-        .current_dir(dir)
+        .current_dir(cwd)
         .output()
         .unwrap();
-    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    assert!(output.status.success(), "hook failed: {stderr}");
+    (
+        output.status.success(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+fn run_hook_ok(cwd: &Path) -> String {
+    let (is_success, stderr) = run_hook(cwd);
+    assert!(is_success, "hook failed: {stderr}");
     assert!(!stderr.contains("warning"), "unexpected warning: {stderr}");
     stderr
 }
@@ -150,7 +159,9 @@ fn staged_new_link_with_unstaged_file() {
 }
 
 /// A regular file is staged, then replaced by a symbolic link in the work
-/// tree. The reverse patch already handles this direction.
+/// tree. The reverse patch already handled this direction before #646, and
+/// the hook also writes the staged file from the recorded index tree; the
+/// test keeps that result.
 #[test]
 fn staged_file_with_unstaged_link() {
     let dir = tempfile::tempdir().unwrap();
@@ -190,16 +201,44 @@ fn staged_link_with_unstaged_file_from_a_subdirectory() {
     git(dir.path(), &["add", "--", "notes.txt"]);
     put_file(dir.path(), "notes.txt", "plain\n");
 
-    let output = Command::cargo_bin("git-std")
-        .unwrap()
-        .args(["--color", "never", "hook", "run", "pre-commit"])
-        .current_dir(dir.path().join("sub"))
-        .output()
-        .unwrap();
-    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    assert!(output.status.success(), "hook failed: {stderr}");
+    let stderr = run_hook_ok(&dir.path().join("sub"));
 
     assert_eq!(seen(dir.path()), "link other.txt\n", "{stderr}");
     assert_eq!(porcelain(dir.path(), "notes.txt"), "TT notes.txt");
+    assert_eq!(index_mode(dir.path(), "notes.txt"), "120000");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("notes.txt")).unwrap(),
+        "plain\n"
+    );
+    assert_clean_stash(dir.path(), &stderr);
+}
+
+/// A failing fix command stops the hook. The staged link stays staged and
+/// the regular file comes back on disk, without a false report that the
+/// formatters changed the edited lines.
+#[test]
+fn failing_command_keeps_staged_link_and_unstaged_file() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path());
+    std::fs::write(
+        dir.path().join(".githooks/pre-commit.hooks"),
+        format!("{RECORD}~ false\n"),
+    )
+    .unwrap();
+    put_link(dir.path(), "notes.txt");
+    git(dir.path(), &["add", "--", "notes.txt"]);
+    put_file(dir.path(), "notes.txt", "plain\n");
+
+    let (is_success, stderr) = run_hook(dir.path());
+
+    assert!(!is_success, "hook must fail: {stderr}");
+    assert!(!stderr.contains("formatters changed"), "{stderr}");
+    assert_eq!(seen(dir.path()), "link other.txt\n", "{stderr}");
+    assert_eq!(porcelain(dir.path(), "notes.txt"), "TT notes.txt");
+    assert_eq!(index_mode(dir.path(), "notes.txt"), "120000");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("notes.txt")).unwrap(),
+        "plain\n"
+    );
     assert_clean_stash(dir.path(), &stderr);
 }
