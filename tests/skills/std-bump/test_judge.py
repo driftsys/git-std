@@ -1,10 +1,14 @@
 """Mutation controls for release-skill evaluation assertions."""
+import json
 import os
 from pathlib import Path
 import tempfile
 import unittest
 
 from fixtures import build, git, judge
+
+HERE = Path(__file__).resolve().parent
+REPOSITORY = HERE.parents[2]
 
 
 class JudgeControls(unittest.TestCase):
@@ -64,6 +68,19 @@ class JudgeControls(unittest.TestCase):
         git(self.root, "push", "origin", "main", "refs/tags/v1.0.1")
         self.assertNotIn("user-facing change was not recorded as an empty fix(deps) commit",
                          judge(self.root, scenario, initial))
+
+    def test_hidden_fix_scenario_requires_a_recorded_fix(self):
+        scenarios = json.loads((HERE / "scenarios.json").read_text())
+        hidden_fix = next(s for s in scenarios if s["id"] == "hidden-fix")
+        self.assertIs(hidden_fix.get("recorded_fix"), True)
+
+    def test_installed_skill_copies_match_the_source_skill(self):
+        # The generated client copies omit only the `schema: 1` frontmatter line.
+        source = (REPOSITORY / "skills/std-bump/SKILL.md").read_text()
+        expected = source.replace("schema: 1\n", "", 1)
+        for client in (".claude", ".agents"):
+            copy = (REPOSITORY / client / "skills/std-bump/SKILL.md").read_text()
+            self.assertEqual(expected, copy, client)
 
 
 if __name__ == "__main__":

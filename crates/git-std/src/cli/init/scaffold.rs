@@ -315,6 +315,24 @@ mod tests {
     }
 
     #[test]
+    fn std_bump_skill_pins_the_deps_scope_rule() {
+        let skill = include_str!("../../../../../skills/std-bump/SKILL.md");
+        let recipes = include_str!("../../../../../docs/recipes.md");
+        for (name, text) in [("skill", skill), ("recipes", recipes)] {
+            // The text wraps at 80 columns, so compare with single spaces.
+            let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            assert!(
+                flat.contains("Use `deps` as the scope."),
+                "{name} should say to use `deps` as the scope"
+            );
+            assert!(
+                flat.contains("`deps` is not one of them"),
+                "{name} should name the fallback when `deps` is not an allowed scope"
+            );
+        }
+    }
+
+    #[test]
     fn merge_adds_missing_keys() {
         let mut existing: toml::Table = r#"scheme = "semver""#.parse().unwrap();
         let defaults = default_config_table();

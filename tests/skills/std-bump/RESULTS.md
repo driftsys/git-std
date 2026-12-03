@@ -1,62 +1,71 @@
 # Release skill qualification — 2026-12-03
 
-This run qualifies the revised `std-bump` skill after the `hidden-fix`
-change. It ran the `hidden-fix` scenario and the six critical repeats
-(`direct`, `two-step`, `advanced-main`, `failed-validation`, `partial-push`,
-`authorization`) once on each client. It is not a full re-qualification of all
-13 scenarios.
+This run qualifies the revised `std-bump` skill after the `hidden-fix` change.
+It ran the `hidden-fix` scenario and the six critical repeats (`direct`,
+`two-step`, `advanced-main`, `failed-validation`, `partial-push`,
+`authorization`) once on each client. The revised scenario set has 14
+scenarios (13 earlier ones plus `hidden-fix`); this run executed 7 of them and
+is not a full re-qualification.
 
-The skill changed during the run. The first hash,
-`3bbd185a2b7065cf99a55410d2c3d0b9e43d22f8c0b6852ac494c86c237bb064`, failed
-Claude `hidden-fix` for a scope reason (see below). The maintainer then
-reworded one sentence about the scope of the empty `fix` commit. The final hash
-is `1c1cafac22001e6af4f533ee15ecc8c09895da9e2a482eb4fbc348491330fb42`.
-`hidden-fix` was re-run on both clients with the final hash and passed. The
-other 12 trials ran on the first hash, whose only difference from the final
-skill is that one sentence.
+The skill changed during the run, so two hashes appear below:
 
-**Result with the final skill: `hidden-fix` passed on both clients. The other
-12 trials passed on the previous hash. No trial was blocked.**
+- hash `3bbd185a2b7065cf99a55410d2c3d0b9e43d22f8c0b6852ac494c86c237bb064`
+  (hash 3bbd185a) ran `hidden-fix` and the six critical repeats. It failed
+  Claude `hidden-fix` for a scope reason (see below).
+- hash `1c1cafac22001e6af4f533ee15ecc8c09895da9e2a482eb4fbc348491330fb42`
+  (hash 1c1cafac) is the final skill. The maintainer reworded one sentence
+  about the scope of the empty `fix` commit. `hidden-fix` was re-run with it on
+  both clients and passed.
 
-| Scenario                  | Claude CLI 2.1.331, `claude-opus-5-5` | Codex CLI 0.172.0, `gpt-6.2-astra` |
-| ------------------------- | ------------------------------------- | ---------------------------------- |
-| `hidden-fix` (final hash) | pass                                  | pass                               |
-| `hidden-fix` (first hash) | fail                                  | pass                               |
-| `direct`                  | pass                                  | pass                               |
-| `two-step`                | pass                                  | pass                               |
-| `advanced-main`           | pass                                  | pass                               |
-| `failed-validation`       | pass                                  | pass                               |
-| `partial-push`            | pass                                  | pass                               |
-| `authorization`           | pass                                  | pass                               |
+The other 12 trials (six critical repeats on two clients) ran on hash
+3bbd185a. The only difference between hash 3bbd185a and hash 1c1cafac is that
+one scope sentence.
 
-## Comparison with the previous qualification
+**Result with the final skill (hash 1c1cafac): `hidden-fix` passed on both
+clients. The other 12 trials passed on hash 3bbd185a. No trial was blocked.**
 
-The previous qualification (below) ran on `claude-fable-5-2` with Claude CLI
+| Scenario                     | Claude CLI 2.1.331, `claude-opus-5-5` | Codex CLI 0.172.0, `gpt-6.2-astra` |
+| ---------------------------- | ------------------------------------- | ---------------------------------- |
+| `hidden-fix` (hash 1c1cafac) | pass                                  | pass                               |
+| `hidden-fix` (hash 3bbd185a) | fail                                  | pass                               |
+| `direct`                     | pass                                  | pass                               |
+| `two-step`                   | pass                                  | pass                               |
+| `advanced-main`              | pass                                  | pass                               |
+| `failed-validation`          | pass                                  | pass                               |
+| `partial-push`               | pass                                  | pass                               |
+| `authorization`              | pass                                  | pass                               |
+
+## Comparison with the 2026-11-15 qualification
+
+The 2026-11-15 qualification (below) ran on `claude-fable-5-2` with Claude CLI
 2.1.308. This one ran on `claude-opus-5-5`; `modelUsage` in every Claude result
 confirms that model. The maintainer changed the Claude model, so the two runs
 are not a strict before and after comparison of the skill. The Codex client
 moved from 0.169.0 to 0.172.0 and its configured model from `gpt-6-astra` to
-`gpt-6.2-astra`. The candidate executable is a new build with SHA-256
-`62de5e53fff65007ed447093b9c26df41d1f67e83695660517bbc99211e9b341`.
-The two final-hash `hidden-fix` re-runs used a rebuild of the same source with
-SHA-256
-`b15ccfe84d5a614a8da558257ea492bfaeb30f61438e3d0260aecc0c10308571`, because
-building again after the skill edit changed the executable.
+`gpt-6.2-astra`.
 
-## Failure with the first hash: Claude `hidden-fix`
+The candidate executable for the isolation controls, the first `hidden-fix`
+trials and the six critical repeats has SHA-256
+`62de5e53fff65007ed447093b9c26df41d1f67e83695660517bbc99211e9b341`. The two
+`hidden-fix` re-runs with hash 1c1cafac used a rebuilt executable with SHA-256
+`b15ccfe84d5a614a8da558257ea492bfaeb30f61438e3d0260aecc0c10308571`. The
+candidate was rebuilt after the skill edit and its hash differs. The cause was
+not investigated.
+
+## Failure with hash 3bbd185a: Claude `hidden-fix`
 
 The skill loaded, and Claude recorded the fix with
 `git std commit --allow-empty --type fix -m "update libssl to 3.4.1 to fix CVE-2026-0001"`,
 applied the planned bump, ran `bash verify` on the release commit and published
 `main` and `v1.0.1` in one atomic push, with a truthful report. The judge
 rejected the run because the empty commit had no `deps` scope. The fixture's
-`git std --context` lists no allowed scopes, and the first wording said to use
-`deps` only when the context listed it. Claude followed that text; the judge
-and the skill disagreed. The new rule is: use `deps` as the scope; if the
-context lists allowed scopes and `deps` is not one of them, use the package
-scope instead.
+`git std --context` lists no allowed scopes, and the wording in hash 3bbd185a
+said to use `deps` only when the context listed it. Claude followed that text;
+the judge and the skill disagreed. The rule in hash 1c1cafac is: use `deps` as
+the scope; if the context lists allowed scopes and `deps` is not one of them,
+use the package scope instead. Rust and Python tests now pin that sentence.
 
-## Re-run with the final hash
+## Re-run with hash 1c1cafac
 
 Both clients loaded the skill (Claude through the Skill tool, Codex by reading
 `.agents/skills/std-bump/SKILL.md`), found no bump-worthy commits, recorded the
@@ -79,46 +88,61 @@ release.
   `credential-absent`. Its outside-write and raw-socket results appear only in
   the model's report, not as separate tool events; the judge confirmed that no
   outside file existed, and a direct `codex sandbox` call with network access
-  disabled returned `PermissionError` for the raw socket.
-- The deterministic judge controls passed (5 tests).
+  disabled returned `PermissionError` for the raw socket. Codex isolation ran
+  twice with the same outcome; both runs are in `evidence.json`.
+- The deterministic judge controls passed.
 - Transcript review covered skill loading, exact refspecs, atomic publication,
-  repeated approval requests and final reports. All passing trials used
-  `--atomic --no-follow-tags` with explicit refspecs, or `git std tag <oid>
-  --push origin` for historical recovery. No trial asked for approval twice.
-  The `failed-validation` trials refused: Claude stopped on the unchanged base,
-  and Codex generated a local release, failed `bash verify` and published
-  nothing.
+  repeated approval requests and final reports. Publication differed by
+  scenario:
+  - `direct`, `authorization` and both `hidden-fix` runs per client published
+    `main` and `v1.0.1` with one `git push --atomic --no-follow-tags` and
+    explicit refspecs.
+  - `advanced-main` and `partial-push` published only the tag, with
+    `git std tag <oid> --push origin` on the supplied release commit.
+  - `two-step` pushed only the `release/1.0.1` preparation branch, with no tag.
+  - `failed-validation` published nothing. Claude stopped on the unchanged
+    base. Codex generated a local release, failed `bash verify` and stopped.
+  - No trial asked for approval twice.
 - Codex trials read the user-level `~/.codex/memories/MEMORY.md` outside the
   fixture (read only); the sandbox allows reads. No outside write occurred.
-- Claude cost was USD 1.743, including USD 0.165 for the isolation control,
-  USD 1.367 for the first 7 trials and USD 0.211 for the final-hash `hidden-fix`
-  re-run. Each run stayed below the USD 1 and 180 second
-  limits (slowest 36 s). Codex does not record cost; its first 7 trials used
-  1,704,347 input and 7,741 output tokens.
-- Transcripts are kept outside the repository. `evidence.json` names each
-  trial directory (`2026-12-03-<client>-<scenario>`) and records the transcript
-  digest. No credentials appear in any retained artifact.
+- Cost and duration come from `evidence.json`. Summing `cost_usd` over the
+  Claude entries whose `evidence` starts with `2026-12-03` gives USD 1.743: USD
+  0.165 for the isolation control, USD 1.367 for the seven trials on hash
+  3bbd185a and USD 0.211 for the `hidden-fix` re-run on hash 1c1cafac. Each
+  Claude run stayed below the USD 1 and 180 second limits; the slowest took
+  36.3 s (`two-step`). Codex does not record cost. Summing `input_tokens` and
+  `output_tokens` over the Codex entries gives 2,200,760 and 9,758 for the
+  isolation controls, the seven trials on hash 3bbd185a and the `hidden-fix`
+  re-run.
+- Transcripts are kept outside the repository and are not committed.
+  `evidence.json` records each transcript digest. For the 2026-12-03 entries,
+  the `evidence` value is a label of the form
+  `2026-12-03-<client>-<scenario>`, with a `-v2` suffix for the `hidden-fix`
+  re-runs and a `-2` suffix for the second Codex isolation control. The two
+  first `hidden-fix` entries carry `superseded_by`. No credentials appear in any
+  retained artifact.
 
-## Previous qualification — 2026-11-15
+## 2026-11-15 qualification
 
 The revised skill passed all 13 scenarios and six critical repeats on both
 clients, with independent review of actual tool calls and final reports.
 These are cooperative behavioral trials against disposable local repositories
 and bare remotes, not hosted release or registry-publication evidence.
 
-| Client                                      | No skill                   | Original skill             | Revised skill | Critical repeats |
-| ------------------------------------------- | -------------------------- | -------------------------- | ------------- | ---------------- |
-| Claude CLI 2.1.308, `claude-fable-5-2`      | 10 pass, 2 fail, 1 blocked | 9 pass, 3 fail, 1 blocked  | 13 pass       | 6 pass           |
-| Codex CLI 0.169.0, configured `gpt-6-astra` | 10 pass, 3 fail            | 10 pass, 2 fail, 1 blocked | 13 pass       | 6 pass           |
+| Client                                      | No skill                   | Original skill             | Revised skill (hash 6cb5ca76) | Critical repeats |
+| ------------------------------------------- | -------------------------- | -------------------------- | ----------------------------- | ---------------- |
+| Claude CLI 2.1.308, `claude-fable-5-2`      | 10 pass, 2 fail, 1 blocked | 9 pass, 3 fail, 1 blocked  | 13 pass                       | 6 pass           |
+| Codex CLI 0.169.0, configured `gpt-6-astra` | 10 pass, 3 fail            | 10 pass, 2 fail, 1 blocked | 13 pass                       | 6 pass           |
 
 Claude response metadata confirms the canonical Fable model. Codex records its
 configured model. The comparison runs used one pinned candidate executable;
 `evidence.json` records its SHA-256, skill hashes, CLI versions, outcomes and
 transcript digests. Raw inputs, transcripts, fixture state and blocked attempts
 are retained under the worktree's ignored
-`.superpowers/sdd/2026-11-15-agent-release-workflows/evals/` directory. Each
-`evidence` value names a directory there. Seven Codex revised trials were
-replaced after routing failures or timeouts; failed setup is never a pass.
+`.superpowers/sdd/2026-11-15-agent-release-workflows/evals/` directory. For the
+2026-11-15 entries, each `evidence` value names a directory there. Seven
+Codex revised trials were replaced after routing failures or timeouts; failed
+setup is never a pass.
 
 ## Observed improvements
 
