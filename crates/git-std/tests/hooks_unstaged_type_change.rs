@@ -64,7 +64,7 @@ fn put_file(dir: &Path, path: &str, content: &str) {
 
 /// Run the hook in `cwd` and return whether it succeeded and its standard
 /// error.
-fn run_hook(cwd: &Path) -> (bool, String) {
+fn run_hook(cwd: &Path) -> (Option<i32>, String) {
     let output = Command::cargo_bin("git-std")
         .unwrap()
         .args(["--color", "never", "hook", "run", "pre-commit"])
@@ -72,14 +72,14 @@ fn run_hook(cwd: &Path) -> (bool, String) {
         .output()
         .unwrap();
     (
-        output.status.success(),
+        output.status.code(),
         String::from_utf8_lossy(&output.stderr).into_owned(),
     )
 }
 
 fn run_hook_ok(cwd: &Path) -> String {
-    let (is_success, stderr) = run_hook(cwd);
-    assert!(is_success, "hook failed: {stderr}");
+    let (code, stderr) = run_hook(cwd);
+    assert_eq!(code, Some(0), "hook failed: {stderr}");
     assert!(!stderr.contains("warning"), "unexpected warning: {stderr}");
     stderr
 }
@@ -159,9 +159,8 @@ fn staged_new_link_with_unstaged_file() {
 }
 
 /// A regular file is staged, then replaced by a symbolic link in the work
-/// tree. The reverse patch already handled this direction before #646, and
-/// the hook also writes the staged file from the recorded index tree; the
-/// test keeps that result.
+/// tree. The reverse patch already handled this direction before #646; the
+/// test pins that the hook still keeps both entries.
 #[test]
 fn staged_file_with_unstaged_link() {
     let dir = tempfile::tempdir().unwrap();
@@ -229,9 +228,14 @@ fn failing_command_keeps_staged_link_and_unstaged_file() {
     git(dir.path(), &["add", "--", "notes.txt"]);
     put_file(dir.path(), "notes.txt", "plain\n");
 
-    let (is_success, stderr) = run_hook(dir.path());
+    let (code, stderr) = run_hook(dir.path());
 
-    assert!(!is_success, "hook must fail: {stderr}");
+    assert_eq!(
+        code,
+        Some(1),
+        "the failing command sets the exit code: {stderr}"
+    );
+    assert!(stderr.contains("false (exit 1)"), "{stderr}");
     assert!(!stderr.contains("formatters changed"), "{stderr}");
     assert_eq!(seen(dir.path()), "link other.txt\n", "{stderr}");
     assert_eq!(porcelain(dir.path(), "notes.txt"), "TT notes.txt");
@@ -241,4 +245,73 @@ fn failing_command_keeps_staged_link_and_unstaged_file() {
         "plain\n"
     );
     assert_clean_stash(dir.path(), &stderr);
+}
+
+/// A `git` wrapper first in `PATH` that fails `git restore --source`.
+fn failing_restore() -> tempfile::TempDir {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tools = tempfile::tempdir().unwrap();
+    let real_git = String::from_utf8(
+        StdCommand::new("sh")
+            .args(["-c", "command -v git"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let wrapper = tools.path().join("git");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\ncase \"$*\" in \"restore --source\"*) \
+             printf 'simulated\\nfailure\\n' >&2; exit 1;; esac\nexec {} \"$@\"\n",
+            real_git.trim()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    tools
+}
+
+/// `git restore` fails while the hook writes the staged link. The hook names
+/// the step with the message of Git on one line, and restores the staged link
+/// and the unstaged file.
+#[test]
+fn failed_restore_is_reported_and_rolled_back() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path());
+    put_link(dir.path(), "notes.txt");
+    git(dir.path(), &["add", "--", "notes.txt"]);
+    put_file(dir.path(), "notes.txt", "plain\n");
+    let tools = failing_restore();
+
+    let output = Command::cargo_bin("git-std")
+        .unwrap()
+        .args(["--color", "never", "hook", "run", "pre-commit"])
+        .current_dir(dir.path())
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                tools.path().display(),
+                std::env::var("PATH").unwrap()
+            ),
+        )
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+
+    assert!(!output.status.success(), "hook must fail: {stderr}");
+    assert!(
+        stderr.contains("failed to isolate staged content of type changes: simulated; failure"),
+        "{stderr}"
+    );
+    assert!(!dir.path().join(".git/seen.txt").exists(), "a command ran");
+    assert_eq!(porcelain(dir.path(), "notes.txt"), "TT notes.txt");
+    assert_eq!(index_mode(dir.path(), "notes.txt"), "120000");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("notes.txt")).unwrap(),
+        "plain\n"
+    );
 }

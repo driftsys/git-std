@@ -237,9 +237,9 @@ pub(super) fn reset_work_tree(saved: &Saved) -> Result<(), String> {
     if saved.type_changed.is_empty() {
         return Ok(());
     }
-    // After the stash apply, the index holds the content of HEAD for a path
-    // that HEAD has, so the staged entries are read from the recorded index
-    // tree. The index is not changed.
+    // After the stash apply, the index does not hold the staged entries of
+    // these paths, so they are read from the recorded index tree. The index
+    // is not changed.
     let mut restore = literal_git();
     restore.current_dir(&saved.root).args([
         "restore",
