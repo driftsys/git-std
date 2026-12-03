@@ -947,13 +947,46 @@ to their state before the hook and exits with code 2. The hook keeps its stash
 and the recovery directory, and the message names both, because a command can
 also change files that are not staged, and only the stash holds their original
 content. The hook does not restore a file outside the staged set that a command
-changes, and it does not protect such a file on a successful run.
+changes.
 The user inspects the stash with `git stash show -p <sha>` and drops it once
 recovered. The user can stage or discard the edits and run the commit again, or
 skip the hook with `GIT_STD_SKIP_HOOKS=1`. The same restore happens when a
 later step of the hook fails after the commands ran. When a command fails, the
 hook puts the edits back in the same way, or restores the original state when
 it cannot.
+
+After the commands, a fix-mode pre-commit hook compares every file outside the
+staged set with the content that its stash recorded before the commands ran:
+tracked files with the stash commit, untracked files with the third parent of
+the stash commit. Git does the comparison, so a changed symbolic link target or
+file mode counts as a change, and file names are compared as raw bytes. The hook
+prints `warning: <file>: changed by a hook command but not staged` for each
+changed file, and for no other file. A path staged as deleted is compared only
+when it is untracked, because on a case-insensitive file system the stash
+records the source of a case-only rename as present. When the stash holds the
+only copy of the original content of a changed file, because that file had an
+unstaged edit or was untracked, the hook saves the stash commit as
+`refs/git-std/backup`, with a reflog entry, and then drops the stash, so a
+command that formats the whole work tree does not add an entry to `git stash
+list` on every commit. The hook prints the backup SHA and the `git restore
+--source=<sha>` command, with `<sha>^3` for an untracked file, and the JSON
+output names the commit in a `backup` field. `git reflog refs/git-std/backup`
+lists earlier backups; Git expires them after `gc.reflogExpireUnreachable` (30
+days by default), and the latest backup stays until the next one replaces it.
+Otherwise the hook drops the stash, because HEAD holds the original content.
+Saving a backup does not change the exit code of the hook. When the comparison
+or the backup fails, the hook keeps the stash in the stash list, names it in the
+error, and exits with code 2. The hook also keeps and names the stash when it
+cannot restage the files after the commands ran, because a command can have
+changed an untracked file or an unstaged edit whose only copy is in the stash.
+Ignored files are not stashed and not compared. In a repository without a
+commit (unborn HEAD) the hook makes no stash, so it does not compare or protect
+files.
+
+`refs/git-std/backup` can hold the content of untracked files, such as files
+with secrets, and `git push --mirror` publishes it. `git update-ref -d
+refs/git-std/backup` removes the ref, and `git reflog expire --expire=now --all`
+removes the reflog entries.
 
 A fix-mode pre-commit hook stops before it unstages or stashes anything when a
 staged rename target has a directory whose case differs from the directory on

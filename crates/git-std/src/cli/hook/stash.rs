@@ -70,16 +70,6 @@ pub(super) fn restage_deletions(files: &[String]) -> Result<(), String> {
     }
 }
 
-/// Fetch the list of unstaged (working-tree-modified) file paths.
-///
-/// Returns raw file paths that differ between index and working tree.
-pub(super) fn fetch_unstaged_files() -> Result<Vec<String>, String> {
-    git_paths(
-        &["diff", "--name-only", "-z"],
-        "failed to inspect unstaged files",
-    )
-}
-
 /// Check whether any staged entries are submodules (mode `160000`).
 ///
 /// Parses `git diff --cached --diff-filter=ACMR --raw -z` and looks for the
@@ -151,8 +141,8 @@ fn stash_top() -> Result<Option<String>, String> {
 /// instead compare the top of `refs/stash` before and after: a new stash
 /// exists iff the top SHA changed.
 ///
-/// `--include-untracked` ensures formatter-generated new files are captured
-/// in the stash backup so they can be detected by the post-run diff check.
+/// `--include-untracked` keeps the original content of untracked files
+/// in the stash, so the hook can detect a command that changes one (#624).
 pub(super) fn stash_push() -> Result<Option<String>, String> {
     super::merge_state::preserve(stash_push_inner)
 }

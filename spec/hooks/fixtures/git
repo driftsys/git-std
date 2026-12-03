@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Match operations on the arguments after any leading `-c <setting>` pairs.
+original_arguments=("$@")
+while [[ "${1:-}" == "-c" ]]; do
+    shift 2
+done
+
 case "${FAIL_GIT_OPERATION:-}" in
     unstage)
         if [[ "${1:-}" == "restore" && "${2:-}" == "--staged" ]]; then
@@ -59,6 +65,11 @@ case "${FAIL_GIT_OPERATION:-}" in
             exit 88
         fi
         ;;
+    update-ref-backup)
+        if [[ "${1:-}" == "update-ref" && " $* " == *" refs/git-std/backup "* ]]; then
+            exit 88
+        fi
+        ;;
     update-index)
         if [[ "${1:-}" == "update-index" ]]; then
             exit 88
@@ -95,4 +106,4 @@ case "${FAIL_GIT_OPERATION:-}" in
         ;;
 esac
 
-exec "$REAL_GIT" "$@"
+exec "$REAL_GIT" "${original_arguments[@]}"

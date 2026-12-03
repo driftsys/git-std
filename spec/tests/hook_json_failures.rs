@@ -98,6 +98,23 @@ fn stash_head(repo: &TestRepo) -> Option<String> {
     }
 }
 
+fn stash_list(repo: &TestRepo) -> Vec<String> {
+    repo.git(&["stash", "list", "--format=%H"])
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+fn backup_exists(repo: &TestRepo) -> bool {
+    std::process::Command::new("git")
+        .args(["rev-parse", "--verify", "--quiet", "refs/git-std/backup"])
+        .current_dir(repo.path())
+        .output()
+        .expect("backup query")
+        .status
+        .success()
+}
+
 #[test]
 fn fix_mode_setup_failure_is_one_structured_json_document() {
     let mut submodule = TestRepo::new();
@@ -304,7 +321,7 @@ fn staged_file_query_failure_is_structured_json() {
 
 #[cfg(unix)]
 #[test]
-fn unstaged_query_failure_cleans_up_stash_and_preserves_rename() {
+fn outside_change_query_failure_keeps_stash_and_preserves_rename() {
     let mut repo = TestRepo::new().with_hooks_file("pre-commit", "~ true\n");
     repo.add_commit("chore: initialize");
     repo.git(&["mv", "file-1.txt", "renamed.txt"]);
@@ -314,8 +331,73 @@ fn unstaged_query_failure_cleans_up_stash_and_preserves_rename() {
 
     let output = run_with_git_failure(&repo, "unstaged-query");
 
-    assert_hook_run_error(&output, "failed to inspect unstaged files");
+    // The stash may hold the only copy of a file that a command changed, so
+    // it is kept when the comparison fails (#624), and the error names it.
+    let kept = stash_head(&repo).expect("the hook stash is kept");
+    assert_ne!(Some(&kept), before_stash.as_ref());
+    assert_hook_run_error(&output, &format!("the fix-mode stash ({kept}) is kept"));
     assert_eq!(staged_diff(&repo), before_diff);
-    assert_eq!(stash_head(&repo), before_stash);
     assert_eq!(repo.read("unstaged.txt"), "protect me\n");
+}
+
+/// A restage failure after the commands ran must keep the stash: it holds the
+/// only copy of an untracked file that a command changed (#624).
+#[cfg(unix)]
+#[test]
+fn restage_failure_keeps_stash_with_untracked_file() {
+    let mut repo = TestRepo::new().with_hooks_file("pre-commit", "~ echo changed > notes.txt\n");
+    repo.add_commit("chore: initialize");
+    repo.write("file-1.txt", "staged\n");
+    repo.git(&["add", "file-1.txt"]);
+    repo.write("notes.txt", "my notes\n");
+
+    let output = run_with_git_failure(&repo, "add");
+
+    let stashes = stash_list(&repo);
+    assert_eq!(stashes.len(), 1, "the hook stash is kept");
+    assert_hook_run_error(&output, &format!("git stash show -p {}", stashes[0]));
+}
+
+/// The same holds on the fail-fast path, when a command failed.
+#[cfg(unix)]
+#[test]
+fn fail_fast_restage_failure_keeps_stash_with_untracked_file() {
+    let mut repo =
+        TestRepo::new().with_hooks_file("pre-commit", "~ echo changed > notes.txt && false\n");
+    repo.add_commit("chore: initialize");
+    repo.write("file-1.txt", "staged\n");
+    repo.git(&["add", "file-1.txt"]);
+    repo.write("notes.txt", "my notes\n");
+
+    let output = run_with_git_failure(&repo, "add");
+
+    let stashes = stash_list(&repo);
+    assert_eq!(stashes.len(), 1, "the hook stash is kept");
+    assert_hook_run_error(&output, &format!("git stash show -p {}", stashes[0]));
+}
+
+/// When the backup cannot be saved, the stash stays in the stash list, the
+/// error names it, and no backup ref exists (#624).
+#[cfg(unix)]
+#[test]
+fn backup_failure_keeps_stash_and_names_it() {
+    let mut repo = TestRepo::new().with_hooks_file("pre-commit", "~ echo changed > notes.txt\n");
+    repo.add_commit("chore: initialize");
+    repo.write("file-1.txt", "staged\n");
+    repo.git(&["add", "file-1.txt"]);
+    repo.write("notes.txt", "my notes\n");
+
+    let output = run_with_git_failure(&repo, "update-ref-backup");
+
+    let stashes = stash_list(&repo);
+    assert_eq!(stashes.len(), 1, "the hook stash is kept");
+    assert_hook_run_error(
+        &output,
+        &format!(
+            "failed to save the fix-mode backup in refs/git-std/backup; the fix-mode stash ({}) \
+             is kept",
+            stashes[0]
+        ),
+    );
+    assert!(!backup_exists(&repo), "no backup ref expected");
 }
