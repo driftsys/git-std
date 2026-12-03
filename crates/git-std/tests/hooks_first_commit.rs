@@ -1,0 +1,119 @@
+//! #634 — before the first commit, fix mode cannot save untracked files in a
+//! stash, so a fix-mode pre-commit hook warns when untracked files exist.
+
+use std::path::Path;
+use std::process::Command as StdCommand;
+
+use assert_cmd::Command;
+
+const WARNING: &str = "warning: fix mode cannot back up untracked files before the first \
+                       commit; a command that changes one changes it permanently";
+
+fn git(dir: &Path, args: &[&str]) {
+    let output = StdCommand::new("git")
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "git {:?} failed: {}",
+        args,
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// Create a repository without a commit, write the hook, and stage
+/// `staged.txt` and the hook file.
+fn init_unborn_repo(dir: &Path, hook_lines: &str) {
+    git(dir, &["init"]);
+    git(dir, &["config", "user.name", "Test"]);
+    git(dir, &["config", "user.email", "test@test.com"]);
+    std::fs::create_dir_all(dir.join(".githooks")).unwrap();
+    std::fs::write(dir.join(".githooks/pre-commit.hooks"), hook_lines).unwrap();
+    std::fs::write(dir.join("staged.txt"), "staged\n").unwrap();
+    git(dir, &["add", "."]);
+}
+
+fn run_hook(dir: &Path, extra: &[&str]) -> std::process::Output {
+    Command::cargo_bin("git-std")
+        .unwrap()
+        .args(["--color", "never", "hook", "run", "pre-commit"])
+        .args(extra)
+        .current_dir(dir)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn untracked_file_before_first_commit_gives_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    init_unborn_repo(dir.path(), "~ true\n");
+    std::fs::write(dir.path().join("notes.txt"), "my notes\n").unwrap();
+
+    let output = run_hook(dir.path(), &[]);
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "hook failed: {stderr}");
+    assert_eq!(stderr.matches(WARNING).count(), 1, "{stderr}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("notes.txt")).unwrap(),
+        "my notes\n"
+    );
+}
+
+#[test]
+fn no_untracked_file_before_first_commit_gives_no_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    init_unborn_repo(dir.path(), "~ true\n");
+
+    let output = run_hook(dir.path(), &[]);
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "hook failed: {stderr}");
+    assert!(!stderr.contains("warning"), "unexpected warning: {stderr}");
+}
+
+/// An ignored file gives no warning: the stash of fix mode leaves ignored
+/// files out after the first commit too.
+#[test]
+fn ignored_file_before_first_commit_gives_no_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    init_unborn_repo(dir.path(), "~ true\n");
+    std::fs::write(dir.path().join(".gitignore"), "build.log\n").unwrap();
+    git(dir.path(), &["add", ".gitignore"]);
+    std::fs::write(dir.path().join("build.log"), "log\n").unwrap();
+
+    let output = run_hook(dir.path(), &[]);
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "hook failed: {stderr}");
+    assert!(!stderr.contains("warning"), "unexpected warning: {stderr}");
+}
+
+/// A check-mode command does not change files, so it gives no warning.
+#[test]
+fn check_mode_before_first_commit_gives_no_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    init_unborn_repo(dir.path(), "! true\n");
+    std::fs::write(dir.path().join("notes.txt"), "my notes\n").unwrap();
+
+    let output = run_hook(dir.path(), &[]);
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "hook failed: {stderr}");
+    assert!(!stderr.contains("warning"), "unexpected warning: {stderr}");
+}
+
+#[test]
+fn json_output_before_first_commit_has_no_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    init_unborn_repo(dir.path(), "~ true\n");
+    std::fs::write(dir.path().join("notes.txt"), "my notes\n").unwrap();
+
+    let output = run_hook(dir.path(), &["--format", "json"]);
+
+    assert!(output.status.success());
+    let _: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+}

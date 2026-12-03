@@ -4,7 +4,7 @@ use crate::app::OutputFormat;
 use crate::ui;
 
 use super::output::print_failure_hints;
-use super::{case_collision, failure, stash, unstaged};
+use super::{case_collision, failure, first_commit, staged_deletion, stash, unstaged};
 
 pub(super) struct HookRunSetup {
     pub(super) staged_files: Vec<String>,
@@ -75,9 +75,15 @@ pub(super) fn prepare(
     } else {
         Vec::new()
     };
+    // Staged paths are relative to the top of the work tree, and the hook can
+    // run in a subdirectory.
+    let root = if use_stash_dance {
+        crate::git::workdir(&std::env::current_dir().unwrap_or_default())
+            .unwrap_or_else(|_| std::path::PathBuf::from("."))
+    } else {
+        std::path::PathBuf::from(".")
+    };
     if use_stash_dance && !case_collision::ignore_case_is_true() {
-        let root = crate::git::workdir(&std::env::current_dir().unwrap_or_default())
-            .unwrap_or_else(|_| std::path::PathBuf::from("."));
         let mismatches = case_collision::directory_mismatches(&root, &staged_rename_targets);
         if let Some(first) = mismatches.first() {
             return Err(report_directory_mismatches(
@@ -118,6 +124,9 @@ pub(super) fn prepare(
         return Err(code);
     }
 
+    if use_stash_dance {
+        first_commit::warn_about_untracked_files(format);
+    }
     let hook_stash = if use_stash_dance {
         match stash::stash_push() {
             Ok(stash) => stash,
@@ -125,6 +134,7 @@ pub(super) fn prepare(
                 return Err(fail_after_rename_unstage(
                     format,
                     &staged_rename_targets,
+                    &staged_deletions,
                     unstaged_edits.as_ref(),
                     None,
                     message,
@@ -136,6 +146,9 @@ pub(super) fn prepare(
     };
     let applied = match hook_stash {
         Some(ref stash_sha) => case_collision::remove_work_tree_files(&colliding_rename_sources)
+            .and_then(|()| {
+                staged_deletion::prepare_stash_apply(&root, stash_sha, &staged_deletions)
+            })
             .and_then(|()| stash::stash_apply(stash_sha))
             .and_then(|()| case_collision::restore_target_names(&colliding_rename_targets)),
         None => Ok(()),
@@ -150,6 +163,7 @@ pub(super) fn prepare(
         let code = fail_after_rename_unstage(
             format,
             &staged_rename_targets,
+            &staged_deletions,
             unstaged_edits.as_ref(),
             hook_stash.as_deref(),
             message,
@@ -188,6 +202,7 @@ fn report<T>(format: OutputFormat, result: Result<T, String>) -> Result<T, i32> 
 fn fail_after_rename_unstage(
     format: OutputFormat,
     rename_targets: &[String],
+    deletions: &[String],
     unstaged_edits: Option<&unstaged::Saved>,
     stash_sha: Option<&str>,
     original: impl Into<String>,
@@ -201,10 +216,14 @@ fn fail_after_rename_unstage(
             unstaged::with_restore(unstaged_edits, original, stash_sha),
         );
     }
-    let message = match stash::restage_renames(rename_targets) {
+    // Staging the deletions again also undoes the stash content that
+    // `staged_deletion::prepare_stash_apply` staged before the apply (#632).
+    let message = match stash::restage_renames(rename_targets)
+        .and_then(|()| stash::restage_deletions(deletions))
+    {
         Ok(()) => original,
         Err(rollback) => {
-            format!("{original}; failed to restore staged renames after setup failure: {rollback}")
+            format!("{original}; failed to restore staged changes after setup failure: {rollback}")
         }
     };
     failure::emit(format, message)

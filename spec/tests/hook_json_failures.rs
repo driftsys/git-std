@@ -263,7 +263,7 @@ fn setup_failure_reports_the_original_and_rename_rollback_failures() {
     assert!(
         document["diagnostics"][0]["message"]
             .as_str()
-            .is_some_and(|message| message.contains("failed to restore staged renames")),
+            .is_some_and(|message| message.contains("failed to restore staged changes")),
         "rollback failure missing: {document}"
     );
 }
@@ -400,4 +400,21 @@ fn backup_failure_keeps_stash_and_names_it() {
         ),
     );
     assert!(!backup_exists(&repo), "no backup ref expected");
+}
+
+/// When `git stash apply` fails after the hook staged the stash content of a
+/// path removed with `git rm --cached` (#632), the staged deletion is
+/// restored, so the failure does not turn it into a staged addition.
+#[cfg(unix)]
+#[test]
+fn stash_apply_failure_keeps_staged_deletion() {
+    let mut repo = TestRepo::new().with_hooks_file("pre-commit", "~ true\n");
+    repo.add_commit("chore: initialize");
+    repo.git(&["rm", "--cached", "--quiet", "file-1.txt"]);
+    let before_diff = staged_diff(&repo);
+
+    let output = run_with_git_failure(&repo, "stash-apply");
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(staged_diff(&repo), before_diff);
 }

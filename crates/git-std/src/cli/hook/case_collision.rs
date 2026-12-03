@@ -49,12 +49,21 @@ pub(super) fn colliding_rename_sources(targets: &[String], sources: &[String]) -
 /// and `git stash apply` aborts (#604). The copy holds only committed content,
 /// so removing it loses nothing; the stash apply recreates the file under its
 /// new name. A copy that is already gone is not an error.
-pub(super) fn remove_work_tree_files(paths: &[String]) -> Result<(), String> {
+///
+/// The hook also removes the copies of staged deletions that are still on
+/// disk in the same way (see [`super::staged_deletion`], #632).
+pub(super) fn remove_work_tree_files<P: AsRef<std::path::Path>>(paths: &[P]) -> Result<(), String> {
     for path in paths {
+        let path = path.as_ref();
         match std::fs::remove_file(path) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(format!("failed to prepare stash apply for {path}: {error}")),
+            Err(error) => {
+                return Err(format!(
+                    "failed to prepare stash apply for {}: {error}",
+                    path.display()
+                ));
+            }
         }
     }
     Ok(())
