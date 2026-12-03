@@ -71,7 +71,7 @@ description: Author a conventional commit for staged changes using git std — u
   - Validate: length ≤ 50 characters
   - Example: "add login flow" (not "added login flow" or "Add login flow")
 
-- **Body** (`--body`, optional):
+- **Body** (`--body`):
   - Propose a body unless the change is trivial (typo, formatting, rename,
     or a dependency bump that changes nothing users receive); ask the user
     to confirm, edit, or skip it

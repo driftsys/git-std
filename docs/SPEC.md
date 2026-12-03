@@ -263,8 +263,9 @@ single lock acquisition instead of splitting into two operations."
 **Commit message guidelines:**
 
 - Subject line: imperative mood, ≤50 characters, no period
-- Body: expected unless the change is trivial (typo, formatting, rename, or a
-  dependency bump that changes nothing users receive)
+- Body: the prompt and `git std lint` accept an empty body, but write one
+  unless the change is trivial (typo, formatting, rename, or a dependency bump
+  that changes nothing users receive)
 - Body content: the subject says what changed; the body says why and what it
   replaces, not how — the diff shows that. Do not list tests or doc updates
 - Body wrapping: 72 characters per line for readability
