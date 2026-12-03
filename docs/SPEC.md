@@ -263,10 +263,13 @@ single lock acquisition instead of splitting into two operations."
 **Commit message guidelines:**
 
 - Subject line: imperative mood, ≤50 characters, no period
-- Body (optional): explain _what_ changed and _why_, not _how_ — the diff
-  shows that
+- Body: the prompt and `git std lint` accept an empty body, but write one
+  unless the change is trivial (typo, formatting, rename, or a dependency bump
+  that changes nothing users receive)
+- Body content: the subject says what changed; the body says why and what it
+  replaces, not how — the diff shows that. Do not list tests or doc updates
 - Body wrapping: 72 characters per line for readability
-- Body length: 2–5 sentences typical
+- Body length: at most 10 lines; longer detail goes in the PR or the issue
 
 ### 2.2 `git std lint`
 
@@ -831,9 +834,25 @@ using `standard-changelog`.
 Every tagged version gets a section. A tag whose commits are all hidden gets
 the line "Maintenance release with no user-facing changes." Promoting a
 pre-release to a stable release with no new commits also writes that line. When
-several tags point at one commit, the version-like tag (`v1.2.3`) names the
-section and the other tags get none. The "Unreleased" section is omitted when
+several tags point at one commit, the version-like tag names the section and
+the other tags get none. A tag that starts with a non-empty configured
+`tag_prefix` is version-like when a digit follows the prefix; any other tag is
+version-like when it starts with a digit, optionally after a `v`. So with
+`tag_prefix = "app-"` the tag `app-1.0.1` wins over `core@1.0.1`. A breaking
+commit contributes its breaking change notes even when its type is hidden or is
+not listed in `[changelog.sections]`. The "Unreleased" section is omitted when
 it has no visible entries.
+
+A `--range` that ends at a tag and contains at least one commit renders a
+release section for that tag, with the maintenance line when no commit is
+visible or conventional, as `--full` does. The entries and the compare link
+come from the commits in the range, so a range that starts earlier than the
+previous tag lists more than the `--full` section. The start and the end of the
+range may each be written as `X` or as `refs/tags/X`; all forms give the same
+output. A range that does not end at a tag prints "no conventional commits
+found" when nothing is visible. An empty range prints the same message, except
+that a reversed range (one whose inverse has commits) prints a warning with a
+hint for the corrected range and exits 1.
 
 **Flags:**
 
@@ -878,9 +897,11 @@ each command as shell positional parameters (`$1`, `$2`, and `$@`). For
 pre-push command receives an independent, unchanged copy of the complete ref
 update stream on standard input. A manual `hook run pre-push` without arguments
 passes an empty `$@` and still replays piped input. For `pre-commit`, `$@`
-contains the complete staged-file list instead; a trailing glob decides whether
-the command runs but does not filter that list. The `{msg}` token is substituted
-with the commit message file path.
+contains the complete staged-file list instead: the paths staged as added,
+copied, modified, renamed (the new name), or changed in type, such as a file
+replaced by a symbolic link. Paths staged as deleted are not in the list. A
+trailing glob decides whether the command runs but does not filter that list.
+The `{msg}` token is substituted with the commit message file path.
 
 **Prefix rules:**
 
@@ -931,13 +952,79 @@ to their state before the hook and exits with code 2. The hook keeps its stash
 and the recovery directory, and the message names both, because a command can
 also change files that are not staged, and only the stash holds their original
 content. The hook does not restore a file outside the staged set that a command
-changes, and it does not protect such a file on a successful run.
+changes.
 The user inspects the stash with `git stash show -p <sha>` and drops it once
 recovered. The user can stage or discard the edits and run the commit again, or
 skip the hook with `GIT_STD_SKIP_HOOKS=1`. The same restore happens when a
 later step of the hook fails after the commands ran. When a command fails, the
 hook puts the edits back in the same way, or restores the original state when
 it cannot.
+
+After the commands, a fix-mode pre-commit hook compares every file outside the
+staged set with the content that its stash recorded before the commands ran:
+tracked files with the stash commit, untracked files with the third parent of
+the stash commit. Git does the comparison, so a changed symbolic link target or
+file mode counts as a change, and file names are compared as raw bytes. The hook
+prints `warning: <file>: changed by a hook command but not staged` for each
+changed file, and for no other file. A path staged as deleted is compared only
+when it is untracked, because on a case-insensitive file system the stash
+records the source of a case-only rename as present. When the stash holds the
+only copy of the original content of a changed file, because that file had an
+unstaged edit or was untracked, the hook saves the stash commit as
+`refs/git-std/backup`, with a reflog entry, and then drops the stash, so a
+command that formats the whole work tree does not add an entry to `git stash
+list` on every commit. The hook prints the backup SHA and the `git restore
+--source=<sha>` command, with `<sha>^3` for an untracked file, and the JSON
+output names the commit in a `backup` field. `git reflog refs/git-std/backup`
+lists earlier backups; Git expires them after `gc.reflogExpireUnreachable` (30
+days by default), and the latest backup stays until the next one replaces it.
+Otherwise the hook drops the stash, because HEAD holds the original content.
+Saving a backup does not change the exit code of the hook. When the comparison
+or the backup fails, the hook keeps the stash in the stash list, names it in the
+error, and exits with code 2. The hook also keeps and names the stash when it
+cannot restage the files after the commands ran, because a command can have
+changed an untracked file or an unstaged edit whose only copy is in the stash.
+Ignored files are not stashed and not compared. In a repository without a
+commit (unborn HEAD) the hook makes no stash, so it does not compare or protect
+untracked files. The unstaged edits of staged files are saved as described
+above, and before the first commit every tracked file is staged. When fix-mode
+commands run in such a repository and the work tree has an untracked file that
+is not ignored, the hook prints `warning: fix mode cannot back up untracked
+files before the first commit; a command that changes one changes it
+permanently` once, before the commands run. JSON output does not print it, and
+the warning does not change the exit code. Intent-to-add entries
+(`git add -N`) are not protected before the first commit either, and the hook
+does not warn about them.
+
+A path can be staged as deleted while its file is still in the work tree, for
+example after `git rm --cached <file>`, or when the user creates a new file at
+the source of a staged rename. The stash holds that file as untracked, and
+`git stash push` writes the committed file back to the path. Before
+`git stash apply`, the hook stages the content of the stash's work tree commit
+for that path, so the merge of the apply does not write the file, and removes
+the copy that the push wrote, which holds only the committed content. The
+apply then restores the file from the untracked part of the stash. Directly
+after the apply, before the commands run, the hook stages the deletion again,
+so the index holds the content of the path only for the duration of the apply.
+When the apply fails, the hook also stages the deletion again before it exits.
+The deletion stays staged, and the file stays untracked with its content. A
+command that changes the file is reported and backed up like any other
+untracked file. An ignored file at such a path is not in the untracked part
+of the stash, so the hook leaves it to the apply. When the name of the file on
+disk differs from the deleted path only in case, on a case-insensitive file
+system, the hook does not prepare the apply for it: the hook stops with the
+stash apply error, exits with code 2, and keeps the stash.
+
+The hook gives the staged paths back to Git and to the file system relative to
+the top of the work tree. A fix-mode hook run by hand from a subdirectory with
+`git std hook run pre-commit` therefore keeps the same staged state as a run
+from the top of the work tree. The commands themselves still run in the current
+directory.
+
+`refs/git-std/backup` can hold the content of untracked files, such as files
+with secrets, and `git push --mirror` publishes it. `git update-ref -d
+refs/git-std/backup` removes the ref, and `git reflog expire --expire=now --all`
+removes the reflog entries.
 
 A fix-mode pre-commit hook stops before it unstages or stashes anything when a
 staged rename target has a directory whose case differs from the directory on

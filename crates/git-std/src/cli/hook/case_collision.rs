@@ -49,15 +49,13 @@ pub(super) fn colliding_rename_sources(targets: &[String], sources: &[String]) -
 /// and `git stash apply` aborts (#604). The copy holds only committed content,
 /// so removing it loses nothing; the stash apply recreates the file under its
 /// new name. A copy that is already gone is not an error.
-pub(super) fn remove_work_tree_files(paths: &[String]) -> Result<(), String> {
-    for path in paths {
-        match std::fs::remove_file(path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(format!("failed to prepare stash apply for {path}: {error}")),
-        }
-    }
-    Ok(())
+///
+/// `sources` are relative to `root`, the top of the work tree.
+pub(super) fn remove_source_copies(
+    root: &std::path::Path,
+    sources: &[String],
+) -> Result<(), String> {
+    super::work_tree::remove_files(root, sources)
 }
 
 /// Select the rename targets that collide with a rename source.
@@ -84,16 +82,16 @@ pub(super) fn colliding_rename_targets(targets: &[String], sources: &[String]) -
 /// matches the target ignoring case, differs from the target, and the target
 /// name itself is not listed. On a case-sensitive filesystem no such entry
 /// exists and nothing changes.
-pub(super) fn restore_target_names(targets: &[String]) -> Result<(), String> {
+///
+/// `targets` are relative to `root`, the top of the work tree.
+pub(super) fn restore_target_names(
+    root: &std::path::Path,
+    targets: &[String],
+) -> Result<(), String> {
     for target in targets {
-        let target_path = std::path::Path::new(target);
+        let target_path = root.join(target);
         let (Some(parent), Some(name)) = (target_path.parent(), target_path.file_name()) else {
             continue;
-        };
-        let parent = if parent.as_os_str().is_empty() {
-            std::path::Path::new(".")
-        } else {
-            parent
         };
         let Ok(entries) = std::fs::read_dir(parent) else {
             continue;
@@ -110,7 +108,7 @@ pub(super) fn restore_target_names(targets: &[String]) -> Result<(), String> {
             .iter()
             .find(|entry| entry.to_string_lossy().to_lowercase() == lowered)
         {
-            std::fs::rename(parent.join(old), target_path)
+            std::fs::rename(parent.join(old), &target_path)
                 .map_err(|error| format!("failed to restore the name of {target}: {error}"))?;
         }
     }
@@ -207,8 +205,8 @@ fn directory_mismatch(root: &std::path::Path, path: &str) -> Option<DirectoryMis
 #[cfg(test)]
 mod tests {
     use super::{
-        DirectoryMismatch, colliding_rename_sources, directory_mismatches, remove_work_tree_files,
-        restore_target_names, without_colliding_renames,
+        DirectoryMismatch, colliding_rename_sources, directory_mismatches, restore_target_names,
+        without_colliding_renames,
     };
 
     fn listing(dir: &std::path::Path) -> Vec<String> {
@@ -221,25 +219,11 @@ mod tests {
     }
 
     #[test]
-    fn remove_work_tree_files_removes_files_and_ignores_missing_ones() {
-        let dir = tempfile::tempdir().unwrap();
-        let present = dir.path().join("present.txt");
-        let missing = dir.path().join("missing.txt");
-        std::fs::write(&present, "x").unwrap();
-        let paths = vec![
-            missing.to_string_lossy().into_owned(),
-            present.to_string_lossy().into_owned(),
-        ];
-        assert_eq!(remove_work_tree_files(&paths), Ok(()));
-        assert!(listing(dir.path()).is_empty());
-    }
-
-    #[test]
     fn restore_target_names_renames_an_entry_that_differs_only_by_case() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("rules.md"), "x").unwrap();
-        let target = dir.path().join("RULES.md").to_string_lossy().into_owned();
-        assert_eq!(restore_target_names(&[target]), Ok(()));
+        let target = "RULES.md".to_string();
+        assert_eq!(restore_target_names(dir.path(), &[target]), Ok(()));
         assert_eq!(listing(dir.path()), ["RULES.md"]);
     }
 
@@ -247,8 +231,8 @@ mod tests {
     fn restore_target_names_keeps_a_correctly_named_entry() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("RULES.md"), "x").unwrap();
-        let target = dir.path().join("RULES.md").to_string_lossy().into_owned();
-        assert_eq!(restore_target_names(&[target]), Ok(()));
+        let target = "RULES.md".to_string();
+        assert_eq!(restore_target_names(dir.path(), &[target]), Ok(()));
         assert_eq!(listing(dir.path()), ["RULES.md"]);
     }
 

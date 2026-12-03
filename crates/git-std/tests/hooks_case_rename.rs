@@ -60,13 +60,28 @@ fn init_repo(path: &Path, ignore_case: IgnoreCase, files: &[&str], hook_line: &s
     std::fs::write(hooks_dir.join("pre-commit.hooks"), hook_line).unwrap();
 }
 
+/// Run the hook and expect success. A case-only rename is not a change that a
+/// command made to a file outside the staged set, so the hook must print no
+/// warning and save no backup.
 fn run_hook(path: &Path) {
-    Command::cargo_bin("git-std")
+    let output = Command::cargo_bin("git-std")
         .unwrap()
         .args(["--color", "never", "hook", "run", "pre-commit"])
         .current_dir(path)
-        .assert()
-        .success();
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "hook failed: {stderr}");
+    assert!(
+        !stderr.contains("changed by a hook command"),
+        "unexpected warning: {stderr}"
+    );
+    let backup = std::process::Command::new("git")
+        .current_dir(path)
+        .args(["rev-parse", "--verify", "--quiet", "refs/git-std/backup"])
+        .status()
+        .unwrap();
+    assert!(!backup.success(), "unexpected backup ref: {stderr}");
 }
 
 /// Exact file names in `dir/`, read from the directory listing.

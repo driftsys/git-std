@@ -13,7 +13,7 @@ use crate::ui;
 use super::output::{CommandExecutionJson, emit_json_result, format_display, print_failure_hints};
 use super::read_and_parse_hooks_for;
 use super::setup::HookRunSetup;
-use super::{failure, setup, stash, unstaged};
+use super::{outside_changes, setup, stash, unstaged};
 
 /// The result of executing a single hook command.
 struct CommandResult {
@@ -119,7 +119,7 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
         && (val == "1" || val.eq_ignore_ascii_case("true"))
     {
         if format == OutputFormat::Json {
-            return emit_json_result(hook, &[], false);
+            return emit_json_result(hook, &[], false, None);
         } else {
             ui::info(&format!(
                 "{} hooks skipped (GIT_STD_SKIP_HOOKS)",
@@ -140,7 +140,7 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
     };
     if commands.is_empty() {
         if format == OutputFormat::Json {
-            return emit_json_result(hook, &[], false);
+            return emit_json_result(hook, &[], false, None);
         }
         return 0;
     }
@@ -161,6 +161,7 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
         use_stash_dance,
         staged_rename_targets,
         staged_deletions,
+        root,
         hook_stash,
         unstaged_edits,
     } = match setup::prepare(hook, &commands, format) {
@@ -176,6 +177,7 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
     let mut results: Vec<CommandResult> = Vec::new();
     let mut json_results: Vec<CommandExecutionJson> = Vec::new();
     let mut has_failure = false;
+    let mut backup: Option<String> = None;
 
     let is_json = format == OutputFormat::Json;
 
@@ -268,8 +270,8 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
         if failed && effective_mode == HookMode::FailFast {
             // Re-stage formatted files and clean up stash before returning.
             if use_stash_dance {
-                let restaged = stash::restage_files(&staged_files)
-                    .and_then(|()| stash::restage_deletions(&staged_deletions));
+                let restaged = stash::restage_files(&root, &staged_files)
+                    .and_then(|()| stash::restage_deletions(&root, &staged_deletions));
                 if let Err(message) = restaged {
                     return unstaged::abort(
                         unstaged_edits.as_ref(),
@@ -284,10 +286,16 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
                 {
                     return code;
                 }
-                if let Some(ref stash_sha) = hook_stash
-                    && let Err(code) = failure::drop_stash(format, stash_sha)
-                {
-                    return code;
+                if let Some(ref stash_sha) = hook_stash {
+                    match outside_changes::settle(
+                        format,
+                        stash_sha,
+                        &staged_files,
+                        &staged_deletions,
+                    ) {
+                        Ok(saved) => backup = saved,
+                        Err(code) => return code,
+                    }
                 }
             }
 
@@ -307,7 +315,7 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
                         skipped: true,
                     });
                 }
-                return emit_json_result(hook, &json_results, has_failure);
+                return emit_json_result(hook, &json_results, has_failure, backup.as_deref());
             }
             if remaining > 0 {
                 ui::blank();
@@ -337,9 +345,9 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
         // stash corruption (#387) are added back, and targets that stayed
         // staged (#604) are added again. This stages the whole work tree
         // content, so the unstaged edits are put back afterwards (#607).
-        let restaged = stash::restage_files(&staged_files)
-            .and_then(|()| stash::restage_deletions(&staged_deletions))
-            .and_then(|()| stash::restage_renames(&staged_rename_targets));
+        let restaged = stash::restage_files(&root, &staged_files)
+            .and_then(|()| stash::restage_deletions(&root, &staged_deletions))
+            .and_then(|()| stash::restage_renames(&root, &staged_rename_targets));
         if let Err(message) = restaged {
             return unstaged::abort(
                 unstaged_edits.as_ref(),
@@ -356,30 +364,16 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
         }
 
         if let Some(ref stash_sha) = hook_stash {
-            // Warn about any unstaged files that the formatter also touched.
-            // These are files in `git diff --name-only` that were NOT in
-            // the original staged set.
-            let now_unstaged = match stash::fetch_unstaged_files() {
-                Ok(files) => files,
-                Err(message) => {
-                    return cleanup_after_inspection_failure(format, message, stash_sha);
-                }
-            };
-            for file in &now_unstaged {
-                if format != OutputFormat::Json && !staged_files.contains(file) {
-                    ui::warning(&format!("{file}: unstaged changes were also formatted"));
-                }
-            }
-
-            if let Err(code) = failure::drop_stash(format, stash_sha) {
-                return code;
+            match outside_changes::settle(format, stash_sha, &staged_files, &staged_deletions) {
+                Ok(saved) => backup = saved,
+                Err(code) => return code,
             }
         }
     }
 
     // Print summary
     if is_json {
-        return emit_json_result(hook, &json_results, has_failure);
+        return emit_json_result(hook, &json_results, has_failure, backup.as_deref());
     }
 
     let failed_count = results
@@ -426,16 +420,4 @@ fn read_pre_push_input(hook: &str) -> Option<Vec<u8>> {
     let mut input = Vec::new();
     std::io::stdin().read_to_end(&mut input).ok()?;
     Some(input)
-}
-
-fn cleanup_after_inspection_failure(
-    format: OutputFormat,
-    original: String,
-    stash_sha: &str,
-) -> i32 {
-    let mut failures = vec![original];
-    if let Err(message) = stash::stash_drop(stash_sha) {
-        failures.push(message);
-    }
-    failure::emit(format, failures.join("; "))
 }

@@ -64,8 +64,9 @@ git works too:
 git commit --allow-empty -m "fix(deps): update libssl to 3.4.1"
 ```
 
-Use `deps` as the scope if `git std --context` lists it as an allowed scope,
-otherwise the scope of the package that shipped the change.
+Use `deps` as the scope. If `git std --context` lists the allowed scopes and
+`deps` is not one of them, use the scope of the package that shipped the change
+instead.
 
 An empty commit describes a change that is already in the history. It is never
 used only to trigger a release. To release without a user-facing change, use
@@ -340,6 +341,11 @@ of a staged file stay unstaged after the hook. When the
 formatter changes the lines that an unstaged edit touches, the
 hook stops, restores your changes, and names a patch file that
 holds the edit.
+
+When a command changes a file outside the staged set, the hook prints
+`warning: <file>: changed by a hook command but not staged`. If the original
+content of that file exists only in the hook's stash, the hook saves it in
+`refs/git-std/backup` and prints the `git restore` command that recovers it.
 
 `.githooks/pre-commit.hooks`:
 

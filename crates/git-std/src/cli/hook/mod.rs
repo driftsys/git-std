@@ -1,14 +1,18 @@
 mod case_collision;
 mod enable;
 mod failure;
+mod first_commit;
 mod list;
 mod merge_refs;
 mod merge_state;
 mod output;
+mod outside_changes;
 mod run;
 mod setup;
+mod staged_deletion;
 mod stash;
 mod unstaged;
+mod work_tree;
 
 pub use enable::{disable, enable};
 pub use list::list;

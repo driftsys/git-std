@@ -98,6 +98,23 @@ fn stash_head(repo: &TestRepo) -> Option<String> {
     }
 }
 
+fn stash_list(repo: &TestRepo) -> Vec<String> {
+    repo.git(&["stash", "list", "--format=%H"])
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+fn backup_exists(repo: &TestRepo) -> bool {
+    std::process::Command::new("git")
+        .args(["rev-parse", "--verify", "--quiet", "refs/git-std/backup"])
+        .current_dir(repo.path())
+        .output()
+        .expect("backup query")
+        .status
+        .success()
+}
+
 #[test]
 fn fix_mode_setup_failure_is_one_structured_json_document() {
     let mut submodule = TestRepo::new();
@@ -246,7 +263,7 @@ fn setup_failure_reports_the_original_and_rename_rollback_failures() {
     assert!(
         document["diagnostics"][0]["message"]
             .as_str()
-            .is_some_and(|message| message.contains("failed to restore staged renames")),
+            .is_some_and(|message| message.contains("failed to restore staged changes")),
         "rollback failure missing: {document}"
     );
 }
@@ -304,7 +321,7 @@ fn staged_file_query_failure_is_structured_json() {
 
 #[cfg(unix)]
 #[test]
-fn unstaged_query_failure_cleans_up_stash_and_preserves_rename() {
+fn outside_change_query_failure_keeps_stash_and_preserves_rename() {
     let mut repo = TestRepo::new().with_hooks_file("pre-commit", "~ true\n");
     repo.add_commit("chore: initialize");
     repo.git(&["mv", "file-1.txt", "renamed.txt"]);
@@ -314,8 +331,145 @@ fn unstaged_query_failure_cleans_up_stash_and_preserves_rename() {
 
     let output = run_with_git_failure(&repo, "unstaged-query");
 
-    assert_hook_run_error(&output, "failed to inspect unstaged files");
+    // The stash may hold the only copy of a file that a command changed, so
+    // it is kept when the comparison fails (#624), and the error names it.
+    let kept = stash_head(&repo).expect("the hook stash is kept");
+    assert_ne!(Some(&kept), before_stash.as_ref());
+    assert_hook_run_error(&output, &format!("the fix-mode stash ({kept}) is kept"));
     assert_eq!(staged_diff(&repo), before_diff);
-    assert_eq!(stash_head(&repo), before_stash);
     assert_eq!(repo.read("unstaged.txt"), "protect me\n");
+}
+
+/// A restage failure after the commands ran must keep the stash: it holds the
+/// only copy of an untracked file that a command changed (#624).
+#[cfg(unix)]
+#[test]
+fn restage_failure_keeps_stash_with_untracked_file() {
+    let mut repo = TestRepo::new().with_hooks_file("pre-commit", "~ echo changed > notes.txt\n");
+    repo.add_commit("chore: initialize");
+    repo.write("file-1.txt", "staged\n");
+    repo.git(&["add", "file-1.txt"]);
+    repo.write("notes.txt", "my notes\n");
+
+    let output = run_with_git_failure(&repo, "add");
+
+    let stashes = stash_list(&repo);
+    assert_eq!(stashes.len(), 1, "the hook stash is kept");
+    assert_hook_run_error(&output, &format!("git stash show -p {}", stashes[0]));
+}
+
+/// The same holds on the fail-fast path, when a command failed.
+#[cfg(unix)]
+#[test]
+fn fail_fast_restage_failure_keeps_stash_with_untracked_file() {
+    let mut repo =
+        TestRepo::new().with_hooks_file("pre-commit", "~ echo changed > notes.txt && false\n");
+    repo.add_commit("chore: initialize");
+    repo.write("file-1.txt", "staged\n");
+    repo.git(&["add", "file-1.txt"]);
+    repo.write("notes.txt", "my notes\n");
+
+    let output = run_with_git_failure(&repo, "add");
+
+    let stashes = stash_list(&repo);
+    assert_eq!(stashes.len(), 1, "the hook stash is kept");
+    assert_hook_run_error(&output, &format!("git stash show -p {}", stashes[0]));
+}
+
+/// When the backup cannot be saved, the stash stays in the stash list, the
+/// error names it, and no backup ref exists (#624).
+#[cfg(unix)]
+#[test]
+fn backup_failure_keeps_stash_and_names_it() {
+    let mut repo = TestRepo::new().with_hooks_file("pre-commit", "~ echo changed > notes.txt\n");
+    repo.add_commit("chore: initialize");
+    repo.write("file-1.txt", "staged\n");
+    repo.git(&["add", "file-1.txt"]);
+    repo.write("notes.txt", "my notes\n");
+
+    let output = run_with_git_failure(&repo, "update-ref-backup");
+
+    let stashes = stash_list(&repo);
+    assert_eq!(stashes.len(), 1, "the hook stash is kept");
+    assert_hook_run_error(
+        &output,
+        &format!(
+            "failed to save the fix-mode backup in refs/git-std/backup; the fix-mode stash ({}) \
+             is kept",
+            stashes[0]
+        ),
+    );
+    assert!(!backup_exists(&repo), "no backup ref expected");
+}
+
+/// When `git stash apply` fails after the hook staged the stash content of a
+/// path removed with `git rm --cached` (#632), the staged deletion is
+/// restored, so the failure does not turn it into a staged change. The stash
+/// stays in the stash list with the local content of the file.
+#[cfg(unix)]
+#[test]
+fn stash_apply_failure_keeps_staged_deletion() {
+    let mut repo = TestRepo::new().with_hooks_file("pre-commit", "~ true\n");
+    repo.add_commit("chore: initialize");
+    repo.git(&["rm", "--cached", "--quiet", "file-1.txt"]);
+    repo.write("file-1.txt", "local content\n");
+    let before_diff = staged_diff(&repo);
+
+    let output = run_with_git_failure(&repo, "stash-apply");
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(staged_diff(&repo), before_diff);
+    assert_eq!(
+        repo.git(&["diff", "--cached", "--name-status"]),
+        "D\tfile-1.txt"
+    );
+    let stashes = stash_list(&repo);
+    assert_eq!(stashes.len(), 1, "the stash must be kept");
+    assert_eq!(
+        repo.git(&["show", &format!("{}^3:file-1.txt", stashes[0])]),
+        "local content"
+    );
+}
+
+/// When `git stash apply` fails with a staged rename and a path removed with
+/// `git rm --cached`, the hook restores the staged deletion even though the
+/// rename target cannot be staged again: the target is only in the stash.
+/// The error names both the apply failure and the rename failure.
+#[cfg(unix)]
+#[test]
+fn stash_apply_failure_keeps_staged_deletion_when_rename_restore_fails() {
+    let mut repo = TestRepo::new().with_hooks_file("pre-commit", "~ true\n");
+    repo.add_commit("chore: initialize");
+    repo.add_commit("chore: add a second file");
+    repo.git(&["mv", "file-2.txt", "renamed.txt"]);
+    repo.git(&["rm", "--cached", "--quiet", "file-1.txt"]);
+    repo.write("file-1.txt", "local content\n");
+
+    let output = run_with_git_failure(&repo, "stash-apply");
+
+    assert_eq!(output.status.code(), Some(2));
+    let document: Value = serde_json::from_slice(&output.stdout).expect("error document");
+    let message = document["diagnostics"][0]["message"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(message.contains("stash apply failed"), "{document}");
+    assert!(
+        message.contains("failed to re-stage renamed files"),
+        "{document}"
+    );
+    let staged = repo.git(&["diff", "--cached", "--name-status", "--no-renames"]);
+    assert!(
+        staged.lines().any(|line| line == "D\tfile-1.txt"),
+        "deletion must stay staged: {staged}"
+    );
+    let stashes = stash_list(&repo);
+    assert_eq!(stashes.len(), 1, "the stash must be kept");
+    assert_eq!(
+        repo.git(&["show", &format!("{}^3:file-1.txt", stashes[0])]),
+        "local content"
+    );
+    assert_eq!(
+        repo.git(&["show", &format!("{}^3:renamed.txt", stashes[0])]),
+        "chore: add a second file"
+    );
 }

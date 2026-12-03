@@ -542,10 +542,10 @@ fn hooks_run_fix_mode_handles_staged_renames() {
         stderr.contains("echo 'format check'"),
         "expected fix command to run, stderr: {stderr}"
     );
-    // Verify no warning about the old name being formatted
+    // Verify no warning about the old name being changed outside the staged set
     assert!(
         !stderr.contains(&format!(
-            "{original_file}: unstaged changes were also formatted"
+            "{original_file}: changed by a hook command but not staged"
         )),
         "should not warn about old filename: {stderr}"
     );
