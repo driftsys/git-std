@@ -2,9 +2,10 @@
 //! staged state when a step fails, as a run from the top of the work tree
 //! does (#638).
 //!
-//! Each test runs the hook in `sub/` and makes one step fail: a command, a
-//! Git step through a `git` wrapper first in `PATH`, or the saved unstaged
-//! edits that do not apply again after the formatter. The staged paths are at
+//! Each test runs the hook in `sub/` and makes it fail in one of these ways:
+//! a command fails, a `git` wrapper first in `PATH` makes one or more Git
+//! steps fail, or the saved unstaged edits do not apply again after the
+//! formatter. The staged paths are at
 //! the top of the work tree, so a restore step that runs in the current
 //! directory instead of the top fails or changes the wrong files.
 #![cfg(unix)]

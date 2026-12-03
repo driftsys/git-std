@@ -230,7 +230,7 @@ fn case_only_rename_from_a_subdirectory(ignore_case: Option<&str>) {
                 .current_dir(dir.path())
                 .args(["config", "--unset", "core.ignorecase"])
                 .status();
-            // A global or system setting would make this the `true` case.
+            // A global or system setting would replace the unset case.
             let effective = StdCommand::new("git")
                 .current_dir(dir.path())
                 .args(["config", "core.ignorecase"])
