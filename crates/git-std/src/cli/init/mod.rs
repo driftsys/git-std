@@ -14,6 +14,8 @@
 
 mod bootstrap;
 mod scaffold;
+#[cfg(test)]
+mod skill_guards;
 
 use std::io::IsTerminal;
 use std::process::Command;

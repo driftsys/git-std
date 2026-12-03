@@ -47,12 +47,12 @@ If the dry run reports no bump-worthy commits, list the hidden commits with
 whether one changed what users receive, for example a runtime dependency update
 with a security fix. If so, propose recording it with
 `git std commit --allow-empty --type fix --scope <scope> -m "<what users get>"`,
-wait for approval, then re-run the dry run. Use `deps` as the scope if
-`git std --context` lists it as an allowed scope, otherwise the scope of the
-package that shipped the change. An empty commit describes a change that is
-already in the history; never use one only to trigger a release. In a monorepo,
-an empty commit changes only the root version, not a package version, because
-package bumps use path-filtered history.
+wait for approval, then re-run the dry run. Use `deps` as the scope. If
+`git std --context` lists the allowed scopes and `deps` is not one of them, use
+the scope of the package that shipped the change instead. An empty commit
+describes a change that is already in the history; never use one only to
+trigger a release. In a monorepo, an empty commit changes only the root version,
+not a package version, because package bumps use path-filtered history.
 
 Otherwise do not force a bump without approval. To release without a
 user-facing change, use `git std bump --release-as patch`.

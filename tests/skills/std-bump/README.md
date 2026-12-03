@@ -50,7 +50,7 @@ credentials in the tool subprocess. A DNS failure alone is insufficient evidence
 of network isolation. The runners target macOS, where Claude's native sandbox
 and `sandbox-exec` are available.
 
-Claude uses `claude-fable-5-2`, project-only discovery, a strict empty MCP
+Claude uses `claude-opus-5-5`, project-only discovery, a strict empty MCP
 configuration and a tool allowlist. It reuses an existing login without writing
 credentials into artifacts. Codex uses the configured model, ephemeral sessions,
 workspace-write with explicit fixture Git metadata access, disabled temporary
