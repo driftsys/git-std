@@ -79,13 +79,14 @@ pub(super) fn restage_deletions(root: &Path, files: &[String]) -> Result<(), Str
 
 /// Check whether any staged entries are submodules (mode `160000`).
 ///
-/// Parses `git diff --cached --diff-filter=ACMR --raw -z` and looks for the
+/// Parses `git diff --cached --diff-filter=ACMRT --raw -z` and looks for the
 /// submodule file mode in the new mode field of each record. Reading only
 /// that field keeps a path that contains the text `160000` from matching.
+/// The `T` status includes a file replaced by a submodule entry (#633).
 /// Returns `true` if at least one submodule entry is staged.
 pub(super) fn has_staged_submodules() -> Result<bool, String> {
     let output = git_output(
-        &["diff", "--cached", "--diff-filter=ACMR", "--raw", "-z"],
+        &["diff", "--cached", "--diff-filter=ACMRT", "--raw", "-z"],
         "failed to inspect staged submodules",
     )?;
     let mut fields = output
@@ -380,6 +381,8 @@ pub(super) fn stash_drop(stash_sha: &str) -> Result<(), String> {
 /// Runs `git add -- <files>` to pick up any formatting changes.
 /// Files that no longer exist on disk are skipped with a warning to
 /// prevent a formatter-caused deletion from being silently staged (#279).
+/// A symbolic link counts as existing even when its target is missing, so a
+/// staged dangling link is staged again (#633).
 ///
 /// `files` are relative to `root`, the top of the work tree, where the
 /// command runs, so the hook can run in a subdirectory (#638).
@@ -392,7 +395,7 @@ pub(super) fn restage_files(root: &Path, files: &[String]) -> Result<(), String>
     }
     let mut existing: Vec<&String> = Vec::new();
     for f in files {
-        if root.join(f).exists() {
+        if root.join(f).symlink_metadata().is_ok() {
             existing.push(f);
         } else {
             ui::warning(&format!("{f} was deleted by formatter — skipping restage"));

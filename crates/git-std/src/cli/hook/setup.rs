@@ -24,8 +24,10 @@ pub(super) fn prepare(
     commands: &[HookCommand],
     format: OutputFormat,
 ) -> Result<HookRunSetup, i32> {
+    // `T` keeps a staged type change, such as a file replaced by a symbolic
+    // link, in the set that the hook stages again after the stash (#633).
     let staged_files = if hook == "pre-commit" {
-        report(format, stash::fetch_staged("ACMR"))?
+        report(format, stash::fetch_staged("ACMRT"))?
     } else {
         Vec::new()
     };
