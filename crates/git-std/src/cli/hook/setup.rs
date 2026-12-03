@@ -13,7 +13,8 @@ pub(super) struct HookRunSetup {
     pub(super) staged_rename_targets: Vec<String>,
     pub(super) staged_deletions: Vec<String>,
     /// The top of the work tree. Staged paths are relative to it, so the
-    /// hook's own index and work tree commands run there (#638).
+    /// hook's own Git and file steps that take staged paths run there. The
+    /// commands from the hooks file run in the current directory (#638).
     pub(super) root: std::path::PathBuf,
     pub(super) hook_stash: Option<String>,
     pub(super) unstaged_edits: Option<unstaged::Saved>,
