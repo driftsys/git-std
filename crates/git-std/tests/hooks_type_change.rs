@@ -2,9 +2,10 @@
 //! regular file replaced by a symbolic link.
 //!
 //! `git stash push` writes the committed file back to the path, and
-//! `git stash apply` restores the new type in the work tree only. Each test
-//! stages a type change, runs a pre-commit hook, and checks that the type
-//! change stays staged and that the stash list is empty.
+//! `git stash apply` restores the new type in the work tree only. The tests
+//! stage a type change, or a symbolic link that the restage must not skip,
+//! run a pre-commit hook, and check that the staged change stays staged and
+//! that the stash list is empty.
 #![cfg(unix)]
 
 use std::os::unix::fs::symlink;
@@ -227,6 +228,7 @@ fn submodule_entry_replaced_by_file_stays_staged() {
 
     let stderr = run_hook_ok(dir.path());
 
+    assert!(!stderr.contains("warning"), "unexpected warning: {stderr}");
     assert_eq!(staged_status(dir.path()), "T\tmodule", "{stderr}");
     assert_eq!(index_mode(dir.path(), "module"), "100644");
     assert_eq!(git(dir.path(), &["show", ":module"]), "now a file");
@@ -257,23 +259,57 @@ fn added_and_retargeted_dangling_links_stay_staged() {
     assert_clean_stash(dir.path(), &stderr);
 }
 
-/// A staged type change keeps an unstaged edit of the same path: the index
-/// holds the staged link target and the work tree the edited one.
+/// A staged type change keeps an unstaged edit of the same path: the command
+/// sees the staged link target, the index keeps it, and the work tree gets
+/// the edited one back.
 #[test]
 fn type_change_with_unstaged_retarget_keeps_both() {
     let dir = tempfile::tempdir().unwrap();
-    init_repo(dir.path(), "~ true\n");
+    init_repo(dir.path(), "~ readlink notes.txt > .git/seen.txt\n");
     stage_file_to_link(dir.path(), "other.txt");
     std::fs::remove_file(dir.path().join("notes.txt")).unwrap();
     symlink("link.txt", dir.path().join("notes.txt")).unwrap();
 
     let stderr = run_hook_ok(dir.path());
 
+    assert!(!stderr.contains("warning"), "unexpected warning: {stderr}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join(".git/seen.txt")).unwrap(),
+        "other.txt\n"
+    );
+    let recovery_dirs = std::fs::read_dir(dir.path().join(".git"))
+        .unwrap()
+        .filter(|entry| {
+            entry
+                .as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with("git-std-hook-")
+        })
+        .count();
+    assert_eq!(recovery_dirs, 0, "recovery directory left: {stderr}");
     assert_eq!(staged_status(dir.path()), "T\tnotes.txt", "{stderr}");
     assert_eq!(git(dir.path(), &["show", ":notes.txt"]), "other.txt");
     assert_eq!(
         std::fs::read_link(dir.path().join("notes.txt")).unwrap(),
         Path::new("link.txt")
     );
+    assert_clean_stash(dir.path(), &stderr);
+}
+
+/// A failing fix command stops the hook. The type change is staged again
+/// before the hook exits.
+#[test]
+fn failing_command_keeps_the_type_change_staged() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path(), "~ false\n");
+    stage_file_to_link(dir.path(), "other.txt");
+
+    let (is_success, stderr) = run_hook(dir.path());
+
+    assert!(!is_success, "hook must fail: {stderr}");
+    assert_eq!(staged_status(dir.path()), "T\tnotes.txt", "{stderr}");
+    assert_eq!(git(dir.path(), &["show", ":notes.txt"]), "other.txt");
     assert_clean_stash(dir.path(), &stderr);
 }
