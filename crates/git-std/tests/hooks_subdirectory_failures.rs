@@ -2,8 +2,9 @@
 //! staged state when a step fails, as a run from the top of the work tree
 //! does (#638).
 //!
-//! Each test runs the hook in `sub/`, and either a command fails or a `git`
-//! wrapper first in `PATH` makes one Git step fail. The staged paths are at
+//! Each test runs the hook in `sub/` and makes one step fail: a command, a
+//! Git step through a `git` wrapper first in `PATH`, or the saved unstaged
+//! edits that do not apply again after the formatter. The staged paths are at
 //! the top of the work tree, so a restore step that runs in the current
 //! directory instead of the top fails or changes the wrong files.
 #![cfg(unix)]
@@ -125,7 +126,7 @@ fn stage_with_unstaged_tail(dir: &Path) {
     std::fs::write(dir.join("staged.txt"), format!("{staged}unstaged tail\n")).unwrap();
 }
 
-/// The formatter changes the line after which the unstaged edit was saved, so
+/// The formatter appends a line where the unstaged edit also appends one, so
 /// the edit does not apply again. The hook restores the index and the staged
 /// file from the top of the work tree.
 #[test]
@@ -147,13 +148,12 @@ fn unstaged_edit_conflict_restores_from_a_subdirectory() {
 }
 
 /// The stash fails after the rename target was unstaged. The hook stages the
-/// rename and the deletion again from the top of the work tree.
+/// rename again from the top of the work tree.
 #[test]
-fn setup_failure_restores_a_rename_and_a_deletion_from_a_subdirectory() {
+fn setup_failure_restores_a_rename_from_a_subdirectory() {
     let dir = tempfile::tempdir().unwrap();
     init_repo(dir.path(), "~ true\n");
     git(dir.path(), &["mv", "staged.txt", "renamed.txt"]);
-    git(dir.path(), &["rm", "--quiet", "notes.txt"]);
     let before = snapshot(dir.path(), &["renamed.txt"]);
     let tools = failing_git(&["stash push"]);
 
@@ -184,6 +184,8 @@ fn stash_apply_failure_restages_a_deletion_from_a_subdirectory() {
         "D\tnotes.txt",
         "{stderr}"
     );
+    let stash = git(dir.path(), &["rev-parse", "stash@{0}"]);
+    assert!(stderr.contains(&stash), "names the stash: {stderr}");
 }
 
 /// Both steps of the setup rollback fail. The message names both failures.

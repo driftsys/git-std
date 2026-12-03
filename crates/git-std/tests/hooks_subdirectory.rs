@@ -185,13 +185,11 @@ fn case_only_rename_with_unstaged_edit_from_a_subdirectory() {
         "R100\tnotes.txt\tNOTES.txt",
         "{stderr}"
     );
-    let mut names: Vec<String> = std::fs::read_dir(dir.path())
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| name.ends_with(".txt"))
-        .collect();
-    names.sort();
-    assert_eq!(names, ["NOTES.txt", "staged.txt"], "{stderr}");
+    assert_eq!(
+        top_level_text_files(dir.path()),
+        ["NOTES.txt", "staged.txt"],
+        "{stderr}"
+    );
     assert_eq!(read(dir.path(), "NOTES.txt"), "edited\n");
     assert_eq!(git(dir.path(), &["stash", "list"]), "", "{stderr}");
 }
@@ -217,8 +215,8 @@ fn stage_case_only_rename(dir: &Path) {
 }
 
 /// A case-only rename keeps the exact name of the target on disk when
-/// `core.ignorecase` is not true, so that the hook removes the copy of the
-/// source under the top of the work tree (#638).
+/// `core.ignorecase` is not true. The hook removes the copy of the source
+/// under the top of the work tree, so that the target keeps its name (#638).
 fn case_only_rename_from_a_subdirectory(ignore_case: Option<&str>) {
     let dir = tempfile::tempdir().unwrap();
     init_repo(dir.path(), "~ true\n");
@@ -232,6 +230,16 @@ fn case_only_rename_from_a_subdirectory(ignore_case: Option<&str>) {
                 .current_dir(dir.path())
                 .args(["config", "--unset", "core.ignorecase"])
                 .status();
+            // A global or system setting would make this the `true` case.
+            let effective = StdCommand::new("git")
+                .current_dir(dir.path())
+                .args(["config", "core.ignorecase"])
+                .output()
+                .unwrap();
+            assert!(
+                !effective.status.success(),
+                "core.ignorecase is set outside the repository"
+            );
         }
     }
     stage_case_only_rename(dir.path());
