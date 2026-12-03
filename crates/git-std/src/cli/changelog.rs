@@ -62,7 +62,7 @@ fn run_full(
     host: &RepoHost,
     opts: &ChangelogOptions,
 ) -> i32 {
-    let releases = match build_releases(dir, config) {
+    let releases = match build_releases(dir, config, &opts.tag_prefix) {
         Ok(r) => r,
         Err(e) => {
             ui::error(&e.to_string());
@@ -248,23 +248,25 @@ fn run_range(
     }
 
     // Use the "to" ref as the version label, stripping a leading 'v' if present.
-    let version = to_spec.strip_prefix('v').unwrap_or(to_spec);
+    // A full tag ref (`refs/tags/X`) is the same end as the tag name `X`.
+    let to_name = to_spec.strip_prefix("refs/tags/").unwrap_or(to_spec);
+    let version = to_name.strip_prefix('v').unwrap_or(to_name);
+    let from_name = from_spec.strip_prefix("refs/tags/").unwrap_or(from_spec);
 
-    // A tag with only hidden commits is still a release; any other end ref
-    // with nothing visible has nothing to report.
-    let ends_at_release = git::resolve_rev(dir, &format!("refs/tags/{to_spec}")).is_ok()
-        && commits
-            .iter()
-            .any(|(_, message)| standard_commit::parse(message).is_ok());
+    // A range that ends at a tag and contains at least one commit describes a
+    // release, with the maintenance line when no commit is visible. An empty
+    // range, or any other end ref with nothing visible, has nothing to report.
+    let ends_at_release =
+        !commits.is_empty() && git::resolve_rev(dir, &format!("refs/tags/{to_name}")).is_ok();
     let release = if ends_at_release {
         Some(build_tagged_release_from_commits(
             &commits,
             version,
-            Some(from_spec),
+            Some(from_name),
             config,
         ))
     } else {
-        build_release_from_commits(&commits, version, Some(from_spec), config)
+        build_release_from_commits(&commits, version, Some(from_name), config)
     };
     let release = match release {
         Some(mut r) => {
@@ -293,7 +295,11 @@ fn run_range(
 }
 
 /// Build version releases from git history.
-fn build_releases(dir: &std::path::Path, config: &ChangelogConfig) -> Result<Vec<VersionRelease>> {
+fn build_releases(
+    dir: &std::path::Path,
+    config: &ChangelogConfig,
+    tag_prefix: &str,
+) -> Result<Vec<VersionRelease>> {
     let tags = git::collect_tags(dir)?;
 
     let mut releases = Vec::new();
@@ -312,7 +318,7 @@ fn build_releases(dir: &std::path::Path, config: &ChangelogConfig) -> Result<Vec
         }
     }
 
-    let tags = one_tag_per_commit(tags);
+    let tags = one_tag_per_commit(tags, tag_prefix);
 
     for (i, (tag_oid, tag_name)) in tags.iter().enumerate() {
         let prev_tag = tags.get(i + 1).map(|(_, name)| name.clone());
@@ -339,22 +345,32 @@ fn build_releases(dir: &std::path::Path, config: &ChangelogConfig) -> Result<Vec
     Ok(releases)
 }
 
-/// Keep one tag per commit, preferring a version-like name (`v1.2.3`, `1.2.3`)
-/// over other names such as `latest` or `core@1.2.3`.
+/// Whether a tag name looks like a version: a digit follows `tag_prefix`, or,
+/// for a name that does not start with a non-empty `tag_prefix`, a digit
+/// follows an optional `v`.
+fn is_version_like(name: &str, tag_prefix: &str) -> bool {
+    let rest = match name.strip_prefix(tag_prefix) {
+        Some(rest) if !tag_prefix.is_empty() => rest,
+        _ => name.strip_prefix('v').unwrap_or(name),
+    };
+    rest.starts_with(|c: char| c.is_ascii_digit())
+}
+
+/// Keep one tag per commit, preferring a version-like name over other names
+/// such as `latest` or `core@1.2.3`.
+///
+/// A name is version-like when it starts with a digit after `tag_prefix` is
+/// removed, or, when it does not start with `tag_prefix`, after an optional
+/// `v` is removed.
 ///
 /// The input is ordered newest first; the kept tag takes the position of the
 /// first tag seen for its commit.
-fn one_tag_per_commit(tags: Vec<(String, String)>) -> Vec<(String, String)> {
-    let is_version_like = |name: &str| {
-        name.strip_prefix('v')
-            .unwrap_or(name)
-            .starts_with(|c: char| c.is_ascii_digit())
-    };
+fn one_tag_per_commit(tags: Vec<(String, String)>, tag_prefix: &str) -> Vec<(String, String)> {
     let mut kept: Vec<(String, String)> = Vec::new();
     for (oid, name) in tags {
         match kept.iter_mut().find(|(kept_oid, _)| *kept_oid == oid) {
             Some((_, kept_name)) => {
-                if !is_version_like(kept_name) && is_version_like(&name) {
+                if !is_version_like(kept_name, tag_prefix) && is_version_like(&name, tag_prefix) {
                     *kept_name = name;
                 }
             }
@@ -510,4 +526,30 @@ fn run_full_monorepo(
     }
 
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_version_like;
+
+    #[test]
+    fn empty_prefix_falls_back_to_optional_v() {
+        assert!(is_version_like("v1.0.0", ""));
+        assert!(is_version_like("1.0.0", ""));
+        assert!(!is_version_like("latest", ""));
+    }
+
+    #[test]
+    fn name_with_prefix_needs_a_digit_after_the_prefix() {
+        assert!(is_version_like("app-1.0.1", "app-"));
+        assert!(!is_version_like("app-latest", "app-"));
+    }
+
+    #[test]
+    fn name_without_prefix_falls_back_to_optional_v() {
+        assert!(is_version_like("v1.0.1", "app-"));
+        assert!(is_version_like("1.0.1", "app-"));
+        assert!(!is_version_like("core@1.0.1", "app-"));
+        assert!(!is_version_like("app-v1.0.1", "app-"));
+    }
 }
