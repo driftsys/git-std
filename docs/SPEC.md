@@ -940,8 +940,12 @@ the current worktree's Git directory, and records the index as a tree, before
 it changes anything. A repository with an intent-to-add entry (`git add -N`)
 fails at this point, before any change. The hook then turns the work tree
 content of those files back into the staged content, runs the commands, and
-stages their output. Last, it applies the patch to the work tree only, with
-`git apply`, and deletes the recovery directory. The edits stay unstaged, and
+stages their output. When an unstaged edit changes the type of a staged
+entry, for example a staged symbolic link that is a regular file on disk,
+the hook writes the staged entry from the recorded index tree, because the
+reversed patch would write the link target as a regular file. Last, it
+applies the patch to the work tree only, with `git apply`, and deletes the
+recovery directory. The edits stay unstaged, and
 `git diff` shows exactly them. A file that has no unstaged edit, and an
 unstaged edit of a file that is not staged, are not touched.
 
