@@ -7,6 +7,7 @@ mod merge_refs;
 mod merge_state;
 mod output;
 mod outside_changes;
+mod path_input;
 mod run;
 mod setup;
 mod staged_deletion;

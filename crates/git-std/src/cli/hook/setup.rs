@@ -20,6 +20,20 @@ pub(super) struct HookRunSetup {
     pub(super) unstaged_edits: Option<unstaged::Saved>,
 }
 
+/// Whether a fix-mode command runs for the staged files: it has no glob, or its
+/// glob matches a staged file. A command that the glob filter skips cannot
+/// change anything (#641).
+fn runs_fix_command(commands: &[HookCommand], staged_files: &[String]) -> bool {
+    let staged: Vec<&str> = staged_files.iter().map(String::as_str).collect();
+    commands.iter().any(|command| {
+        command.prefix == Prefix::Fix
+            && command
+                .glob
+                .as_deref()
+                .is_none_or(|glob| standard_githooks::matches_any(glob, &staged))
+    })
+}
+
 pub(super) fn prepare(
     hook: &str,
     commands: &[HookCommand],
@@ -130,8 +144,8 @@ pub(super) fn prepare(
         return Err(code);
     }
 
-    if use_stash_dance {
-        first_commit::warn_about_untracked_files(format, &root);
+    if use_stash_dance && runs_fix_command(commands, &staged_files) {
+        first_commit::warn_about_unprotected_files(format, &root);
     }
     let hook_stash = if use_stash_dance {
         match stash::stash_push() {

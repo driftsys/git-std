@@ -24,8 +24,8 @@ fn hook_warns_about_untracked_file_before_first_commit() {
     assert_eq!(output.status.code(), Some(0), "{stderr}");
     assert!(
         stderr.contains(
-            "warning: fix mode cannot back up untracked files before the first commit; a \
-             command that changes one changes it permanently"
+            "warning: fix mode cannot back up untracked or intent-to-add files before the \
+             first commit; a command that changes one changes it permanently"
         ),
         "{stderr}"
     );
