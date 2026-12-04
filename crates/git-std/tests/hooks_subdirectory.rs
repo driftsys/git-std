@@ -198,8 +198,9 @@ fn case_only_rename_with_unstaged_edit_from_a_subdirectory() {
 /// together with `staged.txt` to `NOTES.txt`) keeps the exact name of each
 /// target on disk. Each target collides with a rename source, so after the
 /// stash apply `case_collision::restore_target_names` renames it to its exact
-/// name. The test fails if that step looks for the targets in the current
-/// directory instead of the top of the work tree (#647).
+/// name. On a case-insensitive file system, which the macOS CI job has, the
+/// test fails if that step looks for the targets in the current directory
+/// instead of the top of the work tree (#647).
 #[test]
 fn case_swapping_renames_from_a_subdirectory() {
     let dir = tempfile::tempdir().unwrap();
