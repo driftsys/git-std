@@ -194,6 +194,39 @@ fn case_only_rename_with_unstaged_edit_from_a_subdirectory() {
     assert_eq!(git(dir.path(), &["stash", "list"]), "", "{stderr}");
 }
 
+/// A swap of two names that differ in case (`notes.txt` to `STAGED.txt`
+/// together with `staged.txt` to `NOTES.txt`) keeps the exact name of each
+/// target on disk. Each target collides with a rename source, so after the
+/// stash apply `case_collision::restore_target_names` renames it to its exact
+/// name. On a case-insensitive file system, which the macOS CI job has, the
+/// test fails if that step looks for the targets in the current directory
+/// instead of the top of the work tree (#647).
+#[test]
+fn case_swapping_renames_from_a_subdirectory() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path(), "~ true\n");
+    git(dir.path(), &["mv", "notes.txt", "tmp.txt"]);
+    git(dir.path(), &["mv", "staged.txt", "NOTES.txt"]);
+    git(dir.path(), &["mv", "tmp.txt", "STAGED.txt"]);
+    let before = git(dir.path(), &["diff", "--cached", "--name-status"]);
+
+    let stderr = run_hook_in_subdirectory(dir.path());
+
+    assert_eq!(
+        git(dir.path(), &["diff", "--cached", "--name-status"]),
+        before,
+        "{stderr}"
+    );
+    assert_eq!(
+        top_level_text_files(dir.path()),
+        ["NOTES.txt", "STAGED.txt"],
+        "{stderr}"
+    );
+    assert_eq!(read(dir.path(), "NOTES.txt"), "staged.txt committed\n");
+    assert_eq!(read(dir.path(), "STAGED.txt"), "notes.txt committed\n");
+    assert_eq!(git(dir.path(), &["stash", "list"]), "", "{stderr}");
+}
+
 /// Names of the `.txt` files at the top of the work tree, read from the
 /// directory listing, which shows the exact case of each name.
 fn top_level_text_files(dir: &Path) -> Vec<String> {

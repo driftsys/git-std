@@ -67,13 +67,14 @@ jobs:
     name: macOS hook tests
     # macOS runners use a case-insensitive filesystem, which Linux runners do
     # not. The case-only rename tests (#604), also those run from a
-    # subdirectory (#642), only produce a real case collision there.
+    # subdirectory (#642, #647), and the directory case tests (#609) only
+    # produce a real case collision there.
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --locked -p git-std --test hooks_case_rename --test hooks --test hooks_subdirectory
+      - run: cargo test --locked -p git-std --test hooks_case_rename --test hooks_case_rename_directory --test hooks --test hooks_subdirectory
 
   commit-lint:
     name: Conventional commits
