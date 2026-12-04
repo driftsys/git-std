@@ -282,6 +282,37 @@ fn run_scenario(ignore_case: IgnoreCase, stage: fn(&Path), mismatched_path: &str
     }
 }
 
+/// The hook runs in a subdirectory. The check reads the directories under the
+/// top of the work tree, not under the current directory (#647).
+#[test]
+fn mismatch_is_reported_from_a_subdirectory() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let is_case_insensitive = init_repo(path, IgnoreCase::False);
+    same_name(path);
+    std::fs::create_dir(path.join("sub")).unwrap();
+    let before = snapshot(path);
+
+    let assert = run_hook(&path.join("sub"));
+
+    if is_case_insensitive {
+        let output = assert.failure().get_output().clone();
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(
+            stderr.contains("whose case differs on disk") && stderr.contains("DIR/a.txt"),
+            "message must name the path: {stderr}"
+        );
+        assert_eq!(snapshot(path), before, "the hook must change nothing");
+    } else {
+        assert.success();
+        assert_eq!(git(path, &["stash", "list"]), "", "no leftover stash");
+        assert_eq!(
+            git(path, &["diff", "--cached", "--name-status"]),
+            before.renames
+        );
+    }
+}
+
 fn swap(path: &Path) {
     git(path, &["mv", "dir/a.txt", "dir/tmp.txt"]);
     git(path, &["mv", "dir/b.txt", "DIR/a.txt"]);
