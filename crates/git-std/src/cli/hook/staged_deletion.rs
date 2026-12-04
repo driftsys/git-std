@@ -22,8 +22,18 @@
 //!
 //! Only paths in the untracked part are changed. An ignored file is not in
 //! it: the merge restores it, and removing it would lose it.
+//!
+//! The file can have another case than the deleted path (#640): after
+//! `git rm --cached notes.txt` the file is renamed to `Notes.txt`, or after
+//! `git mv old.txt new.txt` a new file `Old.txt` is created. On a
+//! case-insensitive filesystem the copy that the push wrote back is that same
+//! file, so the untracked part names a file that the apply refuses in the same
+//! way. A deleted path therefore also matches an untracked name that differs
+//! only in case when both names lead to one file on disk. On a case-sensitive
+//! filesystem they are two files, and the path is left alone: an ignored file
+//! at the deleted path is not in the untracked part and must stay.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use super::stash::literal_git;
@@ -83,7 +93,7 @@ fn untracked_in_stash(
         return Err("failed to inspect the fix-mode stash".to_string());
     }
     let untracked = split_paths(&output.stdout);
-    Ok(select(deletions, &untracked))
+    Ok(select(root, deletions, &untracked))
 }
 
 fn split_paths(output: &[u8]) -> HashSet<&[u8]> {
@@ -94,12 +104,44 @@ fn split_paths(output: &[u8]) -> HashSet<&[u8]> {
 }
 
 /// Keep the `deletions` that are in `untracked`, in their order.
-fn select(deletions: &[String], untracked: &HashSet<&[u8]>) -> Vec<String> {
+///
+/// A deletion also matches an untracked name that differs only in case when
+/// the two names lead to one file under `root`: on a case-insensitive
+/// filesystem the untracked name is then the copy that the push wrote back.
+fn select(root: &Path, deletions: &[String], untracked: &HashSet<&[u8]>) -> Vec<String> {
+    let wanted: HashSet<String> = deletions.iter().map(|path| path.to_lowercase()).collect();
+    let mut by_lowercase: HashMap<String, Vec<&str>> = HashMap::new();
+    for name in untracked
+        .iter()
+        .filter_map(|name| std::str::from_utf8(name).ok())
+    {
+        let lowercase = name.to_lowercase();
+        if wanted.contains(&lowercase) {
+            by_lowercase.entry(lowercase).or_default().push(name);
+        }
+    }
     deletions
         .iter()
-        .filter(|path| untracked.contains(path.as_bytes()))
+        .filter(|path| {
+            untracked.contains(path.as_bytes())
+                || by_lowercase
+                    .get(&path.to_lowercase())
+                    .is_some_and(|names| names.iter().any(|name| is_same_file(root, path, name)))
+        })
         .cloned()
         .collect()
+}
+
+/// Whether the names `first` and `second` under `root` lead to one file.
+/// Both must exist; a name that does not exist leads to no file.
+fn is_same_file(root: &Path, first: &str, second: &str) -> bool {
+    match (
+        std::fs::canonicalize(root.join(first)),
+        std::fs::canonicalize(root.join(second)),
+    ) {
+        (Ok(first), Ok(second)) => first == second,
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -108,9 +150,62 @@ mod tests {
 
     #[test]
     fn select_keeps_deletions_in_the_untracked_part() {
+        let root = tempfile::tempdir().unwrap();
         let untracked = split_paths(b"notes.txt\0dir/new.txt\0");
         let deletions = ["gone.txt", "dir/new.txt", "notes.txt", "dir"].map(String::from);
 
-        assert_eq!(select(&deletions, &untracked), ["dir/new.txt", "notes.txt"]);
+        assert_eq!(
+            select(root.path(), &deletions, &untracked),
+            ["dir/new.txt", "notes.txt"]
+        );
+    }
+
+    /// Whether the filesystem under `root` treats `Probe.txt` and `probe.txt`
+    /// as one name.
+    fn is_case_insensitive(root: &std::path::Path) -> bool {
+        std::fs::write(root.join("Probe.txt"), "x").unwrap();
+        let is_one_name = root.join("probe.txt").exists();
+        std::fs::remove_file(root.join("Probe.txt")).unwrap();
+        is_one_name
+    }
+
+    /// The deleted path `notes.txt` and the untracked name `Notes.txt` match
+    /// when the filesystem makes them one file, and only then.
+    #[test]
+    fn select_matches_a_name_that_differs_only_in_case_when_it_is_one_file() {
+        let root = tempfile::tempdir().unwrap();
+        let is_one_file = is_case_insensitive(root.path());
+        std::fs::write(root.path().join("notes.txt"), "x").unwrap();
+        let untracked = split_paths(b"Notes.txt\0");
+        let deletions = ["notes.txt".to_string()];
+
+        let selected = select(root.path(), &deletions, &untracked);
+
+        assert_eq!(selected.len(), usize::from(is_one_file));
+    }
+
+    /// Two files whose names differ only in case, as on a case-sensitive
+    /// filesystem, stay separate: the deleted path is not the untracked one.
+    #[test]
+    fn select_leaves_two_separate_files_alone() {
+        let root = tempfile::tempdir().unwrap();
+        if is_case_insensitive(root.path()) {
+            return;
+        }
+        std::fs::write(root.path().join("notes.txt"), "ignored").unwrap();
+        std::fs::write(root.path().join("Notes.txt"), "untracked").unwrap();
+        let untracked = split_paths(b"Notes.txt\0");
+        let deletions = ["notes.txt".to_string()];
+
+        assert!(select(root.path(), &deletions, &untracked).is_empty());
+    }
+
+    #[test]
+    fn select_leaves_a_name_that_differs_only_in_case_when_no_file_exists() {
+        let root = tempfile::tempdir().unwrap();
+        let untracked = split_paths(b"Notes.txt\0");
+        let deletions = ["notes.txt".to_string()];
+
+        assert!(select(root.path(), &deletions, &untracked).is_empty());
     }
 }
