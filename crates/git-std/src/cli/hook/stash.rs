@@ -57,13 +57,11 @@ pub(super) fn restage_deletions(root: &Path, files: &[String]) -> Result<(), Str
     if files.is_empty() {
         return Ok(());
     }
+    // The paths go on standard input: a large directory removed with
+    // `git rm -r --cached` has more paths than a command line can hold (#641).
     let mut cmd = literal_git();
-    cmd.current_dir(root);
-    cmd.args(["update-index", "--force-remove", "--"]);
-    for f in files {
-        cmd.arg(f);
-    }
-    match cmd.status() {
+    cmd.args(["update-index", "--force-remove", "-z", "--stdin"]);
+    match super::path_input::run_with_paths(cmd, root, files) {
         Ok(s) if s.success() => Ok(()),
         Ok(s) => {
             let code = s.code().unwrap_or(-1);

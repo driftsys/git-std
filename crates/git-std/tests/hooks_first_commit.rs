@@ -1,13 +1,15 @@
-//! #634 — before the first commit, fix mode cannot save untracked files in a
-//! stash, so a fix-mode pre-commit hook warns when untracked files exist.
+//! #634, #641 — before the first commit, fix mode cannot save untracked or
+//! intent-to-add files in a stash, so a fix-mode pre-commit hook warns when
+//! such files exist and a fix-mode command runs.
 
 use std::path::Path;
 use std::process::Command as StdCommand;
 
 use assert_cmd::Command;
 
-const WARNING: &str = "warning: fix mode cannot back up untracked files before the first \
-                       commit; a command that changes one changes it permanently";
+const WARNING: &str = "warning: fix mode cannot back up untracked or intent-to-add files \
+                       before the first commit; a command that changes one changes it \
+                       permanently";
 
 fn git(dir: &Path, args: &[&str]) {
     let output = StdCommand::new("git")
@@ -140,4 +142,69 @@ fn json_output_before_first_commit_has_no_warning() {
     assert!(output.status.success());
     let _: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+}
+
+/// A file added with `git add -N` has its content only in the work tree, and
+/// the hook does not save it, so the hook warns.
+#[test]
+fn intent_to_add_file_before_first_commit_gives_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    init_unborn_repo(dir.path(), "~ true\n");
+    std::fs::write(dir.path().join("planned.txt"), "planned\n").unwrap();
+    git(dir.path(), &["add", "-N", "planned.txt"]);
+
+    let output = run_hook(dir.path(), &[]);
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "hook failed: {stderr}");
+    assert_eq!(stderr.matches(WARNING).count(), 1, "{stderr}");
+}
+
+/// A fix-mode command whose glob matches no staged file does not run, so it
+/// cannot change the untracked file and the hook gives no warning.
+#[test]
+fn fix_command_that_the_glob_skips_gives_no_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    init_unborn_repo(dir.path(), "~ true *.rs\n");
+    std::fs::write(dir.path().join("notes.txt"), "my notes\n").unwrap();
+
+    let output = run_hook(dir.path(), &[]);
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "hook failed: {stderr}");
+    assert!(!stderr.contains("warning"), "unexpected warning: {stderr}");
+}
+
+/// The same hook line warns when its glob matches a staged file.
+#[test]
+fn fix_command_that_the_glob_matches_gives_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    init_unborn_repo(dir.path(), "~ true *.txt\n");
+    std::fs::write(dir.path().join("notes.txt"), "my notes\n").unwrap();
+
+    let output = run_hook(dir.path(), &[]);
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "hook failed: {stderr}");
+    assert_eq!(stderr.matches(WARNING).count(), 1, "{stderr}");
+}
+
+/// Git pairs a file that is staged and then deleted with a similar
+/// intent-to-add file as a rename, which hides the intent-to-add entry from a
+/// diff that detects renames. The hook still warns.
+#[test]
+fn intent_to_add_file_that_looks_like_a_rename_gives_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    init_unborn_repo(dir.path(), "~ true\n");
+    let body = "line one\nline two\nline three\nline four\n";
+    std::fs::write(dir.path().join("old.txt"), body).unwrap();
+    git(dir.path(), &["add", "old.txt"]);
+    std::fs::remove_file(dir.path().join("old.txt")).unwrap();
+    std::fs::write(dir.path().join("new.txt"), body).unwrap();
+    git(dir.path(), &["add", "-N", "new.txt"]);
+
+    let output = run_hook(dir.path(), &[]);
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(stderr.matches(WARNING).count(), 1, "{stderr}");
 }
