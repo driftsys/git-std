@@ -1039,10 +1039,12 @@ tree, and the stash list unchanged. The message prints a command that gives the
 directory on disk the case of the index through a temporary name. The hook
 chooses a name that did not exist when it printed the hint, and appends a
 counter (`-2`, `-3`) when `dir.git-std-tmp` is taken. `git mv` does
-not help, because the index already holds the new case.
+not help, because the index already holds the new case. The paths are relative
+to the top of the work tree, so the command first changes to that directory and
+works from any directory of the repository.
 
 ```sh
-mv -- 'dir' 'dir.git-std-tmp' && mv -- 'dir.git-std-tmp' 'DIR'
+cd "$(git rev-parse --show-toplevel)" && mv -- 'dir' 'dir.git-std-tmp' && mv -- 'dir.git-std-tmp' 'DIR'
 ```
 
 That command changes only the directory name on disk. When `git status` still

@@ -120,13 +120,24 @@ fn run_hook(path: &Path) -> assert_cmd::assert::Assert {
         .assert()
 }
 
-/// The command of the hint line that contains `needle`, without the prefix.
+/// The start of the printed command. It changes to the top of the work tree,
+/// so that the command works from any directory of the repository (#652).
+const TO_TOP: &str = "cd \"$(git rev-parse --show-toplevel)\" && ";
+
+/// The command of the hint line that contains `needle`, from [`TO_TOP`] on.
 fn printed_command(stderr: &str, needle: &str) -> String {
     let line = stderr
         .lines()
         .find(|line| line.contains(needle))
         .unwrap_or_else(|| panic!("no hint with {needle}: {stderr}"));
-    line[line.find(needle).unwrap()..].to_string()
+    let start = line
+        .find(TO_TOP)
+        .unwrap_or_else(|| panic!("the command must start with {TO_TOP}: {line}"));
+    assert!(
+        line[start + TO_TOP.len()..].starts_with(needle),
+        "the command must follow {TO_TOP}: {line}"
+    );
+    line[start..].to_string()
 }
 
 fn run_shell(path: &Path, command: &str) {
@@ -283,7 +294,9 @@ fn run_scenario(ignore_case: IgnoreCase, stage: fn(&Path), mismatched_path: &str
 }
 
 /// The hook runs in a subdirectory. The check reads the directories under the
-/// top of the work tree, not under the current directory (#647).
+/// top of the work tree, not under the current directory (#647). The printed
+/// command chooses its temporary name under the top of the work tree, and it
+/// works when the user runs it in the subdirectory (#652).
 #[test]
 fn mismatch_is_reported_from_a_subdirectory() {
     let dir = tempfile::tempdir().unwrap();
@@ -291,6 +304,8 @@ fn mismatch_is_reported_from_a_subdirectory() {
     let is_case_insensitive = init_repo(path, IgnoreCase::False);
     same_name(path);
     std::fs::create_dir(path.join("sub")).unwrap();
+    std::fs::create_dir(path.join("dir.git-std-tmp")).unwrap();
+    std::fs::write(path.join("dir.git-std-tmp/keep.txt"), "keep\n").unwrap();
     let before = snapshot(path);
 
     let assert = run_hook(&path.join("sub"));
@@ -303,6 +318,23 @@ fn mismatch_is_reported_from_a_subdirectory() {
             "message must name the path: {stderr}"
         );
         assert_eq!(snapshot(path), before, "the hook must change nothing");
+
+        run_shell(
+            &path.join("sub"),
+            &printed_command(&stderr, "mv -- 'dir' 'dir.git-std-tmp-2'"),
+        );
+
+        let mut top: Vec<String> = std::fs::read_dir(path)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.eq_ignore_ascii_case("dir") || name.starts_with("dir."))
+            .collect();
+        top.sort();
+        assert_eq!(top, ["DIR", "dir.git-std-tmp"], "{stderr}");
+        assert_eq!(
+            std::fs::read_to_string(path.join("dir.git-std-tmp/keep.txt")).unwrap(),
+            "keep\n"
+        );
     } else {
         assert.success();
         assert_eq!(git(path, &["stash", "list"]), "", "no leftover stash");

@@ -308,8 +308,12 @@ fn report_directory_mismatches(
              filesystem",
             first.index_directory, first.disk_directory
         ));
+        // The paths are relative to the top of the work tree. Git runs the
+        // hook there, but the user can type the command in a subdirectory, so
+        // the command changes to the top first (#652).
         ui::hint(&format!(
-            "to give the directory on disk the case of the index: {}",
+            "to give the directory on disk the case of the index: \
+             cd \"$(git rev-parse --show-toplevel)\" && {}",
             move_directory_command(root, &first.disk_directory, &first.index_directory)
         ));
         ui::hint(&format!(
