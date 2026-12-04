@@ -45,16 +45,17 @@ pub(super) fn prepare_stash_apply(
     if untracked.is_empty() {
         return Ok(untracked);
     }
-    let status = literal_git()
-        .current_dir(root)
-        .args([
-            "restore",
-            "--staged",
-            &format!("--source={stash_sha}"),
-            "--",
-        ])
-        .args(&untracked)
-        .status()
+    // The paths go on standard input: a large directory has more paths than a
+    // command line can hold (#641).
+    let mut restore = literal_git();
+    restore.args([
+        "restore",
+        "--staged",
+        &format!("--source={stash_sha}"),
+        "--pathspec-from-file=-",
+        "--pathspec-file-nul",
+    ]);
+    let status = super::path_input::run_with_paths(restore, root, &untracked)
         .map_err(|error| format!("failed to prepare stash apply: {error}"))?;
     if !status.success() {
         return Err("failed to prepare stash apply for paths staged as deleted".to_string());
