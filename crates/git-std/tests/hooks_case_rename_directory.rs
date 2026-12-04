@@ -269,7 +269,9 @@ fn run_scenario(ignore_case: IgnoreCase, stage: fn(&Path), mismatched_path: &str
             "message must name the path: {stderr}"
         );
         assert!(
-            stderr.contains("mv -- 'dir' 'dir.git-std-tmp' && mv -- 'dir.git-std-tmp' 'DIR'"),
+            stderr.contains(&format!(
+                "{TO_TOP}mv -- 'dir' 'dir.git-std-tmp' && mv -- 'dir.git-std-tmp' 'DIR'"
+            )),
             "message must give the fix: {stderr}"
         );
         assert!(
@@ -435,7 +437,9 @@ fn existing_temporary_name_is_not_reused(ignore_case: IgnoreCase) {
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
 
     assert!(
-        stderr.contains("mv -- 'dir' 'dir.git-std-tmp-2' && mv -- 'dir.git-std-tmp-2' 'DIR'"),
+        stderr.contains(&format!(
+            "{TO_TOP}mv -- 'dir' 'dir.git-std-tmp-2' && mv -- 'dir.git-std-tmp-2' 'DIR'"
+        )),
         "another temporary name: {stderr}"
     );
     run_shell(
