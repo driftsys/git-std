@@ -74,14 +74,17 @@ pub(super) fn colliding_rename_targets(targets: &[String], sources: &[String]) -
 /// Give each colliding rename target its exact on-disk name after the stash
 /// apply.
 ///
-/// When the work tree holds an unstaged edit of the target, the stash
-/// records the old name as a modified tracked file too, because the old name
-/// resolves to the same file on a case-insensitive filesystem. The apply
-/// then writes both names to one file and the old name wins. The directory
-/// listing shows the exact name, so this renames the entry only when it
-/// matches the target ignoring case, differs from the target, and the target
-/// name itself is not listed. On a case-sensitive filesystem no such entry
-/// exists and nothing changes.
+/// On a case-insensitive filesystem the apply can leave the entry of a target
+/// under the name of the rename source that matches it ignoring case. A
+/// case-swapping rename (`a.txt` to `B.txt` together with `b.txt` to `A.txt`)
+/// leaves `a.txt` and `b.txt` on disk. The directory listing shows the exact
+/// name, so this renames the entry only when it matches the target ignoring
+/// case, differs from the target, and the target name itself is not listed.
+/// On a case-sensitive filesystem no such entry exists and nothing changes.
+///
+/// The step was added for a case-only rename with an unstaged edit of the
+/// target (#604). Since #625 the hook writes that edit back from a saved
+/// patch, and that case no longer depends on this step.
 ///
 /// `targets` are relative to `root`, the top of the work tree.
 pub(super) fn restore_target_names(
