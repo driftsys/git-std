@@ -1040,16 +1040,19 @@ tree, and the stash list unchanged. The message prints a command that gives the
 directory on disk the case of the index through a temporary name. The hook
 chooses a name that did not exist when it printed the hint, and appends a
 counter (`-2`, `-3`) when `dir.git-std-tmp` is taken. `git mv` does
-not help, because the index already holds the new case.
+not help, because the index already holds the new case. The paths are relative
+to the top of the work tree, so the command first changes to that directory. It
+works from any directory of the work tree, and it leaves the shell at the top.
 
 ```sh
-mv -- 'dir' 'dir.git-std-tmp' && mv -- 'dir.git-std-tmp' 'DIR'
+cd "$(git rev-parse --show-toplevel)" && mv -- 'dir' 'dir.git-std-tmp' && mv -- 'dir.git-std-tmp' 'DIR'
 ```
 
-That command changes only the directory name on disk. When `git status` still
-lists files under the old name, because the index holds some of them under the
-old case, the user stages them under the new case, for example with `git mv`
-or with `git rm --cached` and `git add` for each file, and reviews
+Apart from the directory of the shell, that command changes only the directory
+name on disk. When `git status` still lists files under the old name, because
+the index holds some of them under the old case, the user stages them under the
+new case, for example with `git mv` or with `git rm --cached` and `git add` for
+each file, and reviews
 `git diff --cached`. Staging a file also stages its unstaged edits. The hook
 does not generate these index commands. The user can also skip the hook with
 `GIT_STD_SKIP_HOOKS=1`. Fix mode does not support file names that are not
