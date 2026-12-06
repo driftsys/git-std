@@ -121,7 +121,7 @@ fn run_hook(path: &Path) -> assert_cmd::assert::Assert {
 }
 
 /// The start of the printed command. It changes to the top of the work tree,
-/// so that the command works from any directory of the repository (#652).
+/// so that the command works from any directory of the work tree (#652).
 const TO_TOP: &str = "cd \"$(git rev-parse --show-toplevel)\" && ";
 
 /// The command of the hint line that contains `needle`, from [`TO_TOP`] on.
@@ -140,13 +140,15 @@ fn printed_command(stderr: &str, needle: &str) -> String {
     line[start..].to_string()
 }
 
-fn run_shell(path: &Path, command: &str) {
-    let status = std::process::Command::new("sh")
+/// Run `command` with `sh` in `path` and return its standard output.
+fn run_shell(path: &Path, command: &str) -> String {
+    let output = std::process::Command::new("sh")
         .current_dir(path)
         .args(["-c", command])
-        .status()
+        .output()
         .unwrap();
-    assert!(status.success(), "printed command failed: {command}");
+    assert!(output.status.success(), "printed command failed: {command}");
+    String::from_utf8(output.stdout).unwrap()
 }
 
 /// Move the index entries under `dir/` to `DIR/` file by file, as the message
@@ -180,6 +182,11 @@ fn recover_and_rerun(path: &Path, before: &Snapshot, stderr: &str, dirty: bool) 
     run_shell(
         path,
         &printed_command(stderr, "mv -- 'dir' 'dir.git-std-tmp'"),
+    );
+    assert_eq!(
+        git(path, &["ls-files", "--stage"]),
+        before.index,
+        "the printed command changes only the directory name on disk"
     );
     let has_old_case = git(path, &["ls-files", "--stage"]).contains("\tdir/");
     if has_old_case {
@@ -321,9 +328,23 @@ fn mismatch_is_reported_from_a_subdirectory() {
         );
         assert_eq!(snapshot(path), before, "the hook must change nothing");
 
-        run_shell(
+        // The command leaves the shell at the top of the work tree.
+        let shell_directory = run_shell(
             &path.join("sub"),
-            &printed_command(&stderr, "mv -- 'dir' 'dir.git-std-tmp-2'"),
+            &format!(
+                "{} && pwd -P",
+                printed_command(&stderr, "mv -- 'dir' 'dir.git-std-tmp-2'")
+            ),
+        );
+        assert_eq!(
+            Path::new(shell_directory.trim_end()),
+            path.canonicalize().unwrap(),
+            "{stderr}"
+        );
+        assert_eq!(
+            git(path, &["ls-files", "--stage"]),
+            before.index,
+            "the printed command changes only the directory name on disk"
         );
 
         let mut top: Vec<String> = std::fs::read_dir(path)
