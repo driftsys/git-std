@@ -186,7 +186,7 @@ fn recover_and_rerun(path: &Path, before: &Snapshot, stderr: &str, dirty: bool) 
     let index_after_command = git(path, &["ls-files", "--stage"]);
     assert_eq!(
         index_after_command, before.index,
-        "the printed command leaves the index unchanged"
+        "the printed command leaves the staged paths, modes and blobs unchanged"
     );
     let has_old_case = index_after_command.contains("\tdir/");
     if has_old_case {
@@ -344,7 +344,7 @@ fn mismatch_is_reported_from_a_subdirectory() {
         assert_eq!(
             git(path, &["ls-files", "--stage"]),
             before.index,
-            "the printed command leaves the index unchanged"
+            "the printed command leaves the staged paths, modes and blobs unchanged"
         );
 
         let mut top: Vec<String> = std::fs::read_dir(path)
@@ -353,7 +353,12 @@ fn mismatch_is_reported_from_a_subdirectory() {
             .filter(|name| name.eq_ignore_ascii_case("dir") || name.starts_with("dir."))
             .collect();
         top.sort();
-        assert_eq!(top, ["DIR", "dir.git-std-tmp"], "{stderr}");
+        assert_eq!(
+            top,
+            ["DIR", "dir.git-std-tmp"],
+            "the printed command renames dir to DIR through a free temporary name \
+             and leaves dir.git-std-tmp in place: {stderr}"
+        );
         assert_eq!(
             std::fs::read_to_string(path.join("dir.git-std-tmp/keep.txt")).unwrap(),
             "keep\n"
