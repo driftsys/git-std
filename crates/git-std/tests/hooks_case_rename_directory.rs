@@ -356,12 +356,13 @@ fn mismatch_is_reported_from_a_subdirectory() {
         assert_eq!(
             top,
             ["DIR", "dir.git-std-tmp"],
-            "the printed command renames dir to DIR through a free temporary name \
-             and leaves dir.git-std-tmp in place: {stderr}"
+            "after the printed command, the top-level directory names are DIR \
+             and dir.git-std-tmp: {stderr}"
         );
         assert_eq!(
             std::fs::read_to_string(path.join("dir.git-std-tmp/keep.txt")).unwrap(),
-            "keep\n"
+            "keep\n",
+            "the printed command leaves the existing dir.git-std-tmp unchanged"
         );
     } else {
         assert.success();
