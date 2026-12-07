@@ -70,6 +70,9 @@ just check              # Tests + lint + audit
 just verify             # Full pre-PR gate (commit lint + build)
 ```
 
+CI does not audit the dependencies of pull requests. The `Audit` workflow runs
+`cargo audit` on `main` every day, and can also be started by hand.
+
 ### Test conventions
 
 - **Acceptance tests** go in `crates/git-std/spec/` — blackbox e2e snapshot
