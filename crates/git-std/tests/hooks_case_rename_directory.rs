@@ -97,6 +97,8 @@ fn work_tree_files(path: &Path) -> Vec<(String, String)> {
 struct Snapshot {
     renames: String,
     index: String,
+    index_flags: String,
+    head: String,
     status: String,
     files: Vec<(String, String)>,
     stash: String,
@@ -106,10 +108,20 @@ fn snapshot(path: &Path) -> Snapshot {
     Snapshot {
         renames: git(path, &["diff", "--cached", "--name-status"]),
         index: git(path, &["ls-files", "--stage"]),
+        index_flags: git(path, &["ls-files", "-v"]),
+        head: git(path, &["rev-parse", "HEAD"]),
         status: git(path, &["status", "--porcelain"]),
         files: work_tree_files(path),
         stash: git(path, &["stash", "list"]),
     }
+}
+
+/// Check that the printed command changed only the directory name on disk.
+/// `git status` depends on that name, so its output is not compared.
+fn assert_only_directory_name_changed(path: &Path, before: &Snapshot) {
+    let mut after = snapshot(path);
+    after.status.clone_from(&before.status);
+    assert_eq!(after, *before, "the command must change only the name");
 }
 
 fn run_hook(path: &Path) -> assert_cmd::assert::Assert {
@@ -183,12 +195,8 @@ fn recover_and_rerun(path: &Path, before: &Snapshot, stderr: &str, dirty: bool) 
         path,
         &printed_command(stderr, "mv -- 'dir' 'dir.git-std-tmp'"),
     );
-    let index_after_command = git(path, &["ls-files", "--stage"]);
-    assert_eq!(
-        index_after_command, before.index,
-        "the printed command leaves the staged paths, modes and blobs unchanged"
-    );
-    let has_old_case = index_after_command.contains("\tdir/");
+    assert_only_directory_name_changed(path, before);
+    let has_old_case = before.index.contains("\tdir/");
     if has_old_case {
         move_index_entries_to_new_case(path);
     }
@@ -341,11 +349,7 @@ fn mismatch_is_reported_from_a_subdirectory() {
             path.canonicalize().unwrap(),
             "the printed command leaves the shell at the top of the work tree: {stderr}"
         );
-        assert_eq!(
-            git(path, &["ls-files", "--stage"]),
-            before.index,
-            "the printed command leaves the staged paths, modes and blobs unchanged"
-        );
+        assert_only_directory_name_changed(path, &before);
 
         let mut top: Vec<String> = std::fs::read_dir(path)
             .unwrap()
