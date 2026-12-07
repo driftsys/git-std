@@ -183,12 +183,12 @@ fn recover_and_rerun(path: &Path, before: &Snapshot, stderr: &str, dirty: bool) 
         path,
         &printed_command(stderr, "mv -- 'dir' 'dir.git-std-tmp'"),
     );
+    let index_after_command = git(path, &["ls-files", "--stage"]);
     assert_eq!(
-        git(path, &["ls-files", "--stage"]),
-        before.index,
-        "the printed command changes only the directory name on disk"
+        index_after_command, before.index,
+        "the printed command leaves the staged paths, modes and blobs unchanged"
     );
-    let has_old_case = git(path, &["ls-files", "--stage"]).contains("\tdir/");
+    let has_old_case = index_after_command.contains("\tdir/");
     if has_old_case {
         move_index_entries_to_new_case(path);
     }
@@ -339,12 +339,12 @@ fn mismatch_is_reported_from_a_subdirectory() {
         assert_eq!(
             Path::new(shell_directory.trim_end()),
             path.canonicalize().unwrap(),
-            "{stderr}"
+            "the printed command leaves the shell at the top of the work tree: {stderr}"
         );
         assert_eq!(
             git(path, &["ls-files", "--stage"]),
             before.index,
-            "the printed command changes only the directory name on disk"
+            "the printed command leaves the staged paths, modes and blobs unchanged"
         );
 
         let mut top: Vec<String> = std::fs::read_dir(path)
@@ -353,10 +353,16 @@ fn mismatch_is_reported_from_a_subdirectory() {
             .filter(|name| name.eq_ignore_ascii_case("dir") || name.starts_with("dir."))
             .collect();
         top.sort();
-        assert_eq!(top, ["DIR", "dir.git-std-tmp"], "{stderr}");
+        assert_eq!(
+            top,
+            ["DIR", "dir.git-std-tmp"],
+            "after the printed command, the top-level directory names are DIR \
+             and dir.git-std-tmp: {stderr}"
+        );
         assert_eq!(
             std::fs::read_to_string(path.join("dir.git-std-tmp/keep.txt")).unwrap(),
-            "keep\n"
+            "keep\n",
+            "the printed command leaves the existing dir.git-std-tmp unchanged"
         );
     } else {
         assert.success();
