@@ -81,6 +81,9 @@ CI does not audit the dependencies of pull requests. The `Audit` workflow runs
   of the CLI wiring.
 - **Unit tests** go inline in `#[cfg(test)]` modules alongside the code they
   test.
+- Run tests through `cargo test`, not by starting a test binary in `target/`.
+  On Unix, `.cargo/config.toml` then clears variables such as `GIT_DIR`, so
+  that the tests cannot change the repository they are started from.
 - Follow ATDD + TDD: write acceptance tests from the story's acceptance
   criteria first, then TDD the implementation.
 
