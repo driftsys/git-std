@@ -24,7 +24,7 @@ skills:
 # Run all checks (test + lint + audit)
 check: test test-environment test-install test-release lint audit
 
-# Test that the Cargo tests ignore the GIT_* variables of the caller
+# Test that the Cargo tests ignore GIT_DIR and similar variables
 test-environment:
     bash tools/bash_unit spec/environment/git_environment_test.sh
 
