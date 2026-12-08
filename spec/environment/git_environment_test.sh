@@ -40,8 +40,9 @@ cargo_test_with_git_variables() {
 test_cargo_tests_leave_the_repository_of_git_dir_unchanged() {
     local before
     before="$(checksums)"
+    assert_not_equals "" "$before" "the other repository must exist"
 
-    assert_matches "test result: ok" "$(cargo_test_with_git_variables)" \
+    assert_matches "test result: ok\. [1-9]" "$(cargo_test_with_git_variables)" \
         "the tests must pass with the Git variables set"
 
     assert_equals "$before" "$(checksums)" "the other repository must not change"
