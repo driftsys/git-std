@@ -201,13 +201,19 @@ jobs:
     needs: [fmt, dprint, clippy, test, windows-tool-resolution, macos-hook-tests, commit-lint, install-test, changes, install-smoke]
     runs-on: ubuntu-latest
     steps:
+      # Any result that is not listed fails the check, for example `abandoned`,
+      # the result of a job that no runner picked up (#667).
       - name: Check results
         run: |
           results="${{ join(needs.*.result, ' ') }}"
           for r in $results; do
-            if [ "$r" = "failure" ] || [ "$r" = "cancelled" ]; then
-              exit 1
-            fi
+            case "$r" in
+              success | skipped) ;;
+              *)
+                echo "A job ended with the result: $r"
+                exit 1
+                ;;
+            esac
           done
 
   build-release:
