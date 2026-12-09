@@ -26,7 +26,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .to_string()
 }
 
-/// Commit `tracked.txt` and `clean.txt`, write the hook, and stage a change of
+/// Commit `tracked.txt`, `clean.txt` and `staged.txt`, write the hook, and stage a change of
 /// `staged.txt`.
 fn init_repo(dir: &Path, hook_lines: &str) {
     git(dir, &["init"]);
@@ -164,6 +164,28 @@ fn command_staging_edited_file_saves_backup() {
     );
 }
 
+/// A command that stages an unstaged edit without changing the file is
+/// reported as staged: the file is not changed, so only the index comparison
+/// finds it.
+#[test]
+fn command_staging_unchanged_edited_file_reports_it_as_staged() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path(), "~ git add tracked.txt\n");
+    std::fs::write(dir.path().join("tracked.txt"), "my edit\n").unwrap();
+
+    let stderr = run_hook_ok(dir.path());
+
+    assert!(
+        stderr.contains("warning: tracked.txt: staged by a hook command"),
+        "staged file not reported: {stderr}"
+    );
+    assert!(
+        !stderr.contains(NOT_STAGED),
+        "reported as not staged: {stderr}"
+    );
+    assert_eq!(git(dir.path(), &["show", ":tracked.txt"]), "my edit");
+}
+
 /// The backup is saved only when the same file was both changed by a command
 /// and edited by the user. An edit of one file and a change of another file
 /// leave both copies outside the stash, so the stash is dropped.
@@ -204,6 +226,7 @@ fn fail_fast_json_output_names_backup() {
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let sha = backup(dir.path()).expect("no backup saved");
     assert_eq!(json["backup"], sha.as_str(), "{json}");
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
 }
 
 /// In JSON mode the warnings and the backup hint are not written to standard

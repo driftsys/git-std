@@ -37,7 +37,7 @@ use super::failure;
 /// earlier backups.
 const BACKUP_REF: &str = "refs/git-std/backup";
 
-/// The files outside the staged set that the commands changed.
+/// The files outside the staged set that the commands changed or staged.
 struct Inspection {
     /// Changed paths, in the order Git lists them.
     changed: Vec<Vec<u8>>,
@@ -48,9 +48,9 @@ struct Inspection {
     is_only_in_stash: bool,
 }
 
-/// Report the files outside the staged set that the commands changed. When
-/// the stash holds the only copy of the original content of one of them,
-/// save the stash commit as [`BACKUP_REF`]. Then drop the stash.
+/// Report the files outside the staged set that the commands changed or
+/// staged. When the stash holds the only copy of the original content of one
+/// of them, save the stash commit as [`BACKUP_REF`]. Then drop the stash.
 ///
 /// Returns the backup commit when one is saved. When the inspection or the
 /// backup fails, the stash stays in the stash list and the error names it.
@@ -76,7 +76,11 @@ pub(super) fn settle(
     super::stash::stash_drop(stash_sha).map_err(|message| {
         failure::emit(
             format,
-            format!("{message}; the original content is saved in {BACKUP_REF} ({stash_sha})"),
+            format!(
+                "{message}; the original content is saved in {BACKUP_REF} ({stash_sha}) — \
+                 restore a file with `git restore --source={stash_sha} -- <file>`, or \
+                 `--source={stash_sha}^3` for an untracked file"
+            ),
         )
     })?;
     if format != OutputFormat::Json {

@@ -974,11 +974,11 @@ changed file that no command staged. A command can also stage a file that was
 not staged, for example with `git add`. The hook compares the index with the
 index that its stash recorded, and prints `warning: <file>: staged by a hook
 command` for such a file, whether or not the command also changed it. The hook
-prints neither warning for any other file. A path staged as deleted is
-compared only when it is untracked, because on a case-insensitive file system
-the stash records the source of a case-only rename as present. When the stash
-holds the only copy of the original content of a changed file, because that
-file had an unstaged edit or was untracked, the hook saves the stash commit as
+prints neither warning for any other file. A path staged as deleted is compared
+only when it is untracked, because on a case-insensitive file system the stash
+records the source of a case-only rename as present. When the stash holds the
+only copy of the original content of a changed file, because that file had an
+unstaged edit or was untracked, the hook saves the stash commit as
 `refs/git-std/backup`, with a reflog entry, and then drops the stash, so a
 command that formats the whole work tree does not add an entry to `git stash
 list` on every commit. The hook prints the backup SHA and the `git restore
@@ -991,16 +991,16 @@ Saving a backup does not change the exit code of the hook. When the comparison
 or the backup fails, the hook keeps the stash in the stash list, names it in the
 error with the `git stash show -p <sha>` command, and exits with code 2. When
 the hook cannot drop the stash after it saved the backup, it exits with code 2,
-and the error names the backup; the JSON output is then an error document
-without a `backup` field. The hook also keeps and names the stash when it
-cannot restage the files after the commands ran, because a command can have
-changed an untracked file or an unstaged edit whose only copy is in the stash.
-Ignored files are not stashed and not compared. In a repository without a
-commit (unborn HEAD) the hook makes no stash, so it does not compare or protect
-untracked files or intent-to-add entries (`git add -N`). The unstaged edits of
-staged files are saved as described above, and before the first commit every
-tracked file is staged. When a fix-mode command runs in such a repository, and
-the work tree has an untracked file that is not ignored or an intent-to-add
+and the error names the backup and the `git restore` command; the JSON output is
+then an error document without a `backup` field. The hook also keeps and names
+the stash when it cannot restage the files after the commands ran, because a
+command can have changed an untracked file or an unstaged edit whose only copy
+is in the stash. Ignored files are not stashed and not compared. In a repository
+without a commit (unborn HEAD) the hook makes no stash, so it does not compare
+or protect untracked files or intent-to-add entries (`git add -N`). The unstaged
+edits of staged files are saved as described above, and before the first commit
+every tracked file is staged. When a fix-mode command runs in such a repository,
+and the work tree has an untracked file that is not ignored or an intent-to-add
 entry, the hook prints `warning: fix mode cannot back up untracked or
 intent-to-add files before the first commit; a command that changes one changes
 it permanently` once, before the commands run. A fix-mode command runs when it

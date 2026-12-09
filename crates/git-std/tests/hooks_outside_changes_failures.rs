@@ -219,6 +219,10 @@ fn json_failure_names_the_kept_stash_and_the_command() {
     let message = document["diagnostics"][0]["message"].as_str().unwrap();
     let sha = stash_top(dir.path());
     assert!(
+        message.contains(&format!("the fix-mode stash ({sha}) is kept")),
+        "{message}"
+    );
+    assert!(
         message.contains(&format!("`git stash show -p {sha}`")),
         "{message}"
     );
@@ -243,5 +247,29 @@ fn failed_drop_after_backup_names_the_backup() {
         )),
         "backup not named: {stderr}"
     );
+    assert!(
+        stderr.contains(&format!("`git restore --source={sha} -- <file>`")),
+        "no restore command: {stderr}"
+    );
     assert_eq!(git(dir.path(), &["rev-parse", "refs/git-std/backup"]), sha);
+}
+
+/// In JSON mode the drop failure is an error document whose message names
+/// the backup.
+#[test]
+fn json_failed_drop_after_backup_names_the_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path());
+    let tools = git_wrapper(&fail("\"stash drop\"*"));
+
+    let output = run_hook(dir.path(), &tools, "json");
+
+    assert_eq!(output.status.code(), Some(2));
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let message = document["diagnostics"][0]["message"].as_str().unwrap();
+    let sha = stash_top(dir.path());
+    assert!(
+        message.contains(&format!("saved in refs/git-std/backup ({sha})")),
+        "{message}"
+    );
 }
