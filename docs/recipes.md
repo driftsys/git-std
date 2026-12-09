@@ -346,6 +346,8 @@ When a command changes a file outside the staged set, the hook prints
 `warning: <file>: changed by a hook command but not staged`. If the original
 content of that file exists only in the hook's stash, the hook saves it in
 `refs/git-std/backup` and prints the `git restore` command that recovers it.
+When a command stages a file that you did not stage, for example with
+`git add`, the hook prints `warning: <file>: staged by a hook command`.
 
 `.githooks/pre-commit.hooks`:
 

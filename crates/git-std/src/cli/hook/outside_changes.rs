@@ -20,6 +20,10 @@
 //! on every commit. The reflog of that ref keeps the earlier backups until
 //! Git expires them. Otherwise the stash is dropped, because HEAD still holds
 //! the original content.
+//!
+//! A command can also stage a file that the user did not stage, for example
+//! with `git add`. The hook finds such files by comparing the index with the
+//! index that the stash recorded, and reports them as staged by a command.
 
 use std::collections::HashSet;
 use std::process::Command;
@@ -37,6 +41,9 @@ const BACKUP_REF: &str = "refs/git-std/backup";
 struct Inspection {
     /// Changed paths, in the order Git lists them.
     changed: Vec<Vec<u8>>,
+    /// Paths that a command staged and the user did not, in the order Git
+    /// lists them.
+    staged_by_command: Vec<Vec<u8>>,
     /// Whether the stash holds the only copy of a changed path.
     is_only_in_stash: bool,
 }
@@ -47,37 +54,31 @@ struct Inspection {
 ///
 /// Returns the backup commit when one is saved. When the inspection or the
 /// backup fails, the stash stays in the stash list and the error names it.
+/// When the stash cannot be dropped after the backup is saved, the error also
+/// names the backup.
 pub(super) fn settle(
     format: OutputFormat,
     stash_sha: &str,
     staged_files: &[String],
     staged_deletions: &[String],
 ) -> Result<Option<String>, i32> {
-    let inspection = inspect(stash_sha, staged_files, staged_deletions).map_err(|message| {
-        failure::emit(
-            format,
-            format!("{message}; the fix-mode stash ({stash_sha}) is kept"),
-        )
-    })?;
+    let inspection = inspect(stash_sha, staged_files, staged_deletions)
+        .map_err(|message| failure::emit(format, kept_stash(&message, stash_sha)))?;
     if format != OutputFormat::Json {
-        for path in &inspection.changed {
-            ui::warning(&format!(
-                "{}: changed by a hook command but not staged",
-                String::from_utf8_lossy(path)
-            ));
-        }
+        report(&inspection);
     }
     if !inspection.is_only_in_stash {
         failure::drop_stash(format, stash_sha)?;
         return Ok(None);
     }
-    save_backup(stash_sha).map_err(|message| {
+    save_backup(stash_sha)
+        .map_err(|message| failure::emit(format, kept_stash(&message, stash_sha)))?;
+    super::stash::stash_drop(stash_sha).map_err(|message| {
         failure::emit(
             format,
-            format!("{message}; the fix-mode stash ({stash_sha}) is kept"),
+            format!("{message}; the original content is saved in {BACKUP_REF} ({stash_sha})"),
         )
     })?;
-    failure::drop_stash(format, stash_sha)?;
     if format != OutputFormat::Json {
         ui::hint(&format!(
             "the original content is saved in {BACKUP_REF} ({stash_sha}) — restore a file with \
@@ -86,6 +87,35 @@ pub(super) fn settle(
         ));
     }
     Ok(Some(stash_sha.to_string()))
+}
+
+/// The error message for a failure that keeps the stash in the stash list,
+/// with the command that shows its content.
+fn kept_stash(message: &str, stash_sha: &str) -> String {
+    format!(
+        "{message}; the fix-mode stash ({stash_sha}) is kept — inspect it with \
+         `git stash show -p {stash_sha}`"
+    )
+}
+
+/// Warn about each file that a command changed or staged outside the staged
+/// set. A file that a command staged is reported as staged, whether or not
+/// the command also changed it.
+fn report(inspection: &Inspection) {
+    for path in &inspection.changed {
+        if !inspection.staged_by_command.contains(path) {
+            ui::warning(&format!(
+                "{}: changed by a hook command but not staged",
+                String::from_utf8_lossy(path)
+            ));
+        }
+    }
+    for path in &inspection.staged_by_command {
+        ui::warning(&format!(
+            "{}: staged by a hook command",
+            String::from_utf8_lossy(path)
+        ));
+    }
 }
 
 /// Point [`BACKUP_REF`] at the stash commit, and record the change in the
@@ -156,6 +186,24 @@ fn inspect(
     let mut is_only_in_stash = tracked.iter().any(|path| edited.contains(path));
     let mut changed = tracked;
 
+    // Files that a command staged: the index against the index that the stash
+    // recorded.
+    let staged_by_command = outside(
+        git_paths(
+            &[
+                "diff",
+                "--cached",
+                "--name-only",
+                "-z",
+                "--no-renames",
+                "--ignore-submodules",
+                &format!("{stash_sha}^2"),
+            ],
+            None,
+        )?,
+        &staged_or_deleted,
+    );
+
     // Untracked files: the third parent, read into a temporary index, so the
     // real index is not changed.
     let untracked_tree = format!("{stash_sha}^3");
@@ -175,6 +223,7 @@ fn inspect(
 
     Ok(Inspection {
         changed,
+        staged_by_command,
         is_only_in_stash,
     })
 }
