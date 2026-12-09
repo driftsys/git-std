@@ -55,7 +55,7 @@ struct Inspection {
 /// Returns the backup commit when one is saved. When the inspection or the
 /// backup fails, the stash stays in the stash list and the error names it.
 /// When the stash cannot be dropped after the backup is saved, the error also
-/// names the backup.
+/// names the backup and the command that restores a file from it.
 pub(super) fn settle(
     format: OutputFormat,
     stash_sha: &str,

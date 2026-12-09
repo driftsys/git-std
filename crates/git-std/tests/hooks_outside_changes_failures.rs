@@ -251,11 +251,21 @@ fn failed_drop_after_backup_names_the_backup() {
         stderr.contains(&format!("`git restore --source={sha} -- <file>`")),
         "no restore command: {stderr}"
     );
+    assert!(
+        stderr.contains(&format!("`--source={sha}^3` for an untracked file")),
+        "no restore source for untracked files: {stderr}"
+    );
+    // The untracked file of the fixture is in the part that the hint names.
+    assert_eq!(
+        git(dir.path(), &["show", &format!("{sha}^3:notes.txt")]),
+        "my notes"
+    );
     assert_eq!(git(dir.path(), &["rev-parse", "refs/git-std/backup"]), sha);
 }
 
-/// In JSON mode the drop failure is an error document whose message names
-/// the backup.
+/// In JSON mode the drop failure is an error document without a `backup`
+/// field, whose message names the backup and the restore command. The hook
+/// writes nothing to standard error.
 #[test]
 fn json_failed_drop_after_backup_names_the_backup() {
     let dir = tempfile::tempdir().unwrap();
@@ -271,5 +281,16 @@ fn json_failed_drop_after_backup_names_the_backup() {
     assert!(
         message.contains(&format!("saved in refs/git-std/backup ({sha})")),
         "{message}"
+    );
+    assert!(
+        message.contains(&format!("`git restore --source={sha} -- <file>`")),
+        "{message}"
+    );
+    assert!(document.get("backup").is_none(), "{document}");
+    // Only the failing `git stash drop` writes to standard error; the hook
+    // writes nothing there.
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "simulated failure\n"
     );
 }

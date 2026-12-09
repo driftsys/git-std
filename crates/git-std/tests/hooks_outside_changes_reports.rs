@@ -26,8 +26,8 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .to_string()
 }
 
-/// Commit `tracked.txt`, `clean.txt` and `staged.txt`, write the hook, and stage a change of
-/// `staged.txt`.
+/// Commit `tracked.txt`, `clean.txt` and `staged.txt`, write the hook, and
+/// stage a change of `staged.txt`.
 fn init_repo(dir: &Path, hook_lines: &str) {
     git(dir, &["init"]);
     git(dir, &["config", "user.name", "Test"]);
@@ -166,7 +166,7 @@ fn command_staging_edited_file_saves_backup() {
 
 /// A command that stages an unstaged edit without changing the file is
 /// reported as staged: the file is not changed, so only the index comparison
-/// finds it.
+/// finds it. The work tree still holds the edit, so no backup is saved.
 #[test]
 fn command_staging_unchanged_edited_file_reports_it_as_staged() {
     let dir = tempfile::tempdir().unwrap();
@@ -184,6 +184,8 @@ fn command_staging_unchanged_edited_file_reports_it_as_staged() {
         "reported as not staged: {stderr}"
     );
     assert_eq!(git(dir.path(), &["show", ":tracked.txt"]), "my edit");
+    assert_eq!(backup(dir.path()), None, "unexpected backup: {stderr}");
+    assert!(stash_list(dir.path()).is_empty(), "stash left: {stderr}");
 }
 
 /// The backup is saved only when the same file was both changed by a command
