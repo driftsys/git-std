@@ -273,7 +273,15 @@ fn non_utf8_file_name_is_saved_as_raw_bytes() {
         .args(["ls-tree", "-z", "--name-only", &format!("{sha}^3")])
         .output()
         .unwrap();
-    assert_eq!(listing.stdout, b"caf\xe9.bin\0".to_vec());
+    // The untracked part also holds the untracked `.githooks` directory.
+    assert!(
+        listing
+            .stdout
+            .split(|byte| *byte == 0)
+            .any(|name| name == b"caf\xe9.bin"),
+        "raw name not in the backup: {}",
+        String::from_utf8_lossy(&listing.stdout)
+    );
     let restore = StdCommand::new("git")
         .current_dir(dir.path())
         .arg("restore")
