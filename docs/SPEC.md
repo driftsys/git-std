@@ -1015,10 +1015,13 @@ When the apply fails, the hook also stages the deletion again before it exits.
 The deletion stays staged, and the file stays untracked with its content. A
 command that changes the file is reported and backed up like any other
 untracked file. An ignored file at such a path is not in the untracked part
-of the stash, so the hook leaves it to the apply. When the name of the file on
-disk differs from the deleted path only in case, on a case-insensitive file
-system, the hook does not prepare the apply for it: the hook stops with the
-stash apply error, exits with code 2, and keeps the stash.
+of the stash, so the hook leaves it to the apply. The name of the file on disk
+can differ from the deleted path only in case, for example after
+`git rm --cached notes.txt` and a rename of the file to `Notes.txt`, or when the
+user creates `Old.txt` after `git mv old.txt new.txt`. On a case-insensitive
+file system the copy that the push wrote is that same file, so the hook handles
+it as a file with the same case. On a case-sensitive file system the two names
+are different files, and the hook leaves the path alone.
 
 The hook gives the staged paths back to Git and to the file system relative to
 the top of the work tree. A fix-mode hook run by hand from a subdirectory with
