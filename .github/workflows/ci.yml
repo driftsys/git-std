@@ -53,6 +53,8 @@ jobs:
       - run: cargo test --locked
         env:
           CARGO_BIN_EXE_git-std: ${{ github.workspace }}/target/debug/git-std
+      - name: Test that the tests ignore GIT_DIR
+        run: bash tools/bash_unit spec/environment/git_environment_test.sh
 
   windows-tool-resolution:
     name: Windows tool resolution
