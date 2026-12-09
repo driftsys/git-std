@@ -1,5 +1,117 @@
 # Changelog
 
+## [0.12.2] (2026-12-09)
+
+### Refactoring
+
+- **git-std:** split commit module below the file size limit ([#626])
+  ([702233d]), closes [#621]
+
+### Bug Fixes
+
+- **git-std:** handle a staged deletion whose file differs only in case ([#656])
+  ([6b8a012]), closes [#640]
+- **git-std:** make the directory case hint work from a subdirectory ([#657])
+  ([ecc9823]), closes [#652]
+- **git-std:** pass long path lists on stdin and narrow the first-commit warning
+  ([#653]) ([2ccbaa3]), closes [#641]
+- **git-std:** keep a staged link when its unstaged edit changes its type
+  ([#649]) ([1db066b]), closes [#646]
+- **git-std:** lint against the remote main in just verify ([#648]) ([485724c])
+- **git-std:** keep staged type changes through the fix-mode stash ([#644])
+  ([c6b901a]), closes [#633]
+- **git-std:** handle staged deletions, first commits and subdirectory runs in
+  fix mode ([#636]) ([af78f67]), closes [#632], [#634], [#638]
+- **git-std:** back up files a hook changes outside the staged set ([#631])
+  ([e05d6ad]), closes [#624]
+- **git-std:** resolve changelog edge cases for tag prefixes, ranges and custom
+  types ([#628]) ([ef49fde]), closes [#623]
+- **git-std:** keep unstaged edits out of the commit in fix-mode hooks ([#625])
+  ([236f592]), closes [#607]
+- **git-std:** write a changelog section for every released version ([#622])
+  ([05cdc6f]), fixes [#618]
+- **git-std:** read staged paths without quoting in the pre-commit stash dance
+  ([#614]) ([b7d1c78]), closes [#606], refs [#606]
+- **git-std:** stop the pre-commit stash dance early on a directory case
+  mismatch ([#613]) ([982e547]), closes [#609]
+- **git-std:** keep case-only renames through the pre-commit stash dance
+  ([#605]) ([cd08674]), closes [#604], refs [#604], [#604], [#604]
+- **release:** bind verification to the requested tag ([#602]) ([98a8ba4])
+- **git-std:** preserve merge state during fix hooks ([#600]) ([3a6db3f]),
+  closes [#591]
+
+### Features
+
+- **git-std:** add --allow-empty to git std commit ([#619]) ([2c0b033]), closes
+  [#617]
+
+### Documentation
+
+- **git-std:** name the case-swapping rename in restore_target_names ([#655])
+  ([b4e7d33]), closes [#650]
+- **git-std:** expect a short commit body in std-commit ([#643]) ([44a5a1b])
+
+[0.12.2]: https://github.com/driftsys/git-std/compare/v0.12.1...v0.12.2
+[702233d]: https://github.com/driftsys/git-std/commit/702233d
+[#626]: https://github.com/driftsys/git-std/issues/626
+[#621]: https://github.com/driftsys/git-std/issues/621
+[6b8a012]: https://github.com/driftsys/git-std/commit/6b8a012
+[#656]: https://github.com/driftsys/git-std/issues/656
+[#640]: https://github.com/driftsys/git-std/issues/640
+[ecc9823]: https://github.com/driftsys/git-std/commit/ecc9823
+[#657]: https://github.com/driftsys/git-std/issues/657
+[#652]: https://github.com/driftsys/git-std/issues/652
+[2ccbaa3]: https://github.com/driftsys/git-std/commit/2ccbaa3
+[#653]: https://github.com/driftsys/git-std/issues/653
+[#641]: https://github.com/driftsys/git-std/issues/641
+[1db066b]: https://github.com/driftsys/git-std/commit/1db066b
+[#649]: https://github.com/driftsys/git-std/issues/649
+[#646]: https://github.com/driftsys/git-std/issues/646
+[485724c]: https://github.com/driftsys/git-std/commit/485724c
+[#648]: https://github.com/driftsys/git-std/issues/648
+[c6b901a]: https://github.com/driftsys/git-std/commit/c6b901a
+[#644]: https://github.com/driftsys/git-std/issues/644
+[#633]: https://github.com/driftsys/git-std/issues/633
+[af78f67]: https://github.com/driftsys/git-std/commit/af78f67
+[#636]: https://github.com/driftsys/git-std/issues/636
+[#632]: https://github.com/driftsys/git-std/issues/632
+[#634]: https://github.com/driftsys/git-std/issues/634
+[#638]: https://github.com/driftsys/git-std/issues/638
+[e05d6ad]: https://github.com/driftsys/git-std/commit/e05d6ad
+[#631]: https://github.com/driftsys/git-std/issues/631
+[#624]: https://github.com/driftsys/git-std/issues/624
+[ef49fde]: https://github.com/driftsys/git-std/commit/ef49fde
+[#628]: https://github.com/driftsys/git-std/issues/628
+[#623]: https://github.com/driftsys/git-std/issues/623
+[236f592]: https://github.com/driftsys/git-std/commit/236f592
+[#625]: https://github.com/driftsys/git-std/issues/625
+[#607]: https://github.com/driftsys/git-std/issues/607
+[05cdc6f]: https://github.com/driftsys/git-std/commit/05cdc6f
+[#622]: https://github.com/driftsys/git-std/issues/622
+[#618]: https://github.com/driftsys/git-std/issues/618
+[b7d1c78]: https://github.com/driftsys/git-std/commit/b7d1c78
+[#614]: https://github.com/driftsys/git-std/issues/614
+[#606]: https://github.com/driftsys/git-std/issues/606
+[982e547]: https://github.com/driftsys/git-std/commit/982e547
+[#613]: https://github.com/driftsys/git-std/issues/613
+[#609]: https://github.com/driftsys/git-std/issues/609
+[cd08674]: https://github.com/driftsys/git-std/commit/cd08674
+[#605]: https://github.com/driftsys/git-std/issues/605
+[#604]: https://github.com/driftsys/git-std/issues/604
+[98a8ba4]: https://github.com/driftsys/git-std/commit/98a8ba4
+[#602]: https://github.com/driftsys/git-std/issues/602
+[3a6db3f]: https://github.com/driftsys/git-std/commit/3a6db3f
+[#600]: https://github.com/driftsys/git-std/issues/600
+[#591]: https://github.com/driftsys/git-std/issues/591
+[2c0b033]: https://github.com/driftsys/git-std/commit/2c0b033
+[#619]: https://github.com/driftsys/git-std/issues/619
+[#617]: https://github.com/driftsys/git-std/issues/617
+[b4e7d33]: https://github.com/driftsys/git-std/commit/b4e7d33
+[#655]: https://github.com/driftsys/git-std/issues/655
+[#650]: https://github.com/driftsys/git-std/issues/650
+[44a5a1b]: https://github.com/driftsys/git-std/commit/44a5a1b
+[#643]: https://github.com/driftsys/git-std/issues/643
+
 ## [0.12.1] (2026-11-15)
 
 ### Bug Fixes
