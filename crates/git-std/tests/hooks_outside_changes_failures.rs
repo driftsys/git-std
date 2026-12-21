@@ -132,6 +132,12 @@ fn assert_keeps_stash(arms: &str) {
         stderr.contains(&format!("`git stash show -p {sha}`")),
         "no command to show the stash: {stderr}"
     );
+    assert!(
+        stderr.contains(&format!(
+            "untracked files are in `{sha}^3` (`git show {sha}^3`)"
+        )),
+        "no command to show the untracked files: {stderr}"
+    );
     assert_eq!(
         git(dir.path(), &["show", &format!("{sha}^3:notes.txt")]),
         "my notes"
@@ -181,6 +187,34 @@ fn failed_untracked_comparison_keeps_the_stash() {
     assert_keeps_stash(&fail(&format!(
         "\"{COMPARE}diff --name-only -z --no-renames\""
     )));
+}
+
+/// The JSON error of a failed backup names the stash and the command that
+/// shows it, and the hook exits with code 2.
+#[test]
+fn json_failed_backup_names_the_kept_stash() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path());
+    let tools = git_wrapper(&fail("\"update-ref --create-reflog \"*"));
+
+    let output = run_hook(dir.path(), &tools, "json");
+
+    assert_eq!(output.status.code(), Some(2));
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let message = document["diagnostics"][0]["message"].as_str().unwrap();
+    let sha = stash_top(dir.path());
+    assert!(
+        message.contains("failed to save the fix-mode backup"),
+        "{message}"
+    );
+    assert!(
+        message.contains(&format!("the fix-mode stash ({sha}) is kept")),
+        "{message}"
+    );
+    assert!(
+        message.contains(&format!("`git stash show -p {sha}`")),
+        "{message}"
+    );
 }
 
 #[test]

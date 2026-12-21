@@ -188,6 +188,66 @@ fn command_staging_unchanged_edited_file_reports_it_as_staged() {
     assert!(stash_list(dir.path()).is_empty(), "stash left: {stderr}");
 }
 
+/// A command that removes a clean file from the index stages a deletion,
+/// so the file is reported as staged by the command.
+#[test]
+fn command_removing_file_from_index_reports_it_as_staged() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path(), "~ git rm --cached --quiet clean.txt\n");
+
+    let stderr = run_hook_ok(dir.path());
+
+    assert!(
+        stderr.contains("warning: clean.txt: staged by a hook command"),
+        "removed file not reported: {stderr}"
+    );
+    assert!(
+        !stderr.contains(NOT_STAGED),
+        "reported as not staged: {stderr}"
+    );
+}
+
+/// A submodule pointer that a command stages is a staged change, so it is
+/// reported. The entry is written with `git update-index`, so no submodule
+/// checkout is needed.
+#[test]
+fn command_staging_submodule_pointer_reports_it_as_staged() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(
+        dir.path(),
+        "~ git update-index --add --cacheinfo \"160000,$(git rev-parse HEAD),sub\"\n",
+    );
+
+    let stderr = run_hook_ok(dir.path());
+
+    assert!(
+        stderr.contains("warning: sub: staged by a hook command"),
+        "submodule pointer not reported: {stderr}"
+    );
+}
+
+/// The warnings for files changed but not staged come before the warnings
+/// for files that a command staged.
+#[test]
+fn not_staged_warnings_come_before_staged_warnings() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(
+        dir.path(),
+        "~ git add tracked.txt && echo changed > clean.txt\n",
+    );
+    std::fs::write(dir.path().join("tracked.txt"), "my edit\n").unwrap();
+
+    let stderr = run_hook_ok(dir.path());
+
+    let not_staged = stderr
+        .find(&format!("clean.txt: {NOT_STAGED}"))
+        .unwrap_or_else(|| panic!("changed file not reported: {stderr}"));
+    let staged = stderr
+        .find("tracked.txt: staged by a hook command")
+        .unwrap_or_else(|| panic!("staged file not reported: {stderr}"));
+    assert!(not_staged < staged, "wrong order: {stderr}");
+}
+
 /// The backup is saved only when the same file was both changed by a command
 /// and edited by the user. An edit of one file and a change of another file
 /// leave both copies outside the stash, so the stash is dropped.
