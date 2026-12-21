@@ -207,12 +207,34 @@ fn command_removing_file_from_index_reports_it_as_staged() {
     );
 }
 
+/// A command that deletes a clean file with `git rm` stages the deletion, so
+/// the file is reported as staged by the command.
+#[test]
+fn command_deleting_file_with_git_rm_reports_it_as_staged() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path(), "~ git rm --quiet clean.txt\n");
+
+    let stderr = run_hook_ok(dir.path());
+
+    assert!(
+        stderr.contains("warning: clean.txt: staged by a hook command"),
+        "deleted file not reported: {stderr}"
+    );
+    assert!(
+        !stderr.contains(NOT_STAGED),
+        "reported as not staged: {stderr}"
+    );
+}
+
 /// A submodule pointer that a command stages is a staged change, so it is
-/// reported. The entry is written with `git update-index`, so no submodule
-/// checkout is needed.
+/// reported, also when the user's configuration ignores submodules in diffs.
+/// The entry is written with `git update-index`, so no submodule checkout is
+/// needed.
 #[test]
 fn command_staging_submodule_pointer_reports_it_as_staged() {
     let dir = tempfile::tempdir().unwrap();
+    git(dir.path(), &["init"]);
+    git(dir.path(), &["config", "diff.ignoreSubmodules", "all"]);
     init_repo(
         dir.path(),
         "~ git update-index --add --cacheinfo \"160000,$(git rev-parse HEAD),sub\"\n",
@@ -227,23 +249,23 @@ fn command_staging_submodule_pointer_reports_it_as_staged() {
 }
 
 /// The warnings for files changed but not staged come before the warnings
-/// for files that a command staged.
+/// for files that a command staged. The staged file sorts first by name, so
+/// a report sorted by path would fail.
 #[test]
 fn not_staged_warnings_come_before_staged_warnings() {
     let dir = tempfile::tempdir().unwrap();
     init_repo(
         dir.path(),
-        "~ git add tracked.txt && echo changed > clean.txt\n",
+        "~ echo changed > tracked.txt && echo changed > clean.txt && git add clean.txt\n",
     );
-    std::fs::write(dir.path().join("tracked.txt"), "my edit\n").unwrap();
 
     let stderr = run_hook_ok(dir.path());
 
     let not_staged = stderr
-        .find(&format!("clean.txt: {NOT_STAGED}"))
+        .find(&format!("tracked.txt: {NOT_STAGED}"))
         .unwrap_or_else(|| panic!("changed file not reported: {stderr}"));
     let staged = stderr
-        .find("tracked.txt: staged by a hook command")
+        .find("clean.txt: staged by a hook command")
         .unwrap_or_else(|| panic!("staged file not reported: {stderr}"));
     assert!(not_staged < staged, "wrong order: {stderr}");
 }

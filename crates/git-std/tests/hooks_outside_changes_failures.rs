@@ -208,6 +208,11 @@ fn json_failed_backup_names_the_kept_stash() {
         "{message}"
     );
     assert!(
+        message.contains(&format!("untracked files are in `{sha}^3`")),
+        "{message}"
+    );
+    assert!(document.get("backup").is_none(), "{document}");
+    assert!(
         message.contains(&format!("the fix-mode stash ({sha}) is kept")),
         "{message}"
     );
