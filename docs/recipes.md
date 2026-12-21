@@ -342,10 +342,13 @@ formatter changes the lines that an unstaged edit touches, the
 hook stops, restores your changes, and names a patch file that
 holds the edit.
 
-When a command changes a file outside the staged set, the hook prints
-`warning: <file>: changed by a hook command but not staged`. If the original
-content of that file exists only in the hook's stash, the hook saves it in
-`refs/git-std/backup` and prints the `git restore` command that recovers it.
+When a command changes a file outside the staged set and does not stage it, the
+hook prints `warning: <file>: changed by a hook command but not staged`. When a
+command stages a file that you did not stage, for example with `git add`, the
+hook prints `warning: <file>: staged by a hook command`. In both cases, if the
+command changed the file and its original content exists only in the hook's
+stash, the hook saves it in `refs/git-std/backup` and prints the `git restore`
+command that recovers it.
 
 `.githooks/pre-commit.hooks`:
 
