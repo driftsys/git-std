@@ -144,6 +144,33 @@ fn assert_keeps_stash(arms: &str) {
     );
 }
 
+/// When the stash has no commit for untracked files, which older Git versions
+/// do not create, the error does not name one. The wrapper answers that the
+/// commit does not exist.
+#[test]
+fn failed_comparison_without_untracked_part_names_none() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path());
+    let tools = git_wrapper(&format!(
+        "\"rev-parse --verify --quiet \"*\"^3\") exit 1;;\n{}",
+        fail(&format!("\"{COMPARE}diff --cached \"*"))
+    ));
+
+    let output = run_hook(dir.path(), &tools, "text");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    let sha = stash_top(dir.path());
+    assert!(
+        stderr.contains(&format!("`git stash show -p {sha}`")),
+        "no command to show the stash: {stderr}"
+    );
+    assert!(
+        !stderr.contains("untracked files are in"),
+        "names a commit for untracked files: {stderr}"
+    );
+}
+
 #[test]
 fn failed_tracked_comparison_keeps_the_stash() {
     // The comparison of the tracked files ends with the stash commit alone;
@@ -189,8 +216,9 @@ fn failed_untracked_comparison_keeps_the_stash() {
     )));
 }
 
-/// The JSON error of a failed backup names the stash and the command that
-/// shows it, and the hook exits with code 2.
+/// The JSON error of a failed backup names the stash, the command that shows
+/// it and the commit that holds untracked files, has no `backup` field, and
+/// the hook exits with code 2.
 #[test]
 fn json_failed_backup_names_the_kept_stash() {
     let dir = tempfile::tempdir().unwrap();

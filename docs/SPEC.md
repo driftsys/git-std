@@ -992,25 +992,25 @@ days by default), and the latest backup stays until the next one replaces it.
 Otherwise the hook drops the stash, because HEAD holds the original content.
 Saving a backup does not change the exit code of the hook. When the comparison
 or the backup fails, the hook keeps the stash in the stash list, names it in the
-error with the `git stash show -p <sha>` command and the `<sha>^3` commit that
-holds untracked files, and exits with code 2. When the hook cannot drop the
-stash after it saved the backup, it exits with code 2, and the error names the
-backup and the `git restore` command; the JSON output is then an error document
-without a `backup` field. The hook also keeps and names the stash when it cannot
-restage the files after the commands ran, because a command can have changed an
-untracked file or an unstaged edit whose only copy is in the stash. Ignored
-files are not stashed and not compared. In a repository without a commit (unborn
-HEAD) the hook makes no stash, so it does not compare or protect untracked files
-or intent-to-add entries (`git add -N`). The unstaged edits of staged files are
-saved as described above, and before the first commit every tracked file is
-staged. When a fix-mode command runs in such a repository, and the work tree has
-an untracked file that is not ignored or an intent-to-add entry, the hook prints
-`warning: fix mode cannot back up untracked or intent-to-add files before the
-first commit; a command that changes one changes it permanently` once, before
-the commands run. A fix-mode command runs when it has no glob or its glob
-matches a staged file; when every fix-mode command is skipped by its glob, the
-hook prints no warning. JSON output does not print it, and the warning does not
-change the exit code.
+error with the `git stash show -p <sha>` command and, when the stash has one,
+the `<sha>^3` commit that holds untracked files, and exits with code 2. When the
+hook cannot drop the stash after it saved the backup, it exits with code 2, and
+the error names the backup and the `git restore` command; the JSON output is
+then an error document without a `backup` field. The hook also keeps and names
+the stash when it cannot restage the files after the commands ran, because a
+command can have changed an untracked file or an unstaged edit whose only copy
+is in the stash. Ignored files are not stashed and not compared. In a repository
+without a commit (unborn HEAD) the hook makes no stash, so it does not compare
+or protect untracked files or intent-to-add entries (`git add -N`). The unstaged
+edits of staged files are saved as described above, and before the first commit
+every tracked file is staged. When a fix-mode command runs in such a repository,
+and the work tree has an untracked file that is not ignored or an intent-to-add
+entry, the hook prints `warning: fix mode cannot back up untracked or
+intent-to-add files before the first commit; a command that changes one changes
+it permanently` once, before the commands run. A fix-mode command runs when it
+has no glob or its glob matches a staged file; when every fix-mode command is
+skipped by its glob, the hook prints no warning. JSON output does not print it,
+and the warning does not change the exit code.
 
 A path can be staged as deleted while its file is still in the work tree, for
 example after `git rm --cached <file>`, or when the user creates a new file at

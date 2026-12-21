@@ -224,6 +224,8 @@ fn command_deleting_file_with_git_rm_reports_it_as_staged() {
         !stderr.contains(NOT_STAGED),
         "reported as not staged: {stderr}"
     );
+    assert_eq!(backup(dir.path()), None, "unexpected backup: {stderr}");
+    assert!(stash_list(dir.path()).is_empty(), "stash left: {stderr}");
 }
 
 /// A submodule pointer that a command stages is a staged change, so it is
@@ -246,6 +248,67 @@ fn command_staging_submodule_pointer_reports_it_as_staged() {
         stderr.contains("warning: sub: staged by a hook command"),
         "submodule pointer not reported: {stderr}"
     );
+}
+
+/// A submodule pointer that a command changes without staging it is not
+/// reported: the work tree comparison ignores submodules.
+#[test]
+fn command_moving_unstaged_submodule_pointer_gives_no_warning() {
+    let upstream = tempfile::tempdir().unwrap();
+    git(upstream.path(), &["init", "--quiet"]);
+    git(
+        upstream.path(),
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@test.com",
+            "commit",
+            "--quiet",
+            "--allow-empty",
+            "-m",
+            "initial",
+        ],
+    );
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(
+        dir.path(),
+        "~ git -C sub -c user.name=Test -c user.email=test@test.com commit --quiet --allow-empty -m moved\n",
+    );
+    git(
+        dir.path(),
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "--quiet",
+            upstream.path().to_str().unwrap(),
+            "sub",
+        ],
+    );
+    git(
+        dir.path(),
+        &[
+            "commit",
+            "--quiet",
+            "-m",
+            "submodule",
+            "--",
+            ".gitmodules",
+            "sub",
+        ],
+    );
+    let before = git(dir.path(), &["rev-parse", "HEAD:sub"]);
+
+    let stderr = run_hook_ok(dir.path());
+
+    assert_ne!(
+        git(dir.path(), &["-C", "sub", "rev-parse", "HEAD"]),
+        before,
+        "the command did not move the submodule: {stderr}"
+    );
+    assert!(!stderr.contains("warning"), "unexpected warning: {stderr}");
 }
 
 /// The warnings for files changed but not staged come before the warnings
