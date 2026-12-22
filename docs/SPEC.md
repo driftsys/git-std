@@ -971,15 +971,18 @@ the stash commit. Git does the comparison, so a changed symbolic link target or
 file mode counts as a change, and file names are compared as raw bytes. The hook
 prints `warning: <file>: changed by a hook command but not staged` for each
 changed file that no command staged. A command can also stage a file that was
-not staged, for example with `git add`. The hook compares the index with the
-index that its stash recorded, and prints `warning: <file>: staged by a hook
-command` for such a file, whether or not the command also changed it. The hook
-prints neither warning for any other file. A path staged as deleted is compared
-only when it is untracked, because on a case-insensitive file system the stash
-records the source of a case-only rename as present. When the stash holds the
-only copy of the original content of a changed file, because that file had an
-unstaged edit or was untracked, the hook saves the stash commit as
-`refs/git-std/backup`, with a reflog entry, and then drops the stash, so a
+not staged, for example with `git add`, or stage the removal of a file, for
+example with `git rm --cached`. The hook compares the index with the index that
+its stash recorded, and prints `warning: <file>: staged by a hook command` for
+such a file, whether or not the command also changed it. This includes a
+submodule pointer that a command stages, whatever the `diff.ignoreSubmodules`
+setting. A submodule pointer that a command changes without staging it is not
+reported. The hook prints neither warning for any other file. A path staged as
+deleted is compared only when it is untracked, because on a case-insensitive
+file system the stash records the source of a case-only rename as present. When
+the stash holds the only copy of the original content of a changed file, because
+that file had an unstaged edit or was untracked, the hook saves the stash commit
+as `refs/git-std/backup`, with a reflog entry, and then drops the stash, so a
 command that formats the whole work tree does not add an entry to `git stash
 list` on every commit. The hook prints the backup SHA and the `git restore
 --source=<sha>` command, with `<sha>^3` for an untracked file, and the JSON
@@ -989,9 +992,10 @@ days by default), and the latest backup stays until the next one replaces it.
 Otherwise the hook drops the stash, because HEAD holds the original content.
 Saving a backup does not change the exit code of the hook. When the comparison
 or the backup fails, the hook keeps the stash in the stash list, names it in the
-error with the `git stash show -p <sha>` command, and exits with code 2. When
-the hook cannot drop the stash after it saved the backup, it exits with code 2,
-and the error names the backup and the `git restore` command; the JSON output is
+error with the `git stash show -p <sha>` command and, when the stash has one,
+the `<sha>^3` commit that holds untracked files, and exits with code 2. When the
+hook cannot drop the stash after it saved the backup, it exits with code 2, and
+the error names the backup and the `git restore` command; the JSON output is
 then an error document without a `backup` field. The hook also keeps and names
 the stash when it cannot restage the files after the commands ran, because a
 command can have changed an untracked file or an unstaged edit whose only copy

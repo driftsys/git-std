@@ -132,9 +132,42 @@ fn assert_keeps_stash(arms: &str) {
         stderr.contains(&format!("`git stash show -p {sha}`")),
         "no command to show the stash: {stderr}"
     );
+    assert!(
+        stderr.contains(&format!(
+            "untracked files are in `{sha}^3` (`git show {sha}^3`)"
+        )),
+        "no command to show the untracked files: {stderr}"
+    );
     assert_eq!(
         git(dir.path(), &["show", &format!("{sha}^3:notes.txt")]),
         "my notes"
+    );
+}
+
+/// When the stash has no commit for untracked files, which older Git versions
+/// do not create, the error does not name one. The wrapper answers that the
+/// commit does not exist.
+#[test]
+fn failed_comparison_without_untracked_part_names_none() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path());
+    let tools = git_wrapper(&format!(
+        "\"rev-parse --verify --quiet \"*\"^3\") exit 1;;\n{}",
+        fail(&format!("\"{COMPARE}diff --cached \"*"))
+    ));
+
+    let output = run_hook(dir.path(), &tools, "text");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    let sha = stash_top(dir.path());
+    assert!(
+        stderr.contains(&format!("`git stash show -p {sha}`")),
+        "no command to show the stash: {stderr}"
+    );
+    assert!(
+        !stderr.contains("untracked files are in"),
+        "names a commit for untracked files: {stderr}"
     );
 }
 
@@ -181,6 +214,40 @@ fn failed_untracked_comparison_keeps_the_stash() {
     assert_keeps_stash(&fail(&format!(
         "\"{COMPARE}diff --name-only -z --no-renames\""
     )));
+}
+
+/// The JSON error of a failed backup names the stash, the command that shows
+/// it and the commit that holds untracked files, has no `backup` field, and
+/// the hook exits with code 2.
+#[test]
+fn json_failed_backup_names_the_kept_stash() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path());
+    let tools = git_wrapper(&fail("\"update-ref --create-reflog \"*"));
+
+    let output = run_hook(dir.path(), &tools, "json");
+
+    assert_eq!(output.status.code(), Some(2));
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let message = document["diagnostics"][0]["message"].as_str().unwrap();
+    let sha = stash_top(dir.path());
+    assert!(
+        message.contains("failed to save the fix-mode backup"),
+        "{message}"
+    );
+    assert!(
+        message.contains(&format!("untracked files are in `{sha}^3`")),
+        "{message}"
+    );
+    assert!(document.get("backup").is_none(), "{document}");
+    assert!(
+        message.contains(&format!("the fix-mode stash ({sha}) is kept")),
+        "{message}"
+    );
+    assert!(
+        message.contains(&format!("`git stash show -p {sha}`")),
+        "{message}"
+    );
 }
 
 #[test]

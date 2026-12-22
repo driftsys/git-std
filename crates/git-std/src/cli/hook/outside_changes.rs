@@ -94,20 +94,36 @@ pub(super) fn settle(
 }
 
 /// The error message for a failure that keeps the stash in the stash list,
-/// with the command that shows its content.
+/// with the commands that show its content. `git stash show` does not show
+/// untracked files, and its `--include-untracked` option needs Git 2.32, so
+/// the message names the commit that holds them, when the stash has one.
+/// Recent Git versions create that commit even without untracked files. When
+/// Git cannot tell, the message names it anyway.
 fn kept_stash(message: &str, stash_sha: &str) -> String {
-    format!(
+    let untracked = format!("{stash_sha}^3");
+    let mut text = format!(
         "{message}; the fix-mode stash ({stash_sha}) is kept — inspect it with \
          `git stash show -p {stash_sha}`"
-    )
+    );
+    if has_revision(&untracked).unwrap_or(true) {
+        text.push_str(&format!(
+            "; untracked files are in `{untracked}` (`git show {untracked}`)"
+        ));
+    }
+    text
 }
 
 /// Warn about each file that a command changed or staged outside the staged
 /// set. A file that a command staged is reported as staged, whether or not
 /// the command also changed it.
 fn report(inspection: &Inspection) {
+    let staged_by_command: HashSet<&[u8]> = inspection
+        .staged_by_command
+        .iter()
+        .map(Vec::as_slice)
+        .collect();
     for path in &inspection.changed {
-        if !inspection.staged_by_command.contains(path) {
+        if !staged_by_command.contains(path.as_slice()) {
             ui::warning(&format!(
                 "{}: changed by a hook command but not staged",
                 String::from_utf8_lossy(path)
@@ -191,7 +207,9 @@ fn inspect(
     let mut changed = tracked;
 
     // Files that a command staged: the index against the index that the stash
-    // recorded.
+    // recorded. Submodules are compared too, whatever the user's
+    // `diff.ignoreSubmodules` setting: a submodule pointer that a command
+    // staged goes into the commit like any other staged change.
     let staged_by_command = outside(
         git_paths(
             &[
@@ -200,7 +218,7 @@ fn inspect(
                 "--name-only",
                 "-z",
                 "--no-renames",
-                "--ignore-submodules",
+                "--ignore-submodules=none",
                 &format!("{stash_sha}^2"),
             ],
             None,

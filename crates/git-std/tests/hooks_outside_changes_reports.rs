@@ -188,6 +188,151 @@ fn command_staging_unchanged_edited_file_reports_it_as_staged() {
     assert!(stash_list(dir.path()).is_empty(), "stash left: {stderr}");
 }
 
+/// A command that removes a clean file from the index stages a deletion,
+/// so the file is reported as staged by the command.
+#[test]
+fn command_removing_file_from_index_reports_it_as_staged() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path(), "~ git rm --cached --quiet clean.txt\n");
+
+    let stderr = run_hook_ok(dir.path());
+
+    assert!(
+        stderr.contains("warning: clean.txt: staged by a hook command"),
+        "removed file not reported: {stderr}"
+    );
+    assert!(
+        !stderr.contains(NOT_STAGED),
+        "reported as not staged: {stderr}"
+    );
+}
+
+/// A command that deletes a clean file with `git rm` stages the deletion, so
+/// the file is reported as staged by the command.
+#[test]
+fn command_deleting_file_with_git_rm_reports_it_as_staged() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(dir.path(), "~ git rm --quiet clean.txt\n");
+
+    let stderr = run_hook_ok(dir.path());
+
+    assert!(
+        stderr.contains("warning: clean.txt: staged by a hook command"),
+        "deleted file not reported: {stderr}"
+    );
+    assert!(
+        !stderr.contains(NOT_STAGED),
+        "reported as not staged: {stderr}"
+    );
+    assert_eq!(backup(dir.path()), None, "unexpected backup: {stderr}");
+    assert!(stash_list(dir.path()).is_empty(), "stash left: {stderr}");
+}
+
+/// A submodule pointer that a command stages is a staged change, so it is
+/// reported, also when the user's configuration ignores submodules in diffs.
+/// The entry is written with `git update-index`, so no submodule checkout is
+/// needed.
+#[test]
+fn command_staging_submodule_pointer_reports_it_as_staged() {
+    let dir = tempfile::tempdir().unwrap();
+    git(dir.path(), &["init"]);
+    git(dir.path(), &["config", "diff.ignoreSubmodules", "all"]);
+    init_repo(
+        dir.path(),
+        "~ git update-index --add --cacheinfo \"160000,$(git rev-parse HEAD),sub\"\n",
+    );
+
+    let stderr = run_hook_ok(dir.path());
+
+    assert!(
+        stderr.contains("warning: sub: staged by a hook command"),
+        "submodule pointer not reported: {stderr}"
+    );
+}
+
+/// A submodule pointer that a command changes without staging it is not
+/// reported: the work tree comparison ignores submodules.
+#[test]
+fn command_moving_unstaged_submodule_pointer_gives_no_warning() {
+    let upstream = tempfile::tempdir().unwrap();
+    git(upstream.path(), &["init", "--quiet"]);
+    git(
+        upstream.path(),
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@test.com",
+            "commit",
+            "--quiet",
+            "--allow-empty",
+            "-m",
+            "initial",
+        ],
+    );
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(
+        dir.path(),
+        "~ git -C sub -c user.name=Test -c user.email=test@test.com commit --quiet --allow-empty -m moved\n",
+    );
+    git(
+        dir.path(),
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "--quiet",
+            upstream.path().to_str().unwrap(),
+            "sub",
+        ],
+    );
+    git(
+        dir.path(),
+        &[
+            "commit",
+            "--quiet",
+            "-m",
+            "submodule",
+            "--",
+            ".gitmodules",
+            "sub",
+        ],
+    );
+    let before = git(dir.path(), &["rev-parse", "HEAD:sub"]);
+
+    let stderr = run_hook_ok(dir.path());
+
+    assert_ne!(
+        git(dir.path(), &["-C", "sub", "rev-parse", "HEAD"]),
+        before,
+        "the command did not move the submodule: {stderr}"
+    );
+    assert!(!stderr.contains("warning"), "unexpected warning: {stderr}");
+}
+
+/// The warnings for files changed but not staged come before the warnings
+/// for files that a command staged. The staged file sorts first by name, so
+/// a report sorted by path would fail.
+#[test]
+fn not_staged_warnings_come_before_staged_warnings() {
+    let dir = tempfile::tempdir().unwrap();
+    init_repo(
+        dir.path(),
+        "~ echo changed > tracked.txt && echo changed > clean.txt && git add clean.txt\n",
+    );
+
+    let stderr = run_hook_ok(dir.path());
+
+    let not_staged = stderr
+        .find(&format!("tracked.txt: {NOT_STAGED}"))
+        .unwrap_or_else(|| panic!("changed file not reported: {stderr}"));
+    let staged = stderr
+        .find("clean.txt: staged by a hook command")
+        .unwrap_or_else(|| panic!("staged file not reported: {stderr}"));
+    assert!(not_staged < staged, "wrong order: {stderr}");
+}
+
 /// The backup is saved only when the same file was both changed by a command
 /// and edited by the user. An edit of one file and a change of another file
 /// leave both copies outside the stash, so the stash is dropped.
