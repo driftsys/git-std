@@ -785,7 +785,8 @@ format and sigils as git hooks (see §2.6).
   its first positional argument (`$1`).
 - In monorepo mode, each hook runs once for the whole bump, not once for each
   package. `post-version` receives the root version. When only packages get a new
-  version, it receives no argument.
+  version, it receives no argument, and `post-changelog` runs after only the package
+  changelogs are written.
 - Hook names do not collide with standard git hook names,
   so `git std hook list` / `enable` / `disable` work for
   bump hooks too.

@@ -254,6 +254,7 @@ pub enum Command {
     ///
     ///   pre-bump            gate before version detection — abort to cancel
     ///   post-version        runs after version files are updated ($1 = new version)
+    ///                       (monorepo: $1 = root version, or empty if it is unchanged)
     ///   post-changelog      runs after CHANGELOG.md is written
     ///   post-bump           runs after commit + tag (use for publish, notify)
     ///
