@@ -1083,6 +1083,10 @@ valid UTF-8: the hook stops with an error before it changes anything.
 | `commit-msg` | Fail fast | Reject bad messages immediately |
 | _(other)_    | Collect   | Safe default                    |
 
+The table is for `git std hook run`, which also runs the bootstrap hook. During
+`git std bump`, a lifecycle hook stops at the first failing command that is not
+advisory (`?`), and the bump exits with an error.
+
 **Exit code:** `0` if all non-advisory commands passed, `1` otherwise.
 
 **Output (collect mode):**
