@@ -253,6 +253,155 @@ fn a_dependency_entry_without_a_version_gives_no_warning() {
     );
 }
 
+/// A member that keeps its version keeps its dependency entry too.
+#[test]
+fn an_unpublished_member_that_is_not_a_package_keeps_its_version() {
+    let config = "monorepo = true\n[[packages]]\nname = \"a\"\npath = \"crates/a\"\n";
+    let b = format!("{CARGO_B}publish = false\n");
+    let files = cargo(&[(".git-std.toml", config), ("crates/b/Cargo.toml", &b)]);
+    let repo = repository(&files, "feat!: change", &BOTH);
+
+    bump(repo.path(), &[]);
+
+    let manifest = versions(repo.path(), "crates/b/Cargo.toml");
+    assert_eq!(manifest, ["version = \"2.0.0\""]);
+    assert_eq!(
+        versions(repo.path(), "Cargo.toml"),
+        [
+            "a = { path = \"crates/a\", version = \"2.0.0\" }",
+            "b = { path = \"crates/b\", version = \"2.0.0\" }"
+        ]
+    );
+}
+
+#[test]
+fn the_entry_of_a_crate_outside_the_workspace_does_not_change() {
+    let entry = "v = { path = \"vendor/v\", version = \"0.4.0\" }";
+    let root =
+        format!("{CARGO_ROOT}{entry}\n").replace("resolver", "exclude = [\"vendor\"]\nresolver");
+    let files = cargo(&[
+        ("Cargo.toml", &root),
+        (
+            "vendor/v/Cargo.toml",
+            "[package]\nname = \"v\"\nversion = \"0.4.0\"\n",
+        ),
+    ]);
+    let repo = repository(&files, "feat: add", &BOTH);
+
+    bump(repo.path(), &[]);
+
+    assert_eq!(versions(repo.path(), "Cargo.toml")[2], entry);
+}
+
+/// The entry of an inheriting package changes exactly when the root does,
+/// whether or not the package gets a new version.
+#[test]
+fn the_entry_of_an_inheriting_package_follows_only_the_root() {
+    let config = "monorepo = true\n[[packages]]\nname = \"b\"\npath = \"crates/b\"\n\
+        scheme = \"calver\"\n";
+    let root = CARGO_ROOT.replace("\"2.0.0\"", "\"3.0.0\"")
+        + "\n[workspace.package]\nversion = \"3.0.0\"\n";
+    let b = CARGO_B.replace("version = \"2.0.0\"", "version.workspace = true");
+    let files = cargo(&[
+        (".git-std.toml", config),
+        ("Cargo.toml", &root),
+        ("crates/b/Cargo.toml", &b),
+    ]);
+    let cases = [
+        ("feat: add", "README.md", "3.1.0"),
+        ("chore: change", "crates/b/change", "3.0.0"),
+    ];
+    for (commit, changed, version) in cases {
+        let repo = repository(&files, commit, &[changed]);
+
+        bump(repo.path(), &[]);
+
+        let entries = versions(repo.path(), "Cargo.toml");
+        let b = format!("b = {{ path = \"crates/b\", version = \"{version}\" }}");
+        assert_eq!(entries[1], b, "{commit}");
+        assert_eq!(entries[2], format!("version = \"{version}\""), "{commit}");
+    }
+}
+
+#[test]
+fn a_dependency_path_can_have_another_spelling() {
+    let root = CARGO_ROOT.replace("path = \"crates/a\"", "path = \"crates/b/../a\"");
+    let repo = repository(&cargo(&[("Cargo.toml", &root)]), "feat: add", &BOTH);
+
+    bump(repo.path(), &[]);
+
+    let entries = versions(repo.path(), "Cargo.toml");
+    let a = "a = { path = \"crates/b/../a\", version = \"1.1.0\" }";
+    assert_eq!(entries[0], a);
+}
+
+/// The root of the repository can be a package too. Its bump must not change
+/// the other packages.
+#[test]
+fn a_package_in_the_repository_root_leaves_the_others_alone() {
+    let config = "monorepo = true\n[[packages]]\nname = \"r\"\npath = \".\"\n\
+        [[packages]]\nname = \"a\"\npath = \"crates/a\"\n\
+        [[packages]]\nname = \"b\"\npath = \"crates/b\"\n";
+    let files = cargo(&[(".git-std.toml", config)]);
+    let repo = repository(&files, "feat: add", &["crates/a/change"]);
+
+    bump(repo.path(), &[]);
+
+    let b = versions(repo.path(), "crates/b/Cargo.toml");
+    assert_eq!(b, ["version = \"2.0.0\""]);
+    let entries = versions(repo.path(), "Cargo.toml");
+    let entry = "b = { path = \"crates/b\", version = \"2.0.0\" }";
+    assert_eq!(entries[1], entry);
+}
+
+#[test]
+fn the_output_names_the_versions_that_are_written() {
+    // An entry in this form is not updated.
+    let table = "[workspace]\nmembers = [\"crates/*\"]\nresolver = \"2\"\n\n\
+        [workspace.dependencies.a]\npath = \"crates/a\"\nversion = \"1.0.0\"\n";
+    let repo = repository(&cargo(&[("Cargo.toml", table)]), "feat: add", &BOTH);
+    let printed = bump(repo.path(), &[]);
+    assert!(printed.contains("a: version not updated"), "{printed}");
+    assert!(printed.contains("a = { version = \"1.1.0\""), "{printed}");
+
+    // Only the entries change in this root manifest, not to the root version.
+    for (commit, config) in [
+        ("feat: add", ""),
+        ("chore: change", "scheme = \"calver\"\n"),
+    ] {
+        let config =
+            format!("monorepo = true\n[[packages]]\nname = \"a\"\npath = \"crates/a\"\n{config}");
+        let files = cargo(&[(".git-std.toml", &config)]);
+        let repo = repository(&files, commit, &["crates/a/change"]);
+        let printed = bump(repo.path(), &[]);
+        let line = printed
+            .lines()
+            .find(|line| line.trim_start().starts_with("Cargo.toml "));
+        let line = line.unwrap_or_else(|| panic!("no line for the root manifest: {printed}"));
+        assert!(line.ends_with("[workspace.dependencies] updated"), "{line}");
+    }
+}
+
+/// Without `monorepo`, a `VERSION` file is used if no manifest has a version.
+#[test]
+fn a_single_package_bump_still_falls_back_to_a_version_file() {
+    let unpublished = |manifest: &str| format!("{manifest}publish = false\n");
+    let (a, b) = (unpublished(CARGO_A), unpublished(CARGO_B));
+    let files = cargo(&[
+        (".git-std.toml", ""),
+        ("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n"),
+        ("crates/a/Cargo.toml", &a),
+        ("crates/b/Cargo.toml", &b),
+        ("VERSION", "3.0.0\n"),
+    ]);
+    let repo = repository(&files, "feat: add", &BOTH);
+
+    bump(repo.path(), &[]);
+
+    let released = git(repo.path(), &["show", "v3.1.0:VERSION"]);
+    assert_eq!(released.trim(), "3.1.0");
+}
+
 #[test]
 fn npm_and_deno_packages_get_the_version_of_their_tag() {
     for (manifest, members) in [("package.json", "workspaces"), ("deno.json", "workspace")] {
