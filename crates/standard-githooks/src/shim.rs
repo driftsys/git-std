@@ -161,6 +161,21 @@ mod tests {
     }
 
     #[test]
+    fn generic_templates_explain_git_arguments() {
+        for hook in KNOWN_HOOKS {
+            if matches!(*hook, "pre-commit" | "pre-push") {
+                continue;
+            }
+            let template = generate_hooks_template(hook);
+            assert!(
+                template.contains("# $@ contains the arguments provided by Git.\n"),
+                "{hook}: {template}"
+            );
+            assert!(!template.contains("staged files"), "{hook}: {template}");
+        }
+    }
+
+    #[test]
     fn known_hooks_contains_standard_hooks() {
         assert!(KNOWN_HOOKS.contains(&"pre-commit"));
         assert!(KNOWN_HOOKS.contains(&"commit-msg"));
