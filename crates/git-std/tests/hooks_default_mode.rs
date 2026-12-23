@@ -4,9 +4,16 @@ use std::path::Path;
 
 use assert_cmd::Command;
 
+/// Make Git ignore the configuration of the user and of the system.
+const NO_USER_CONFIG: [(&str, &str); 2] = [
+    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+    ("GIT_CONFIG_NOSYSTEM", "1"),
+];
+
 fn git(path: &Path, args: &[&str]) -> String {
     let output = std::process::Command::new("git")
         .args(args)
+        .envs(NO_USER_CONFIG)
         .current_dir(path)
         .output()
         .unwrap();
@@ -22,7 +29,7 @@ fn git(path: &Path, args: &[&str]) -> String {
 fn repo_with_hook(hook: &str, commands: &str) -> tempfile::TempDir {
     let repo = tempfile::tempdir().unwrap();
     let path = repo.path();
-    git(path, &["init", "--quiet"]);
+    git(path, &["init", "--quiet", "--initial-branch=main"]);
     git(path, &["config", "user.name", "Test"]);
     git(path, &["config", "user.email", "test@test.com"]);
     std::fs::create_dir(path.join(".githooks")).unwrap();
@@ -44,11 +51,12 @@ fn second_command_runs(hook: &str, args: &[&str]) -> bool {
     Command::cargo_bin("git-std")
         .unwrap()
         .args(args)
+        .envs(NO_USER_CONFIG)
         .current_dir(repo.path())
         .write_stdin("")
         .assert()
         .code(1)
-        .stderr(predicates::str::contains("false"));
+        .stderr(predicates::str::contains("false (exit 1)"));
     repo.path().join("second.out").exists()
 }
 
@@ -81,6 +89,7 @@ fn a_bump_stops_at_the_first_failure_that_is_not_advisory() {
             let output = Command::cargo_bin("git-std")
                 .unwrap()
                 .args(["bump", "--format", format])
+                .envs(NO_USER_CONFIG)
                 .current_dir(repo.path())
                 .output()
                 .unwrap();
