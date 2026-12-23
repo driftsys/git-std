@@ -18,6 +18,10 @@ pub enum HookMode {
 /// - `commit-msg` defaults to `FailFast` (reject bad messages immediately).
 /// - All other hooks default to `Collect` (safe default).
 ///
+/// `git std bump` does not use this function for its lifecycle hooks
+/// (`pre-bump`, `post-version`, `post-changelog`, `post-bump`): there, the
+/// hook stops at the first failing command without a prefix.
+///
 /// # Example
 ///
 /// ```
