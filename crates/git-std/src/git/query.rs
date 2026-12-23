@@ -102,6 +102,7 @@ pub fn walk_range(dir: &Path, range: &str) -> Result<Vec<(String, String)>, GitE
 /// Returns `(full_sha, commit_message)` pairs in topological order.
 /// Branch commits merged via pull requests are included — the path filter
 /// already limits results to commits that actually touched the given paths.
+/// The paths are relative to the root of the work tree, not to `dir`.
 pub fn walk_commits_for_path(
     dir: &Path,
     from: &str,
@@ -114,7 +115,8 @@ pub fn walk_commits_for_path(
     };
 
     let mut args = vec!["log", "--format=%H%x00%B%x00", "--topo-order", &range, "--"];
-    args.extend(paths);
+    let paths: Vec<String> = paths.iter().map(|path| format!(":(top){path}")).collect();
+    args.extend(paths.iter().map(String::as_str));
 
     let output = git(dir, &args)?;
     Ok(parse_nul_delimited_log(&output))

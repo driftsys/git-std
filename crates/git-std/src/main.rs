@@ -133,10 +133,10 @@ fn main() {
             strict,
             format,
         } => {
-            let cwd = std::env::current_dir().unwrap_or_default();
-            let project_config = config::load(&cwd);
+            let root = project_root();
+            let project_config = config::load(&root);
             let effective_strict = strict || project_config.strict;
-            let lint_config = project_config.to_lint_config(strict, &cwd);
+            let lint_config = project_config.to_lint_config(strict, &root);
             let lint_ref = if effective_strict {
                 Some(&lint_config)
             } else {
@@ -182,7 +182,7 @@ fn main() {
             footer,
             signoff,
         } => {
-            let project_config = config::load(&std::env::current_dir().unwrap_or_default());
+            let project_config = config::load(&project_root());
             let opts = cli::commit::CommitOptions {
                 commit_type,
                 scope,
@@ -205,7 +205,7 @@ fn main() {
             range,
             package,
         } => {
-            let project_config = config::load(&std::env::current_dir().unwrap_or_default());
+            let project_config = config::load(&project_root());
             let changelog_config = project_config.to_changelog_config();
             let opts = cli::changelog::ChangelogOptions {
                 full,
@@ -237,7 +237,7 @@ fn main() {
             yes,
             expect_plan,
         } => {
-            let project_config = config::load(&std::env::current_dir().unwrap_or_default());
+            let project_config = config::load(&project_root());
             let stable = stable.map(|s| if s.is_empty() { None } else { Some(s) });
             let opts = cli::bump::BumpOptions {
                 dry_run,
@@ -293,9 +293,7 @@ fn main() {
             cli::doctor::run(&cwd, format)
         }
         Command::Registry { format } => {
-            let cwd = std::env::current_dir().unwrap_or_default();
-            let root = git::workdir(&cwd).unwrap_or(cwd);
-            let project_config = config::load(&root);
+            let project_config = config::load(&project_root());
             cli::registry::run(&project_config, format)
         }
         Command::Version {
@@ -305,7 +303,7 @@ fn main() {
             code,
             format,
         } => {
-            let project_config = config::load(&std::env::current_dir().unwrap_or_default());
+            let project_config = config::load(&project_root());
             let opts = cli::version::VersionOptions {
                 describe,
                 next,
@@ -319,6 +317,12 @@ fn main() {
 
     cli::update_check::print_update_hint();
     std::process::exit(code);
+}
+
+/// The root of the work tree, or the current directory outside a work tree.
+fn project_root() -> std::path::PathBuf {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    git::workdir(&cwd).unwrap_or(cwd)
 }
 
 fn requested_machine_format(args: &[std::ffi::OsString]) -> Option<&'static str> {

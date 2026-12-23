@@ -1,8 +1,12 @@
 use assert_cmd::Command;
 use predicates::str::contains;
 
+/// Run in a directory without a `.git-std.toml`. In the directory of this
+/// crate, the configuration of this repository would apply.
 fn git_std() -> Command {
-    Command::cargo_bin("git-std").unwrap()
+    let mut command = Command::cargo_bin("git-std").unwrap();
+    command.current_dir(std::env::temp_dir());
+    command
 }
 
 // ── Valid messages exit 0 ────────────────────────────────────────

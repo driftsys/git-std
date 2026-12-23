@@ -46,7 +46,8 @@ pub(super) fn prompt_scope(config: &ProjectConfig) -> Result<Option<String>> {
         }
         ScopesConfig::Auto => {
             let cwd = std::env::current_dir().unwrap_or_default();
-            let discovered = config.resolved_scopes(&cwd, None);
+            let root = crate::git::workdir(&cwd).unwrap_or(cwd);
+            let discovered = config.resolved_scopes(&root, None);
             if discovered.is_empty() {
                 let mut prompt = Text::new("scope:");
                 if config.strict {
@@ -69,14 +70,14 @@ pub(super) fn prompt_scope(config: &ProjectConfig) -> Result<Option<String>> {
                     Ok(Some(scope))
                 }
             } else {
-                let staged = crate::git::staged_files(&cwd).unwrap_or_default();
+                let staged = crate::git::staged_files(&root).unwrap_or_default();
                 let unmatched_dir = crate::config::unmatched_scope_dir(&staged, &discovered);
                 if let Some(dir) = &unmatched_dir {
                     crate::ui::hint(&format!(
                         "staged path '{dir}/' doesn't match any configured scope"
                     ));
                 } else {
-                    let meta = config.meta_scope(&cwd);
+                    let meta = config.meta_scope(&root);
                     if discovered.iter().any(|s| s == &meta)
                         && crate::config::meta_scope_suggested(&staged)
                     {
