@@ -673,6 +673,17 @@ fn write_versions(
         all_packages.iter().map(|p| (p.name.as_str(), p)).collect();
     let mut all_modified: Vec<PathBuf> = Vec::new();
     let mut all_synced_locks: Vec<String> = Vec::new();
+    let mut add_lock = |lock: PathBuf| {
+        let lock: PathBuf = lock
+            .components()
+            .filter(|part| *part != std::path::Component::CurDir)
+            .collect();
+        let lock = lock.to_string_lossy().into_owned();
+        if !all_synced_locks.contains(&lock) {
+            all_synced_locks.push(lock);
+        }
+    };
+    let mut lock_syncs_tried: Vec<&str> = Vec::new();
 
     let mut versions = PackageVersions::default();
     for package in &all_packages {
@@ -704,10 +715,9 @@ fn write_versions(
 
         all_modified.extend(bump_result.update_results.iter().map(|r| r.path.clone()));
         all_modified.extend(bump_result.modified_paths);
+        // A lock file in a package directory needs its path in the repository.
         for lock in bump_result.synced_locks {
-            if !all_synced_locks.contains(&lock) {
-                all_synced_locks.push(lock);
-            }
+            add_lock(Path::new(&plan.path).join(lock));
         }
     }
 
@@ -730,17 +740,26 @@ fn write_versions(
         }
         all_modified.extend(bump_result.update_results.iter().map(|r| r.path.clone()));
         all_modified.extend(bump_result.modified_paths);
-        for lock in bump_result.synced_locks {
-            if !all_synced_locks.contains(&lock) {
-                all_synced_locks.push(lock);
-            }
-        }
+        lock_syncs_tried = bump_result.lock_syncs_tried;
+        bump_result
+            .synced_locks
+            .into_iter()
+            .for_each(|lock| add_lock(lock.into()));
     } else if let Some(path) = crate::ecosystem::write_package_dependencies(workdir, &versions) {
         if opts.format != OutputFormat::Json {
             ui::item("Cargo.toml", DEPENDENCIES_UPDATED);
         }
         all_modified.push(path);
     }
+
+    // The lock files in the root also hold the versions of the packages.
+    let bumped_dirs: Vec<PathBuf> = package_plans
+        .iter()
+        .map(|plan| workdir.join(&plan.path))
+        .collect();
+    crate::ecosystem::sync_workspace_locks(workdir, &bumped_dirs, &lock_syncs_tried)
+        .into_iter()
+        .for_each(|lock| add_lock(lock.into()));
 
     (all_modified, all_synced_locks)
 }

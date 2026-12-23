@@ -8,6 +8,7 @@ pub mod cmd;
 mod deno;
 mod flutter;
 mod gradle;
+mod lock_sync;
 mod node;
 mod packages;
 mod plain;
@@ -16,6 +17,8 @@ mod python;
 mod rust;
 mod workspace_deps;
 
+use lock_sync::sync_ecosystem;
+pub(crate) use lock_sync::sync_workspace_locks;
 pub(crate) use packages::PackageVersions;
 pub(crate) use rust::preview_workspace_manifest;
 pub(crate) use workspace_deps::write_package_dependencies;
@@ -124,6 +127,8 @@ pub struct BumpResult {
     pub modified_paths: Vec<PathBuf>,
     /// Lock file names that were successfully synced (for staging).
     pub synced_locks: Vec<String>,
+    /// Names of the ecosystems for which a lock sync was tried.
+    pub lock_syncs_tried: Vec<&'static str>,
 }
 
 // ---------------------------------------------------------------------------
@@ -265,6 +270,7 @@ pub fn run_bump(
     let mut update_results: Vec<UpdateResult> = Vec::new();
     let mut modified_paths: Vec<PathBuf> = Vec::new();
     let mut synced_locks: Vec<String> = Vec::new();
+    let mut lock_syncs_tried: Vec<&'static str> = Vec::new();
     let mut any_specific_updated = false;
 
     for eco in &ecosystems {
@@ -301,26 +307,8 @@ pub fn run_bump(
             continue;
         }
 
-        for outcome in eco.sync_lock(root) {
-            match outcome {
-                SyncOutcome::Synced { lock_file } => {
-                    ui::item("Synced:", &lock_file);
-                    synced_locks.push(lock_file);
-                }
-                SyncOutcome::ToolMissing {
-                    lock_file, hint, ..
-                } => {
-                    ui::warning(&format!("{lock_file} not synced \u{2014} run '{hint}'"));
-                }
-                SyncOutcome::Failed {
-                    lock_file,
-                    exit_code,
-                } => {
-                    ui::warning(&format!("{lock_file} sync failed (exit {exit_code})"));
-                }
-                SyncOutcome::NoLockFile => {}
-            }
-        }
+        lock_syncs_tried.push(eco.name());
+        sync_ecosystem(eco.as_ref(), root, &mut synced_locks);
     }
 
     let custom_count_before = update_results.len();
@@ -352,26 +340,8 @@ pub fn run_bump(
             {
                 continue;
             }
-            for outcome in eco.sync_lock(root) {
-                match outcome {
-                    SyncOutcome::Synced { lock_file } => {
-                        ui::item("Synced:", &lock_file);
-                        synced_locks.push(lock_file);
-                    }
-                    SyncOutcome::ToolMissing {
-                        lock_file, hint, ..
-                    } => {
-                        ui::warning(&format!("{lock_file} not synced \u{2014} run '{hint}'"));
-                    }
-                    SyncOutcome::Failed {
-                        lock_file,
-                        exit_code,
-                    } => {
-                        ui::warning(&format!("{lock_file} sync failed (exit {exit_code})"));
-                    }
-                    SyncOutcome::NoLockFile => {}
-                }
-            }
+            lock_syncs_tried.push(eco.name());
+            sync_ecosystem(eco.as_ref(), root, &mut synced_locks);
         }
     }
 
@@ -379,6 +349,7 @@ pub fn run_bump(
         update_results,
         modified_paths,
         synced_locks,
+        lock_syncs_tried,
     }
 }
 

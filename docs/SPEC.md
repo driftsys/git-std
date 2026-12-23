@@ -683,6 +683,12 @@ version bump.
 These rules do not hold for a package with `path = "."`, because it shares its
 manifest with the root.
 
+**Lock files:** after all version files are written, a lock file in the
+repository root is synced if a package with a new version uses its ecosystem,
+also when the root gets no new version. A lock file in a package directory is
+synced when that package gets a new version. All synced files are part of the
+release commit. See step 8 in §2.3 for the commands.
+
 **Dependency cascade:**
 
 After computing direct bumps, git-std resolves runtime
