@@ -10,6 +10,7 @@ use crate::app::OutputFormat;
 use crate::config::deps::{self, DependencyGraph};
 use crate::config::{PackageConfig, ProjectConfig, Scheme};
 use crate::contract::ContractMetadata;
+use crate::ecosystem::PackageVersions;
 use crate::git;
 use crate::ui;
 
@@ -646,6 +647,13 @@ fn write_versions(
     let mut all_modified: Vec<PathBuf> = Vec::new();
     let mut all_synced_locks: Vec<String> = Vec::new();
 
+    let mut versions = PackageVersions::default();
+    for package in &all_packages {
+        let plan = package_plans.iter().find(|p| p.name == package.name);
+        let new_version = plan.map(|p| p.new_version.as_str());
+        versions.insert(&workdir.join(&package.path), new_version);
+    }
+
     for plan in package_plans {
         let pkg_dir = workdir.join(&plan.path);
 
@@ -654,7 +662,8 @@ fn write_versions(
             .and_then(|pc| pc.version_files.as_ref())
             .map(|vfs| crate::config::resolve_custom_version_files(&pkg_dir, vfs))
             .unwrap_or_default();
-        let bump_result = crate::ecosystem::run_bump(&pkg_dir, &plan.new_version, &custom_files);
+        let bump_result =
+            crate::ecosystem::run_bump(&pkg_dir, &plan.new_version, &custom_files, &versions);
 
         for r in &bump_result.update_results {
             if opts.format != OutputFormat::Json {
@@ -678,7 +687,8 @@ fn write_versions(
     if let Some(root) = root_plan {
         let custom_files: Vec<standard_version::CustomVersionFile> =
             crate::config::resolve_custom_version_files(workdir, &config.version_files);
-        let bump_result = crate::ecosystem::run_bump(workdir, &root.new_version, &custom_files);
+        let bump_result =
+            crate::ecosystem::run_bump(workdir, &root.new_version, &custom_files, &versions);
         for r in &bump_result.update_results {
             if opts.format != OutputFormat::Json {
                 let rel = r.path.strip_prefix(workdir).unwrap_or(&r.path).display();
@@ -695,6 +705,10 @@ fn write_versions(
                 all_synced_locks.push(lock);
             }
         }
+    } else {
+        all_modified.extend(crate::ecosystem::write_package_dependencies(
+            workdir, &versions,
+        ));
     }
 
     (all_modified, all_synced_locks)
