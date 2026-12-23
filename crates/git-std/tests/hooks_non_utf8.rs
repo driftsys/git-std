@@ -34,7 +34,8 @@ fn repo_with_staged_name(hook_line: &str) -> tempfile::TempDir {
     git(path, &["config", "user.name", "Test"]);
     git(path, &["config", "user.email", "test@test.com"]);
     std::fs::write(path.join("keep.txt"), "keep\n").unwrap();
-    git(path, &["add", "keep.txt"]);
+    std::fs::write(path.join("old.txt"), "old\n").unwrap();
+    git(path, &["add", "keep.txt", "old.txt"]);
     git(path, &["commit", "-m", "initial"]);
     std::fs::create_dir(path.join(".githooks")).unwrap();
     std::fs::write(path.join(".githooks/pre-commit.hooks"), hook_line).unwrap();
@@ -79,16 +80,34 @@ fn a_glob_matches_the_name_and_the_command_gets_it_unchanged() {
     assert_eq!(args, b"bad\xff.txt\n");
 }
 
-#[test]
-fn fix_mode_refuses_an_added_name_and_changes_nothing() {
-    let repo = repo_with_staged_name(&format!("~ {PRINT_ARGS}\n"));
-    let before = git(repo.path(), &["ls-files", "--stage"]);
+/// Run a hook that must refuse the name, and check that the command did not
+/// run and that the index and the stash did not change.
+fn assert_refused_unchanged(path: &Path) {
+    let before = git(path, &["ls-files", "--stage"]);
 
-    let assert = run_hook(repo.path()).failure();
+    let assert = run_hook(path).failure();
 
     let stderr = String::from_utf8_lossy(&assert.get_output().stderr).into_owned();
     assert!(stderr.contains("not valid UTF-8"), "{stderr}");
-    assert!(!repo.path().join("args.out").exists(), "the command ran");
-    assert_eq!(git(repo.path(), &["ls-files", "--stage"]), before);
-    assert_eq!(git(repo.path(), &["stash", "list"]), "");
+    assert!(!path.join("args.out").exists(), "the command ran");
+    assert_eq!(git(path, &["ls-files", "--stage"]), before);
+    assert_eq!(git(path, &["stash", "list"]), "");
+}
+
+/// The staged rename shows that the hook refuses the name before it unstages
+/// renames for the stash.
+#[test]
+fn fix_mode_refuses_an_added_name_and_keeps_a_staged_rename() {
+    let repo = repo_with_staged_name(&format!("~ {PRINT_ARGS}\n"));
+    git(repo.path(), &["mv", "old.txt", "new.txt"]);
+
+    assert_refused_unchanged(repo.path());
+}
+
+/// Fix mode stashes the staged changes even when the glob skips the command.
+#[test]
+fn fix_mode_refuses_an_added_name_that_the_glob_does_not_match() {
+    let repo = repo_with_staged_name(&format!("~ {PRINT_ARGS}   *.rs\n"));
+
+    assert_refused_unchanged(repo.path());
 }
