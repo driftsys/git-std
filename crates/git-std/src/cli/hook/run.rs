@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::io::{IsTerminal, Read};
 
 use yansi::Paint;
@@ -35,7 +36,7 @@ struct CommandResult {
 fn execute_and_print(
     cmd: &HookCommand,
     msg_path: &str,
-    command_args: &[String],
+    command_args: &[OsString],
     stdin: Option<&[u8]>,
     quiet: bool,
 ) -> (CommandResult, bool) {
@@ -156,6 +157,7 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
     let msg_path = args.first().map(|s| s.as_str()).unwrap_or("");
 
     let HookRunSetup {
+        staged_names,
         staged_files,
         file_list,
         use_stash_dance,
@@ -169,9 +171,9 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
         Err(code) => return code,
     };
     let command_args = if hook == "pre-commit" {
-        staged_files.as_slice()
+        staged_names
     } else {
-        args
+        args.iter().map(OsString::from).collect()
     };
 
     let mut results: Vec<CommandResult> = Vec::new();
@@ -244,7 +246,7 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
         let (result, failed) = execute_and_print(
             &resolved_cmd,
             msg_path,
-            command_args,
+            &command_args,
             pre_push_input.as_deref(),
             is_json,
         );

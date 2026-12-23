@@ -899,7 +899,8 @@ update stream on standard input. A manual `hook run pre-push` without arguments
 passes an empty `$@` and still replays piped input. For `pre-commit`, `$@`
 contains the complete staged-file list instead: the paths staged as added,
 copied, modified, renamed (the new name), or changed in type, such as a file
-replaced by a symbolic link. Paths staged as deleted are not in the list. A
+replaced by a symbolic link. Paths staged as deleted are not in the list. On
+Unix, a file name that is not valid UTF-8 is passed with its bytes unchanged. A
 trailing glob decides whether the command runs but does not filter that list.
 The `{msg}` token is substituted with the commit message file path.
 
