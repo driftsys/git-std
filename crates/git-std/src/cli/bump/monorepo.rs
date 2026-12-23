@@ -14,6 +14,8 @@ use crate::git;
 use crate::ui;
 
 use super::BumpOptions;
+use super::error::lifecycle_failure;
+use super::lifecycle::run_lifecycle_hook;
 use super::plan::parse_release_level;
 
 /// A per-package bump plan entry.
@@ -585,6 +587,9 @@ struct MonorepoBumpResultJson {
 
 /// Execute the monorepo bump: write version files, generate changelogs,
 /// create a single commit, and apply multiple tags.
+///
+/// Each lifecycle hook runs once for the whole bump, at the same point as in a
+/// single-package bump.
 fn finalize_monorepo_bump(
     dir: &Path,
     workdir: &Path,
@@ -596,8 +601,18 @@ fn finalize_monorepo_bump(
     let changelog_config = config.to_changelog_config();
     let host = git::detect_host(dir);
 
+    if let Err(code) = run_lifecycle_hook("pre-bump", &[], opts.format) {
+        return lifecycle_failure(opts, "pre-bump", code);
+    }
+
     let (all_modified, all_synced_locks) =
         write_versions(workdir, config, opts, root_plan, package_plans);
+
+    // The packages can get a new version when the root does not.
+    let root_version: Vec<&str> = root_plan.iter().map(|r| r.new_version.as_str()).collect();
+    if let Err(code) = run_lifecycle_hook("post-version", &root_version, opts.format) {
+        return lifecycle_failure(opts, "post-version", code);
+    }
 
     let mut all_modified = all_modified;
     if !opts.skip_changelog {
@@ -614,6 +629,9 @@ fn finalize_monorepo_bump(
             Ok(changelog_paths) => all_modified.extend(changelog_paths),
             Err(code) => return code,
         }
+        if let Err(code) = run_lifecycle_hook("post-changelog", &[], opts.format) {
+            return lifecycle_failure(opts, "post-changelog", code);
+        }
     }
 
     if let Err(code) = commit_and_tag(
@@ -626,6 +644,12 @@ fn finalize_monorepo_bump(
         &all_synced_locks,
     ) {
         return code;
+    }
+
+    if !opts.no_commit
+        && let Err(code) = run_lifecycle_hook("post-bump", &[], opts.format)
+    {
+        return lifecycle_failure(opts, "post-bump", code);
     }
 
     emit_result(opts, root_plan, package_plans, all_synced_locks);

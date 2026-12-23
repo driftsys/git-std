@@ -777,6 +777,9 @@ format and sigils as git hooks (see §2.6).
   their output contents. Normal Git commit hooks retain normal index semantics.
 - `post-version` receives the computed version string as
   its first positional argument (`$1`).
+- In monorepo mode, each hook runs once for the whole bump, not once for each
+  package. `post-version` receives the root version. When only packages get a new
+  version, it receives no argument.
 - Hook names do not collide with standard git hook names,
   so `git std hook list` / `enable` / `disable` work for
   bump hooks too.
