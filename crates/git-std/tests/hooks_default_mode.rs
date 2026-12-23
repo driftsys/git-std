@@ -4,7 +4,7 @@ use std::path::Path;
 
 use assert_cmd::Command;
 
-fn git(path: &Path, args: &[&str]) {
+fn git(path: &Path, args: &[&str]) -> String {
     let output = std::process::Command::new("git")
         .args(args)
         .current_dir(path)
@@ -15,22 +15,18 @@ fn git(path: &Path, args: &[&str]) {
         "git {args:?}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+    String::from_utf8(output.stdout).unwrap()
 }
 
-/// Create a repository that is ready for a bump, with a hook whose first
-/// command fails.
-fn repo_with_failing_hook(hook: &str) -> tempfile::TempDir {
+/// Create a repository that is ready for a bump, with the given hook.
+fn repo_with_hook(hook: &str, commands: &str) -> tempfile::TempDir {
     let repo = tempfile::tempdir().unwrap();
     let path = repo.path();
     git(path, &["init", "--quiet"]);
     git(path, &["config", "user.name", "Test"]);
     git(path, &["config", "user.email", "test@test.com"]);
     std::fs::create_dir(path.join(".githooks")).unwrap();
-    std::fs::write(
-        path.join(format!(".githooks/{hook}.hooks")),
-        "false\necho second > second.out\n",
-    )
-    .unwrap();
+    std::fs::write(path.join(format!(".githooks/{hook}.hooks")), commands).unwrap();
     git(path, &["add", "."]);
     git(path, &["commit", "--quiet", "-m", "chore: initialize"]);
     git(path, &["tag", "v1.0.0"]);
@@ -41,10 +37,10 @@ fn repo_with_failing_hook(hook: &str) -> tempfile::TempDir {
     repo
 }
 
-/// Run git-std, which must fail because of the hook, and tell whether the
+/// Run git-std with a hook whose first command fails, and tell whether the
 /// second command of the hook ran.
 fn second_command_runs(hook: &str, args: &[&str]) -> bool {
-    let repo = repo_with_failing_hook(hook);
+    let repo = repo_with_hook(hook, "false\necho second > second.out\n");
     Command::cargo_bin("git-std")
         .unwrap()
         .args(args)
@@ -67,6 +63,39 @@ fn pre_push_and_commit_msg_stop_at_the_first_failure() {
 fn lifecycle_hooks_stop_at_the_first_failure_during_a_bump() {
     for hook in ["pre-bump", "post-version", "post-changelog", "post-bump"] {
         assert!(!second_command_runs(hook, &["bump"]), "{hook}");
+    }
+}
+
+/// During a bump, a hook continues after a command that passes or is advisory,
+/// and stops at the first other failure, in text and in JSON mode.
+#[test]
+fn a_bump_stops_at_the_first_failure_that_is_not_advisory() {
+    for prefix in ["", "! ", "~ "] {
+        for format in ["text", "json"] {
+            let case = format!("prefix {prefix:?}, format {format}");
+            let commands = format!(
+                "true\n? false\necho reached > reached.out\n{prefix}false\necho second > second.out\n"
+            );
+            let repo = repo_with_hook("pre-bump", &commands);
+
+            let output = Command::cargo_bin("git-std")
+                .unwrap()
+                .args(["bump", "--format", format])
+                .current_dir(repo.path())
+                .output()
+                .unwrap();
+
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            if format == "json" {
+                assert_eq!(output.status.code(), Some(2), "{case}: {stdout}");
+                assert!(stdout.contains("GITSTD-LIFECYCLE-HOOK"), "{case}: {stdout}");
+            } else {
+                assert_eq!(output.status.code(), Some(1), "{case}: {stdout}");
+            }
+            assert!(repo.path().join("reached.out").exists(), "{case}");
+            assert!(!repo.path().join("second.out").exists(), "{case}");
+            assert_eq!(git(repo.path(), &["tag", "--list"]), "v1.0.0\n", "{case}");
+        }
     }
 }
 
