@@ -319,8 +319,8 @@ prefix that controls behaviour:
 
 The `~` prefix safely isolates staged content, runs the
 formatter, and re-stages the result.
-`$@` is populated with the list of staged files, without
-deletions.
+In `pre-commit`, `$@` is populated with the list of staged
+files, without deletions.
 
 ### pre-commit: lint only
 

@@ -1,5 +1,5 @@
-//! Verify that every CLI flag appears in the docs, and that the help and the
-//! docs state the contracts that users depend on.
+//! Verify that every CLI flag appears in the docs, and that the hook help
+//! and USAGE.md state the arguments that hook commands receive.
 //!
 //! Runs `git-std <subcommand> --help` for each subcommand and checks
 //! that every long flag (e.g. `--dry-run`) is mentioned in the docs.
@@ -172,9 +172,10 @@ fn hook_help_states_the_argument_contract() {
     for required in [
         "commit-msg validates the commit message ($1 = message file)",
         "post-version runs after version files are updated ($1 = new version)",
-        "Pre-commit commands receive all staged files except deletions in $@, including files \
-         that do not match the glob.",
-        "Other hooks receive Git's original arguments; for pre-push, $1 is the remote name, $2 \
+        "A glob pattern at the end of a line decides whether the command runs. \
+         Pre-commit commands receive all staged files except deletions in $@, including files \
+         that do not match the glob. \
+         Other hooks receive Git's original arguments; for pre-push, $1 is the remote name, $2 \
          is the remote URL, and ref updates are provided on stdin:",
     ] {
         assert!(
@@ -191,7 +192,8 @@ fn usage_md_states_the_pre_push_argument_contract() {
     let docs = unwrapped(&docs);
 
     for required in [
-        "For `pre-push`, commands skip pushes that contain only ref deletions.",
+        "For `pre-push`, commands skip pushes that contain only ref deletions. Add `[delete]` after \
+         the optional failure prefix when a command must also run for those pushes:",
         "Normal and mixed pushes run every command. Each executed command receives the remote \
          name as `$1`, the remote URL as `$2`, and both values through `$@`.",
         "Each command also receives an independent copy of the complete pre-push ref update \
