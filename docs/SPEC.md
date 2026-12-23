@@ -762,6 +762,11 @@ format and sigils as git hooks (see §2.6).
 - `!` (required) commands: non-zero exit aborts the bump.
 - `?` (advisory) commands: non-zero exit prints a warning,
   bump continues.
+- `~` (fix) commands: treated as `!`, with a warning. Files that they change are
+  not staged.
+- A pattern at the end of a line is an argument of the command, which the shell
+  expands (`git add dist/*`). It does not decide whether the command runs.
+- A `[delete]` marker is ignored.
 - `--dry-run` skips all lifecycle hooks.
 - `post-changelog` is skipped when `--skip-changelog` is
   used.
@@ -1139,7 +1144,8 @@ effect on other hook types.
 
 **Globs** (optional, end of line): restrict command to
 matching staged/tracked files. Git pathspec syntax. No
-match → skip silently.
+match → skip silently. When `git std bump` runs a lifecycle hook, the pattern
+is an argument of the command instead (see §2.3.4).
 
 **Substitutions:** `{msg}` → commit message file path.
 

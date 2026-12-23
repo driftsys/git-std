@@ -1,4 +1,4 @@
-use standard_githooks::Prefix;
+use standard_githooks::{Prefix, parse_unfiltered, split_delete_marker};
 
 use crate::app::OutputFormat;
 use crate::cli::hook::{exec_sh, exec_sh_capture};
@@ -13,6 +13,9 @@ use crate::{git, ui};
 /// - Missing hook file → silently skipped (not an error).
 /// - Advisory commands (`?`) → warning printed, bump continues.
 /// - Required commands (`!` or default) → non-zero exit aborts bump.
+/// - Fix commands (`~`) → treated as `!`, with a warning.
+/// - `[delete]` marker → ignored.
+/// - Trailing pattern → an argument of the command, not a glob filter.
 ///
 /// `extra_args` are passed as positional arguments after the command
 /// (used by `post-version` to pass the new version string).
@@ -52,17 +55,21 @@ pub(super) fn run_lifecycle_hook(
         }
     };
 
-    let commands = standard_githooks::parse(&content);
+    let commands = parse_unfiltered(&content);
     if commands.is_empty() {
         return Ok(());
     }
+    if commands.iter().any(|cmd| cmd.prefix == Prefix::Fix) {
+        ui::warning("~ prefix is only supported in pre-commit — treating as !");
+    }
 
     for cmd in &commands {
+        let (_, command) = split_delete_marker(&cmd.command);
         let (exit_code, captured) = if format == OutputFormat::Json {
-            let (code, output) = exec_sh_capture(&cmd.command, extra_args);
+            let (code, output) = exec_sh_capture(command, extra_args);
             (code, Some(output))
         } else {
-            (exec_sh(&cmd.command, extra_args), None)
+            (exec_sh(command, extra_args), None)
         };
         if let Some(output) = captured
             && !output.is_empty()
@@ -73,19 +80,19 @@ pub(super) fn run_lifecycle_hook(
         let is_advisory = cmd.prefix == Prefix::Advisory;
 
         if success {
-            ui::info(&format!("{} {}", ui::pass(), cmd.command));
+            ui::info(&format!("{} {command}", ui::pass()));
         } else if is_advisory {
             let info = match exit_code {
                 Some(code) => format!("(advisory, exit {code})"),
                 None => "(advisory, killed)".to_string(),
             };
-            ui::info(&format!("{} {} {}", ui::warn(), cmd.command, info));
+            ui::info(&format!("{} {command} {info}", ui::warn()));
         } else {
             let info = match exit_code {
                 Some(code) => format!("(exit {code})"),
                 None => "(killed)".to_string(),
             };
-            ui::error(&format!("hook command failed: {} {info}", cmd.command));
+            ui::error(&format!("hook command failed: {command} {info}"));
             ui::hint(&format!(
                 "to disable this command: comment it out in .githooks/{hook_name}.hooks"
             ));

@@ -257,6 +257,9 @@ pub enum Command {
     ///   post-changelog      runs after CHANGELOG.md is written
     ///   post-bump           runs after commit + tag (use for publish, notify)
     ///
+    /// During a bump, a pattern at the end of a line is an argument of the
+    /// command (`git add dist/*`), not a glob that decides whether it runs.
+    ///
     /// Hook commands are defined in `.githooks/<hook>.hooks` — one command per
     /// line. Each line may start with an optional execution-mode prefix:
     ///

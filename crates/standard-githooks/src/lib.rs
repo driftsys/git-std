@@ -11,7 +11,7 @@ mod run;
 mod shim;
 
 pub use glob::matches_any;
-pub use parse::{HookCommand, Prefix, parse, split_delete_marker};
+pub use parse::{HookCommand, Prefix, parse, parse_unfiltered, split_delete_marker};
 pub use pre_push::is_deletion_only;
 pub use run::{HookMode, default_mode, substitute_msg};
 pub use shim::{KNOWN_HOOKS, generate_hooks_template, generate_shim};
