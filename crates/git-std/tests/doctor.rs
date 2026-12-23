@@ -311,6 +311,7 @@ fn doctor_hint_when_hooks_path_misconfigured() {
         .stderr(contains("core.hooksPath is '.git/hooks'"));
 }
 
+#[cfg(unix)]
 #[test]
 fn doctor_hint_when_shim_not_executable() {
     use std::os::unix::fs::PermissionsExt;

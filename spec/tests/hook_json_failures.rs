@@ -70,6 +70,7 @@ fn assert_hook_run_error(output: &std::process::Output, message: &str) {
     );
 }
 
+#[cfg(unix)]
 fn staged_diff(repo: &TestRepo) -> Vec<u8> {
     let output = std::process::Command::new("git")
         .args(["diff", "--cached", "--binary", "--no-ext-diff"])
@@ -80,6 +81,7 @@ fn staged_diff(repo: &TestRepo) -> Vec<u8> {
     output.stdout
 }
 
+#[cfg(unix)]
 fn stash_head(repo: &TestRepo) -> Option<String> {
     let output = std::process::Command::new("git")
         .args(["rev-parse", "--verify", "--quiet", "refs/stash"])
@@ -98,6 +100,7 @@ fn stash_head(repo: &TestRepo) -> Option<String> {
     }
 }
 
+#[cfg(unix)]
 fn stash_list(repo: &TestRepo) -> Vec<String> {
     repo.git(&["stash", "list", "--format=%H"])
         .lines()
@@ -105,6 +108,7 @@ fn stash_list(repo: &TestRepo) -> Vec<String> {
         .collect()
 }
 
+#[cfg(unix)]
 fn backup_exists(repo: &TestRepo) -> bool {
     std::process::Command::new("git")
         .args(["rev-parse", "--verify", "--quiet", "refs/git-std/backup"])

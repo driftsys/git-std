@@ -1,3 +1,6 @@
+// Only the Unix tests of this file use `metadata`. The function is also used
+// by hook_merge_state.rs on every platform, so it cannot be Unix-only.
+#[cfg_attr(not(unix), allow(dead_code))]
 #[path = "../support/merge_fixture.rs"]
 mod merge_fixture;
 #[path = "../support/mod.rs"]
