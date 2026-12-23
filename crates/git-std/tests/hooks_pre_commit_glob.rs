@@ -2,6 +2,12 @@ use std::path::Path;
 
 use assert_cmd::Command;
 
+/// Make Git ignore the configuration of the user and of the system.
+const NO_USER_CONFIG: [(&str, &str); 2] = [
+    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+    ("GIT_CONFIG_NOSYSTEM", "1"),
+];
+
 #[test]
 fn matching_glob_passes_all_staged_acmr_files() {
     let repo = tempfile::tempdir().expect("repository");
@@ -73,6 +79,23 @@ fn a_glob_that_matches_only_the_old_name_of_a_rename_skips_the_command() {
         staged_status(repo.path()),
         "R100\toriginal.rs\trenamed.txt\n"
     );
+    write_hook(repo.path());
+
+    run_pre_commit(repo.path());
+
+    assert!(!repo.path().join("received-files").exists());
+}
+
+/// A deleted file does not make a command run.
+#[test]
+fn a_glob_that_matches_only_a_deleted_file_skips_the_command() {
+    let repo = tempfile::tempdir().expect("repository");
+    init_repo(repo.path());
+    commit_file(repo.path(), "deleted.rs", "fn gone() {}\n");
+    git(repo.path(), &["rm", "--quiet", "deleted.rs"]);
+    std::fs::write(repo.path().join("added.txt"), "added\n").expect("addition");
+    git(repo.path(), &["add", "added.txt"]);
+    assert_eq!(staged_status(repo.path()), "A\tadded.txt\nD\tdeleted.rs\n");
     write_hook(repo.path());
 
     run_pre_commit(repo.path());
@@ -164,6 +187,7 @@ fn commit_file(path: &Path, name: &str, content: &str) {
 fn staged_status(path: &Path) -> String {
     let output = std::process::Command::new("git")
         .args(["diff", "--cached", "--name-status"])
+        .envs(NO_USER_CONFIG)
         .current_dir(path)
         .output()
         .expect("git diff");
@@ -175,14 +199,13 @@ fn init_repo(path: &Path) {
     git(path, &["init"]);
     git(path, &["config", "user.name", "Test"]);
     git(path, &["config", "user.email", "test@test.com"]);
-    // The tests must not depend on the user's own Git configuration.
-    git(path, &["config", "diff.renames", "true"]);
 }
 
 fn run_pre_commit(path: &Path) {
     Command::cargo_bin("git-std")
         .expect("git-std binary")
         .args(["--color", "never", "hook", "run", "pre-commit"])
+        .envs(NO_USER_CONFIG)
         .current_dir(path)
         .assert()
         .success();
@@ -191,6 +214,7 @@ fn run_pre_commit(path: &Path) {
 fn git(path: &Path, args: &[&str]) {
     let output = std::process::Command::new("git")
         .args(args)
+        .envs(NO_USER_CONFIG)
         .current_dir(path)
         .output()
         .expect("git command");
