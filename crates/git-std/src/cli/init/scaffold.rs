@@ -267,6 +267,7 @@ mod tests {
     fn post_version_template_mentions_version_arg() {
         let t = generate_lifecycle_hook_template("post-version");
         assert!(t.contains("$1 is the new version string"));
+        assert!(t.contains("empty if only packages get a new version"));
     }
 
     #[test]

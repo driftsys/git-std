@@ -685,7 +685,7 @@ named packages are bumped.
 1. Run the `pre-bump` hook (see §2.3.4).
 2. Write version files for each bumped package (respecting
    per-package `[[packages.version_files]]` overrides) and for
-   the root, and sync lock files.
+   the root, if it gets a new version, and sync lock files.
 3. Run the `post-version` hook.
 4. Write per-package `CHANGELOG.md` in each package root
    (respecting per-package `[packages.changelog]` overrides).
@@ -693,6 +693,7 @@ named packages are bumped.
    a new version.
 6. Run the `post-changelog` hook.
 7. Single commit: `chore(release): v{root}, {pkg}@{ver}, ...`
+   (without `v{root}` if the root gets no new version).
 8. Multiple tags: root `v{version}` + per-package tags
    from `tag_template` (default `{name}@{version}`).
 9. Run the `post-bump` hook. Monorepo mode does not push, also

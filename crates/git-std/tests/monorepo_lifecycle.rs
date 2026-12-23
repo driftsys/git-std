@@ -10,6 +10,9 @@ const NO_USER_CONFIG: [(&str, &str); 2] = [
     ("GIT_CONFIG_NOSYSTEM", "1"),
 ];
 
+/// A version file that only the root version changes.
+const ROOT_FILE: &str = "[[version_files]]\npath = \"root.txt\"\nregex = 'root (\\S+)'\n";
+
 const HOOKS: [&str; 4] = ["pre-bump", "post-version", "post-changelog", "post-bump"];
 
 fn git(path: &Path, args: &[&str]) -> String {
@@ -29,7 +32,7 @@ fn git(path: &Path, args: &[&str]) -> String {
 
 /// Create a workspace with the root at version 3.0.0, the packages `a` at 1.0.0
 /// and `b` at 2.0.0, the given configuration and hooks, and one new commit in
-/// both packages.
+/// both packages. `root.txt` holds the root version.
 fn workspace(config: &str, hooks: &[(&str, &str)], commit: &str) -> tempfile::TempDir {
     let repo = tempfile::tempdir().unwrap();
     let path = repo.path();
@@ -37,7 +40,11 @@ fn workspace(config: &str, hooks: &[(&str, &str)], commit: &str) -> tempfile::Te
     git(path, &["config", "user.name", "Test"]);
     git(path, &["config", "user.email", "test@test.com"]);
     let write = |name: &str, content: &str| std::fs::write(path.join(name), content).unwrap();
-    write(".git-std.toml", &format!("monorepo = true\n{config}"));
+    write(
+        ".git-std.toml",
+        &format!("monorepo = true\n{config}{ROOT_FILE}"),
+    );
+    write("root.txt", "root 3.0.0\n");
     write(
         "Cargo.toml",
         "[workspace]\nmembers = [\"crates/*\"]\nresolver = \"2\"\n",
@@ -83,36 +90,44 @@ fn read(repo: &Path, name: &str) -> String {
     std::fs::read_to_string(repo.join(name)).unwrap_or_default()
 }
 
-/// A hook that logs its name, its arguments, whether the manifest of `a` still
-/// has the old version, whether the changelogs exist, and the number of tags.
+/// A hook that logs its name, its arguments, the content of `root.txt`, the
+/// changelogs that exist, and the number of tags.
 fn log_state(hook: &str) -> String {
     format!(
-        "echo \"{hook} args=$# version=$1 old=$(grep -c 1.0.0 crates/a/Cargo.toml) \
-         changelogs=$(ls CHANGELOG.md crates/a/CHANGELOG.md 2>/dev/null | wc -l | tr -d ' ') \
-         tags=$(git tag | wc -l | tr -d ' ')\" >> .git/hooks.log\n\
-         echo printed-by-{hook}\n"
+        "echo \"{hook} args=$# version=$1 $(cat root.txt) \
+         changelogs=$(ls CHANGELOG.md crates/a/CHANGELOG.md 2>/dev/null | tr '\\n' ',') \
+         tags=$(git tag | wc -l | tr -d ' ')\" >> .git/hooks.log\n"
     )
+}
+
+/// Pair each hook with its commands, as `workspace` expects them.
+fn all_hooks(commands: &[String; 4]) -> Vec<(&str, &str)> {
+    HOOKS
+        .into_iter()
+        .zip(commands.iter().map(String::as_str))
+        .collect()
 }
 
 #[test]
 fn each_hook_runs_once_at_its_point_of_the_bump() {
-    let commands = HOOKS.map(log_state);
-    let hooks: Vec<(&str, &str)> = HOOKS
-        .into_iter()
-        .zip(commands.iter().map(String::as_str))
-        .collect();
+    // The second command prints a text that is not part of the command itself.
+    let commands = HOOKS.map(|hook| log_state(hook) + "echo \"$((40+2)) from " + hook + "\"\n");
+    let hooks = all_hooks(&commands);
     for format in ["text", "json"] {
         let repo = workspace("", &hooks, "feat: add");
 
         let output = bump(repo.path(), &["--format", format]);
 
         assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let both = "CHANGELOG.md,crates/a/CHANGELOG.md,";
         assert_eq!(
             read(repo.path(), ".git/hooks.log"),
-            "pre-bump args=0 version= old=1 changelogs=0 tags=3\n\
-             post-version args=1 version=3.1.0 old=0 changelogs=0 tags=3\n\
-             post-changelog args=0 version= old=0 changelogs=2 tags=3\n\
-             post-bump args=0 version= old=0 changelogs=2 tags=6\n",
+            format!(
+                "pre-bump args=0 version= root 3.0.0 changelogs= tags=3\n\
+                 post-version args=1 version=3.1.0 root 3.1.0 changelogs= tags=3\n\
+                 post-changelog args=0 version= root 3.1.0 changelogs={both} tags=3\n\
+                 post-bump args=0 version= root 3.1.0 changelogs={both} tags=6\n"
+            ),
             "{format}"
         );
         if format == "json" {
@@ -120,41 +135,75 @@ fn each_hook_runs_once_at_its_point_of_the_bump() {
             assert_eq!(result["status"], "applied");
             let stderr = String::from_utf8_lossy(&output.stderr);
             for hook in HOOKS {
-                assert!(stderr.contains(&format!("printed-by-{hook}")), "{stderr}");
+                assert!(stderr.contains(&format!("42 from {hook}")), "{stderr}");
             }
         }
     }
 }
 
+#[test]
+fn post_version_runs_after_the_manifests_of_all_packages_are_written() {
+    let command = "grep -c -e '\"1.0.0\"' -e '\"2.0.0\"' crates/a/Cargo.toml crates/b/Cargo.toml";
+    let hook = format!("{command} > .git/hooks.log; true\n");
+    let repo = workspace("", &[("post-version", &hook)], "feat: add");
+
+    let output = bump(repo.path(), &[]);
+
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        read(repo.path(), ".git/hooks.log"),
+        "crates/a/Cargo.toml:0\ncrates/b/Cargo.toml:0\n"
+    );
+}
+
+#[test]
+fn changes_of_a_post_changelog_hook_to_the_changelogs_are_released() {
+    let changelogs = ["CHANGELOG.md", "crates/a/CHANGELOG.md"];
+    let hook = changelogs.map(|file| format!("echo formatted >> {file}\n"));
+    let repo = workspace("", &[("post-changelog", &hook.concat())], "feat: add");
+
+    let output = bump(repo.path(), &[]);
+
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    for file in changelogs {
+        let released = git(repo.path(), &["show", &format!("v3.1.0:{file}")]);
+        assert!(released.ends_with("formatted\n"), "{file}: {released}");
+    }
+}
+
 /// A calver package gets a version for any commit, the root does not.
 #[test]
-fn post_version_gets_no_argument_without_a_root_version() {
+fn all_hooks_run_when_only_a_package_gets_a_new_version() {
     let config = "[[packages]]\nname = \"a\"\npath = \"crates/a\"\nscheme = \"calver\"\n";
-    let repo = workspace(
-        config,
-        &[("post-version", "echo \"args=$#\" > .git/hooks.log\n")],
-        "chore: change",
-    );
+    let commands = HOOKS.map(log_state);
+    let repo = workspace(config, &all_hooks(&commands), "chore: change");
 
     let output = bump(repo.path(), &[]);
 
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert_eq!(git(repo.path(), &["tag", "--list", "v*"]), "v3.0.0\n");
-    assert_ne!(git(repo.path(), &["tag", "--list", "a@*"]), "a@1.0.0\n");
-    assert_eq!(read(repo.path(), ".git/hooks.log"), "args=0\n");
+    assert_eq!(
+        read(repo.path(), ".git/hooks.log"),
+        "pre-bump args=0 version= root 3.0.0 changelogs= tags=3\n\
+         post-version args=0 version= root 3.0.0 changelogs= tags=3\n\
+         post-changelog args=0 version= root 3.0.0 changelogs=crates/a/CHANGELOG.md, tags=3\n\
+         post-bump args=0 version= root 3.0.0 changelogs=crates/a/CHANGELOG.md, tags=4\n"
+    );
 }
 
 /// Run a bump in which `hook` fails, in both formats, check how the failure is
 /// reported, and pass the repository to `check`.
 fn failing_hook(hook: &str, check: impl Fn(&Path)) {
     let commands = HOOKS.map(|name| {
-        let end = if name == hook { "false\n" } else { "" };
+        // The reason is printed as a text that is not part of the command.
+        let end = if name == hook {
+            "echo \"reason $((40+2))\"; exit 7\n"
+        } else {
+            ""
+        };
         format!("echo {name} >> .git/hooks.log\n{end}")
     });
-    let hooks: Vec<(&str, &str)> = HOOKS
-        .into_iter()
-        .zip(commands.iter().map(String::as_str))
-        .collect();
+    let hooks = all_hooks(&commands);
     let position = HOOKS.iter().position(|name| *name == hook).unwrap();
     for (format, code) in [("text", 1), ("json", 2)] {
         let repo = workspace("", &hooks, "feat: add");
@@ -162,7 +211,11 @@ fn failing_hook(hook: &str, check: impl Fn(&Path)) {
         let output = bump(repo.path(), &["--format", format]);
 
         assert_eq!(output.status.code(), Some(code), "{hook}: {output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("hook command failed"), "{stderr}");
+        assert!(stderr.contains("(exit 7)"), "{stderr}");
         if format == "json" {
+            assert!(stderr.contains("reason 42"), "{stderr}");
             let _: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
             let stdout = String::from_utf8_lossy(&output.stdout);
             assert!(stdout.contains("GITSTD-LIFECYCLE-HOOK"), "{stdout}");
@@ -238,17 +291,16 @@ fn a_file_that_a_hook_stages_is_released() {
 
 #[test]
 fn options_skip_the_same_hooks_as_in_a_single_package_bump() {
-    let commands = HOOKS.map(|hook| format!("echo {hook} >> .git/hooks.log\n"));
-    let hooks: Vec<(&str, &str)> = HOOKS
-        .into_iter()
-        .zip(commands.iter().map(String::as_str))
-        .collect();
-    let all = "pre-bump\npost-version\npost-changelog\npost-bump\n";
+    let commands = HOOKS.map(|hook| format!("echo {hook} $1 >> .git/hooks.log\n"));
+    let hooks = all_hooks(&commands);
+    let all = "pre-bump\npost-version 3.1.0\npost-changelog\npost-bump\n";
+    let no_changelog = "pre-bump\npost-version 3.1.0\npost-bump\n";
+    let no_commit = "pre-bump\npost-version 3.1.0\npost-changelog\n";
     let cases: [(&[&str], &str); 6] = [
         (&["--dry-run"], ""),
         (&["--dry-run", "--format", "json"], ""),
-        (&["--skip-changelog"], "pre-bump\npost-version\npost-bump\n"),
-        (&["--no-commit"], "pre-bump\npost-version\npost-changelog\n"),
+        (&["--skip-changelog"], no_changelog),
+        (&["--no-commit"], no_commit),
         (&["--no-tag"], all),
         (&["--package", "a"], all),
     ];
@@ -263,12 +315,9 @@ fn options_skip_the_same_hooks_as_in_a_single_package_bump() {
 }
 
 #[test]
-fn hooks_run_when_only_the_root_gets_a_new_version() {
-    let repo = workspace(
-        "",
-        &[("post-version", "echo \"$1\" > .git/hooks.log\n")],
-        "chore: change",
-    );
+fn all_hooks_run_when_only_the_root_gets_a_new_version() {
+    let commands = HOOKS.map(log_state);
+    let repo = workspace("", &all_hooks(&commands), "chore: change");
     git(
         repo.path(),
         &["commit", "--quiet", "--allow-empty", "-m", "feat: root"],
@@ -278,7 +327,13 @@ fn hooks_run_when_only_the_root_gets_a_new_version() {
 
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert_eq!(git(repo.path(), &["tag", "--list", "a@*"]), "a@1.0.0\n");
-    assert_eq!(read(repo.path(), ".git/hooks.log"), "3.1.0\n");
+    assert_eq!(
+        read(repo.path(), ".git/hooks.log"),
+        "pre-bump args=0 version= root 3.0.0 changelogs= tags=3\n\
+         post-version args=1 version=3.1.0 root 3.1.0 changelogs= tags=3\n\
+         post-changelog args=0 version= root 3.1.0 changelogs=CHANGELOG.md, tags=3\n\
+         post-bump args=0 version= root 3.1.0 changelogs=CHANGELOG.md, tags=4\n"
+    );
 }
 
 #[test]
