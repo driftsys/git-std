@@ -264,8 +264,9 @@ pub enum Command {
     ///   ~  fix        — run on staged content, re-stage result, keep unstaged edits
     ///   ?  advisory   — run the command; warn on failure, never abort
     ///
-    /// Lines without a prefix use the hook's default mode (fail-fast for most
-    /// git hooks, advisory for bootstrap).
+    /// Lines without a prefix use the hook's default mode: pre-push and
+    /// commit-msg stop at the first failure, and all other hooks run every
+    /// command and then fail if one of them failed.
     ///
     /// For pre-push, `[delete]` may follow the optional prefix. It marks a
     /// command that also runs during deletion-only pushes.
