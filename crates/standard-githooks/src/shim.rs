@@ -52,7 +52,10 @@ pub fn generate_hooks_template(hook_name: &str) -> String {
         ""
     };
     let arguments_line = match hook_name {
-        "pre-commit" => "# $@ contains the list of staged files — commands can use or ignore it.\n",
+        "pre-commit" => {
+            "# $@ contains the list of staged files, without deletions.\n\
+             # Commands can use or ignore it.\n"
+        }
         "pre-push" => {
             "# $1 is the remote name and $2 is the remote URL.\n\
              # $@ contains both arguments in the same order.\n\
@@ -123,7 +126,31 @@ mod tests {
         assert!(t.contains("!  check"));
         assert!(t.contains("~  fix"));
         assert!(t.contains("?  advisory"));
-        assert!(t.contains("$@ contains the list of staged files"));
+        assert!(t.contains(
+            "# $@ contains the list of staged files, without deletions.\n\
+             # Commands can use or ignore it.\n"
+        ));
+        for other_hook in ["provided by Git", "$1", "$2", "standard input", "[delete]"] {
+            assert!(!t.contains(other_hook), "{other_hook}: {t}");
+        }
+    }
+
+    /// A line that loses its `#` becomes a command that the hook runs.
+    #[test]
+    fn templates_have_no_commands_except_the_commit_msg_default() {
+        for hook in KNOWN_HOOKS {
+            let template = generate_hooks_template(hook);
+            let commands: Vec<&str> = template
+                .lines()
+                .filter(|line| !line.is_empty() && !line.starts_with('#'))
+                .collect();
+            let expected: &[&str] = if *hook == "commit-msg" {
+                &["! git std lint --file {msg}"]
+            } else {
+                &[]
+            };
+            assert_eq!(commands, expected, "{hook}");
+        }
     }
 
     #[test]
@@ -158,6 +185,24 @@ mod tests {
         assert!(template.contains("$@ contains both arguments in the same order"));
         assert!(template.contains("Ref updates are replayed to every command on standard input"));
         assert!(!template.contains("staged files"));
+        assert!(!template.contains("provided by Git"));
+    }
+
+    #[test]
+    fn generic_templates_explain_git_arguments() {
+        for hook in KNOWN_HOOKS {
+            if matches!(*hook, "pre-commit" | "pre-push") {
+                continue;
+            }
+            let template = generate_hooks_template(hook);
+            assert!(
+                template.contains("# $@ contains the arguments provided by Git.\n"),
+                "{hook}: {template}"
+            );
+            for other_hook in ["staged files", "$1", "$2", "standard input", "[delete]"] {
+                assert!(!template.contains(other_hook), "{hook}: {template}");
+            }
+        }
     }
 
     #[test]
