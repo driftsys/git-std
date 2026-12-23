@@ -9,7 +9,11 @@ fn matching_glob_passes_all_staged_acmr_files() {
 
     std::fs::write(repo.path().join("modified.txt"), "original\n").expect("modified fixture");
     std::fs::write(repo.path().join("original.md"), "rename me\n").expect("rename fixture");
-    git(repo.path(), &["add", "modified.txt", "original.md"]);
+    std::fs::write(repo.path().join("unchanged.rs"), "fn same() {}\n").expect("unchanged fixture");
+    git(
+        repo.path(),
+        &["add", "modified.txt", "original.md", "unchanged.rs"],
+    );
     git(repo.path(), &["commit", "-m", "chore: initialize"]);
 
     std::fs::write(repo.path().join("match.rs"), "fn main() {}\n").expect("matching addition");
@@ -17,20 +21,59 @@ fn matching_glob_passes_all_staged_acmr_files() {
     git(repo.path(), &["mv", "original.md", "renamed.md"]);
     git(repo.path(), &["add", "match.rs", "modified.txt"]);
 
-    let hooks_dir = repo.path().join(".githooks");
-    std::fs::create_dir_all(&hooks_dir).expect("hooks directory");
-    std::fs::write(
-        hooks_dir.join("pre-commit.hooks"),
-        "printf '%s\\n' \"$@\" > received-files   *.rs\n",
-    )
-    .expect("pre-commit commands");
-
-    run_pre_commit(repo.path());
-
     assert_eq!(
-        std::fs::read_to_string(repo.path().join("received-files")).expect("received files"),
+        received_files(repo.path()),
         "match.rs\nmodified.txt\nrenamed.md\n"
     );
+}
+
+#[test]
+fn a_glob_that_matches_only_a_modified_file_runs_the_command() {
+    let repo = tempfile::tempdir().expect("repository");
+    init_repo(repo.path());
+    commit_file(repo.path(), "modified.rs", "fn before() {}\n");
+    std::fs::write(repo.path().join("modified.rs"), "fn after() {}\n").expect("modification");
+    git(repo.path(), &["add", "modified.rs"]);
+    assert_eq!(staged_status(repo.path()), "M\tmodified.rs\n");
+
+    assert_eq!(received_files(repo.path()), "modified.rs\n");
+}
+
+/// Only the new name matches the glob.
+#[test]
+fn a_glob_that_matches_only_a_renamed_file_runs_the_command() {
+    let repo = tempfile::tempdir().expect("repository");
+    init_repo(repo.path());
+    commit_file(repo.path(), "original.txt", "rename me\n");
+    git(repo.path(), &["mv", "original.txt", "renamed.rs"]);
+    assert_eq!(
+        staged_status(repo.path()),
+        "R100\toriginal.txt\trenamed.rs\n"
+    );
+
+    assert_eq!(received_files(repo.path()), "renamed.rs\n");
+}
+
+/// Git reports a copy only when the source file changes in the same commit.
+#[test]
+fn a_glob_that_matches_only_a_copied_file_runs_the_command() {
+    let repo = tempfile::tempdir().expect("repository");
+    init_repo(repo.path());
+    git(repo.path(), &["config", "diff.renames", "copies"]);
+    commit_file(repo.path(), "source.txt", "one\ntwo\nthree\n");
+    std::fs::copy(
+        repo.path().join("source.txt"),
+        repo.path().join("copied.rs"),
+    )
+    .expect("copy");
+    std::fs::write(repo.path().join("source.txt"), "one\ntwo\nfour\n").expect("source change");
+    git(repo.path(), &["add", "copied.rs", "source.txt"]);
+    assert_eq!(
+        staged_status(repo.path()),
+        "C100\tsource.txt\tcopied.rs\nM\tsource.txt\n"
+    );
+
+    assert_eq!(received_files(repo.path()), "copied.rs\nsource.txt\n");
 }
 
 #[test]
@@ -65,6 +108,36 @@ fn nonmatching_staged_files_skip_command_despite_unstaged_match() {
         !repo.path().join("should-not-run").exists(),
         "an unstaged Rust change must not satisfy the pre-commit glob"
     );
+}
+
+/// Run a pre-commit command with the glob `*.rs` and return the names that it
+/// received, one on each line.
+fn received_files(path: &Path) -> String {
+    let hooks_dir = path.join(".githooks");
+    std::fs::create_dir_all(&hooks_dir).expect("hooks directory");
+    std::fs::write(
+        hooks_dir.join("pre-commit.hooks"),
+        "printf '%s\\n' \"$@\" > received-files   *.rs\n",
+    )
+    .expect("pre-commit commands");
+    run_pre_commit(path);
+    std::fs::read_to_string(path.join("received-files")).expect("the command must run")
+}
+
+fn commit_file(path: &Path, name: &str, content: &str) {
+    std::fs::write(path.join(name), content).expect("committed fixture");
+    git(path, &["add", name]);
+    git(path, &["commit", "-m", "chore: initialize"]);
+}
+
+fn staged_status(path: &Path) -> String {
+    let output = std::process::Command::new("git")
+        .args(["diff", "--cached", "--name-status"])
+        .current_dir(path)
+        .output()
+        .expect("git diff");
+    assert!(output.status.success());
+    String::from_utf8(output.stdout).expect("UTF-8 names")
 }
 
 fn init_repo(path: &Path) {
