@@ -40,6 +40,8 @@ fn start_commit(dir: &Path) -> (Child, File) {
         .args(["commit", "--dry-run", "-m", "change"])
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
+        // With a terminal, git-std would ask GitHub for a new version.
+        .env("GIT_STD_NO_UPDATE_CHECK", "1")
         .current_dir(dir)
         .stdin(Stdio::from(slave.try_clone().unwrap()))
         .stdout(Stdio::from(slave.try_clone().unwrap()))
@@ -51,7 +53,7 @@ fn start_commit(dir: &Path) -> (Child, File) {
 
 /// Read from the terminal until `expected` appears.
 fn read_until(terminal: &mut File, expected: &str) -> Result<(), String> {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let mut transcript = Vec::new();
     loop {
         let mut chunk = [0; 1024];
@@ -85,7 +87,8 @@ fn commit_offers_the_types_and_scopes_of_the_project_in_a_subdirectory() {
 
     let (mut child, mut terminal) = start_commit(&root.join("sub"));
     let result = read_until(&mut terminal, "custom").and_then(|()| {
-        terminal.write_all(b"\r").unwrap();
+        let answer = terminal.write_all(b"\r");
+        answer.map_err(|error| format!("terminal write: {error}"))?;
         read_until(&mut terminal, "api")
     });
 

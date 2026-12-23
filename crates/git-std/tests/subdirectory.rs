@@ -63,6 +63,7 @@ fn git_std(dir: &Path, args: &[&str]) -> (Option<i32>, String, String) {
         .args(args)
         .envs(GIT_ENVIRONMENT)
         .env("CARGO_NET_OFFLINE", "true")
+        .env("GIT_STD_NO_UPDATE_CHECK", "1")
         .current_dir(dir)
         .output()
         .unwrap();
@@ -115,6 +116,32 @@ fn a_package_path_can_start_with_a_dot() {
             assert_same_output(&config, &["bump", "--dry-run"], "tag: api@");
             assert_same_output(&config, &["changelog", "--package", "api"], "add a thing");
         }
+    }
+}
+
+#[test]
+fn a_commit_outside_a_package_does_not_change_it() {
+    for scheme in ["semver", "calver"] {
+        let config = format!(
+            "monorepo = true\n[[packages]]\nname = \"api\"\npath = \"./crates/api\"\n\
+             scheme = \"{scheme}\"\n"
+        );
+        let repo = repository(&config);
+        let sub = repo.path().join("sub");
+        git(repo.path(), &["tag", "api@2026.1.0"]);
+        std::fs::write(sub.join("other"), "").unwrap();
+        git(repo.path(), &["add", "."]);
+        git(repo.path(), &["commit", "-q", "-m", "feat: outside"]);
+
+        let bump = git_std(&sub, &["bump", "--dry-run"]);
+        let changelog = git_std(&sub, &["changelog", "--package", "api"]);
+
+        assert_eq!(bump.0, Some(0), "{bump:?}");
+        assert!(!bump.2.contains("tag: api@"), "{scheme}: {bump:?}");
+        assert!(
+            changelog.2.contains("no unreleased changes"),
+            "{changelog:?}"
+        );
     }
 }
 
@@ -210,6 +237,8 @@ fn path_arguments_are_relative_to_the_current_directory() {
 fn a_package_changelog_is_written_in_the_package() {
     let config = "monorepo = true\n[[packages]]\nname = \"api\"\npath = \"crates/api\"\n";
     let repo = repository(config);
+    let notes = repo.path().join("crates/api/NOTES.md");
+    std::fs::write(&notes, "# Changelog\n\nEarlier text\n").unwrap();
     let args = ["changelog", "--package", "api", "--write", "NOTES.md"];
 
     let output = git_std(&repo.path().join("sub"), &args);
@@ -217,4 +246,7 @@ fn a_package_changelog_is_written_in_the_package() {
     assert_eq!(output.0, Some(0), "{output:?}");
     let written = git(repo.path(), &["status", "--porcelain"]);
     assert_eq!(written, "?? crates/api/NOTES.md\n");
+    let notes = std::fs::read_to_string(notes).unwrap();
+    assert!(notes.contains("add a thing"), "{notes}");
+    assert!(notes.contains("Earlier text"), "{notes}");
 }
