@@ -83,6 +83,14 @@ fn other_hooks_run_every_command() {
     assert!(second_command_runs("bootstrap", &["bootstrap"]));
 }
 
+/// Only `git std bump` stops a lifecycle hook at the first failure.
+#[test]
+fn hook_run_runs_every_command_of_a_lifecycle_hook() {
+    for hook in ["pre-bump", "post-version", "post-changelog", "post-bump"] {
+        assert!(second_command_runs(hook, &["hook", "run", hook]), "{hook}");
+    }
+}
+
 #[test]
 fn hook_help_states_the_default_mode() {
     let output = Command::cargo_bin("git-std")
@@ -99,4 +107,5 @@ fn hook_help_states_the_default_mode() {
                      failure. All other hooks run every command and then fail if one of them \
                      failed.";
     assert!(help.contains(statement), "{help}");
+    assert_eq!(help.matches("default mode").count(), 1, "{help}");
 }
