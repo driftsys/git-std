@@ -258,8 +258,8 @@ pub enum Command {
     ///   post-bump           runs after commit + tag (use for publish, notify)
     ///
     /// During a bump, a pattern at the end of a line is an argument of the
-    /// command (`chmod +x bin/*`), not a glob that decides whether it runs. The
-    /// command fails if the pattern matches no file.
+    /// command (`chmod +x bin/*`), not a glob that decides whether it runs. If
+    /// no file matches, the command fails; quote the pattern to pass it unchanged.
     ///
     /// Hook commands are defined in `.githooks/<hook>.hooks` — one command per
     /// line. Each line may start with an optional execution-mode prefix:

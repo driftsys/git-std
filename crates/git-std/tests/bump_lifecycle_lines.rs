@@ -105,32 +105,96 @@ fn the_shell_expands_a_trailing_pattern() {
 /// `cargo test *.rs` would run no test and pass.
 #[test]
 fn a_pattern_that_matches_no_file_fails_the_command() {
-    for format in ["text", "json"] {
-        for pattern in ["*.absent", "sub/[x]", "*.{absent,missing}"] {
-            let case = format!("{pattern}, format {format}");
-            let repo = repo_with_hook("pre-bump", &format!("echo ran > ran.out {pattern}\n"));
+    let patterns = [
+        "*.absent",
+        "sub/[x]",
+        "*.{absent,missing}",
+        "my_dir/x-*.absent",
+        "a?*.absent",
+    ];
+    for prefix in ["", "! ", "~ "] {
+        for format in ["text", "json"] {
+            for pattern in patterns {
+                let case = format!("{prefix}{pattern}, format {format}");
+                let commands = format!("{prefix}echo ran > ran.out {pattern}\n");
+                let repo = repo_with_hook("pre-bump", &commands);
 
-            let (code, stderr) = bump(repo.path(), &["--format", format]);
+                let (code, stderr) = bump(repo.path(), &["--format", format]);
 
-            assert_ne!(code, Some(0), "{case}: {stderr}");
-            assert!(
-                stderr.contains(&format!("`{pattern}` matches no file")),
-                "{case}: {stderr}"
-            );
-            assert!(!repo.path().join("ran.out").exists(), "{case}");
-            assert_eq!(git(repo.path(), &["tag", "--list"]), "v1.0.0\n", "{case}");
+                assert_ne!(code, Some(0), "{case}: {stderr}");
+                assert!(
+                    stderr.contains(&format!("`{pattern}` matches no file")),
+                    "{case}: {stderr}"
+                );
+                assert!(!repo.path().join("ran.out").exists(), "{case}");
+                assert_eq!(git(repo.path(), &["tag", "--list"]), "v1.0.0\n", "{case}");
+            }
         }
     }
 }
 
 #[test]
-fn a_pattern_that_matches_no_file_is_tolerated_in_an_advisory_command() {
-    let repo = repo_with_hook("pre-bump", "? echo ran *.absent\n");
+fn an_advisory_command_without_a_matching_file_is_skipped_with_a_warning() {
+    let repo = repo_with_hook(
+        "pre-bump",
+        "? echo ran > ran.out *.absent\necho next > next.out\n! false\n",
+    );
+
+    let (code, stderr) = bump(repo.path(), &[]);
+
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("`*.absent` matches no file"), "{stderr}");
+    assert!(!repo.path().join("ran.out").exists());
+    assert!(repo.path().join("next.out").exists());
+    assert!(stderr.contains("hook command failed: false"), "{stderr}");
+}
+
+/// A pattern can match a directory or a broken symbolic link.
+#[cfg(unix)]
+#[test]
+fn a_pattern_matches_directories_and_broken_links() {
+    let repo = repo_with_hook(
+        "pre-bump",
+        "mkdir -p dirs/a links\nln -s absent links/a\necho > dirs.out dirs/*\necho > links.out links/*\n",
+    );
 
     let (code, stderr) = bump(repo.path(), &[]);
 
     assert_eq!(code, Some(0), "{stderr}");
-    assert!(stderr.contains("`*.absent` matches no file"), "{stderr}");
+    let read = |name| std::fs::read_to_string(repo.path().join(name)).unwrap();
+    assert_eq!(read("dirs.out"), "dirs/a\n");
+    assert_eq!(read("links.out"), "links/a\n");
+}
+
+/// Commands and the check for files use the directory where the bump started.
+#[test]
+fn a_pattern_is_relative_to_the_start_directory() {
+    for (pattern, passes) in [("*.sub", true), ("*.top", false)] {
+        let repo = repo_with_hook("pre-bump", &format!("echo > files.out {pattern}\n"));
+        let sub = repo.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(sub.join("a.sub"), "").unwrap();
+        std::fs::write(repo.path().join("a.top"), "").unwrap();
+        git(repo.path(), &["add", "."]);
+        git(repo.path(), &["commit", "--quiet", "-m", "docs: add files"]);
+
+        let (code, stderr) = bump(&sub, &[]);
+
+        assert_eq!(code == Some(0), passes, "{pattern}: {stderr}");
+        assert_eq!(sub.join("files.out").exists(), passes, "{pattern}");
+    }
+}
+
+/// The check must not run a substitution in the pattern.
+#[test]
+fn a_substitution_in_a_pattern_runs_once() {
+    let repo = repo_with_hook("pre-bump", "echo $(echo>>runs.out)*\n");
+
+    let (code, stderr) = bump(repo.path(), &[]);
+
+    assert_eq!(code, Some(0), "{stderr}");
+    let runs = std::fs::read_to_string(repo.path().join("runs.out")).unwrap();
+    assert_eq!(runs, "\n");
 }
 
 /// Quoted text and options are never file filters.
@@ -149,21 +213,45 @@ fn quoted_patterns_and_options_need_no_matching_file() {
     assert_eq!(read("option.out"), "--exclude=*.absent\n");
 }
 
-/// `sh` would read the prefix as a negation, and a failing gate would pass.
+/// The command itself can change the directory or create the files.
 #[test]
-fn a_prefix_after_the_delete_marker_is_an_error() {
-    for check in ["true", "false"] {
-        let repo = repo_with_hook("pre-bump", &format!("[delete] ! {check}\n"));
+fn a_semicolon_at_the_end_of_the_line_skips_the_check() {
+    let command = "mkdir sub && touch sub/a.dat && cd sub && ls > ../files.out *.dat";
+    for (end, passes) in [("", false), (";", true)] {
+        let repo = repo_with_hook("pre-bump", &format!("{command}{end}\n"));
 
         let (code, stderr) = bump(repo.path(), &[]);
 
-        assert_eq!(code, Some(1), "{check}: {stderr}");
+        assert_eq!(code == Some(0), passes, "{end:?}: {stderr}");
+        assert_eq!(repo.path().join("files.out").exists(), passes, "{end:?}");
+        assert_eq!(stderr.contains("matches no file"), !passes, "{stderr}");
+    }
+}
+
+/// `sh` would read the prefix as a negation, and a failing gate would pass.
+#[test]
+fn a_prefix_after_the_delete_marker_is_an_error() {
+    for line in ["[delete] ! true", "[delete] ! false", "? [delete] ! true"] {
+        let repo = repo_with_hook("pre-bump", &format!("{line}\n"));
+
+        let (code, stderr) = bump(repo.path(), &[]);
+
+        assert_eq!(code, Some(1), "{line}: {stderr}");
         assert!(
             stderr.contains("the prefix must come before [delete]"),
-            "{check}: {stderr}"
+            "{line}: {stderr}"
         );
         assert_eq!(git(repo.path(), &["tag", "--list"]), "v1.0.0\n");
     }
+}
+
+#[test]
+fn a_shell_negation_without_the_delete_marker_is_valid() {
+    let repo = repo_with_hook("pre-bump", "! ! false\n");
+
+    let (code, stderr) = bump(repo.path(), &[]);
+
+    assert_eq!(code, Some(0), "{stderr}");
 }
 
 /// Only a bump passes the pattern to the command.
@@ -293,4 +381,14 @@ fn doctor_shows_the_pattern_as_a_part_of_the_command() {
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains(r#""command":"git add dist/*""#), "{stdout}");
+}
+
+/// In a Git hook, the pattern is a filter and not a part of the command.
+#[test]
+fn doctor_leaves_the_filter_out_of_a_git_hook_command() {
+    let repo = repo_with_hook("pre-commit", "! cargo fmt *.rs\n");
+
+    let (_, stderr) = git_std(repo.path(), &["doctor"]);
+
+    assert!(stderr.contains("cargo fmt\n"), "{stderr}");
 }

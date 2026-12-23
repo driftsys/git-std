@@ -7,16 +7,16 @@ use crate::{git, ui};
 /// Run a bump lifecycle hook file (`.githooks/<hook>.hooks`).
 ///
 /// Returns `Ok(())` if all required commands passed (or the file does not
-/// exist), or `Err(exit_code)` if a required command failed and the bump
-/// should be aborted.
+/// exist), or `Err(exit_code)` if a required command failed, or a line is
+/// invalid, and the bump should be aborted.
 ///
 /// - Missing hook file → silently skipped (not an error).
 /// - Advisory commands (`?`) → warning printed, bump continues.
 /// - Required commands (`!` or default) → non-zero exit aborts bump.
 /// - Fix commands (`~`) → treated as `!`, with a warning.
-/// - `[delete]` marker → ignored.
-/// - Trailing pattern → an argument of the command, not a glob filter. The
-///   command fails if the pattern matches no file.
+/// - `[delete]` marker → ignored, but a `!` after it is an invalid line.
+/// - Trailing pattern → a part of the command, not a glob filter. The command
+///   fails if [`matches_a_file`] finds no file for it.
 ///
 /// `extra_args` are passed as positional arguments after the command
 /// (used by `post-version` to pass the new version string).
@@ -82,7 +82,7 @@ pub(super) fn run_lifecycle_hook(
             }
             ui::error(&message);
             ui::hint(&format!(
-                "a pattern is not a filter during a bump: remove it from .githooks/{hook_name}.hooks, or quote it to pass it unchanged"
+                "a pattern is not a filter during a bump: remove it from .githooks/{hook_name}.hooks, or quote it to pass it unchanged; end the line with `;` to skip this check"
             ));
             return Err(1);
         }
@@ -124,7 +124,8 @@ pub(super) fn run_lifecycle_hook(
     Ok(())
 }
 
-/// Tell whether `sh` expands the trailing pattern of a command to a file.
+/// Tell whether `sh` expands a trailing pattern to a file in the current
+/// directory, before the command runs.
 ///
 /// A pattern that is an option, or that has a character with another meaning
 /// for `sh`, such as a quote, is not a plain file pattern: the answer is `true`.
@@ -133,6 +134,8 @@ fn matches_a_file(pattern: &str) -> bool {
     if pattern.starts_with('-') || !pattern.chars().all(is_plain) {
         return true;
     }
-    let script = format!("for file in {pattern}; do [ -e \"$file\" ] && exit 0; done; exit 1");
+    let script = format!(
+        "for file in {pattern}; do [ -e \"$file\" ] || [ -L \"$file\" ] && exit 0; done; exit 1"
+    );
     exec_sh_capture(&script, &[] as &[&str]).0 != Some(1)
 }
