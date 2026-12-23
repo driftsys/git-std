@@ -10,9 +10,16 @@ fn matching_glob_passes_all_staged_acmr_files() {
     std::fs::write(repo.path().join("modified.txt"), "original\n").expect("modified fixture");
     std::fs::write(repo.path().join("original.md"), "rename me\n").expect("rename fixture");
     std::fs::write(repo.path().join("unchanged.rs"), "fn same() {}\n").expect("unchanged fixture");
+    std::fs::write(repo.path().join("unstaged.rs"), "fn old() {}\n").expect("unstaged fixture");
     git(
         repo.path(),
-        &["add", "modified.txt", "original.md", "unchanged.rs"],
+        &[
+            "add",
+            "modified.txt",
+            "original.md",
+            "unchanged.rs",
+            "unstaged.rs",
+        ],
     );
     git(repo.path(), &["commit", "-m", "chore: initialize"]);
 
@@ -20,6 +27,7 @@ fn matching_glob_passes_all_staged_acmr_files() {
     std::fs::write(repo.path().join("modified.txt"), "changed\n").expect("staged modification");
     git(repo.path(), &["mv", "original.md", "renamed.md"]);
     git(repo.path(), &["add", "match.rs", "modified.txt"]);
+    std::fs::write(repo.path().join("unstaged.rs"), "fn new() {}\n").expect("unstaged edit");
 
     assert_eq!(
         received_files(repo.path()),
@@ -52,6 +60,24 @@ fn a_glob_that_matches_only_a_renamed_file_runs_the_command() {
     );
 
     assert_eq!(received_files(repo.path()), "renamed.rs\n");
+}
+
+/// The old name of a renamed file does not make a command run.
+#[test]
+fn a_glob_that_matches_only_the_old_name_of_a_rename_skips_the_command() {
+    let repo = tempfile::tempdir().expect("repository");
+    init_repo(repo.path());
+    commit_file(repo.path(), "original.rs", "rename me\n");
+    git(repo.path(), &["mv", "original.rs", "renamed.txt"]);
+    assert_eq!(
+        staged_status(repo.path()),
+        "R100\toriginal.rs\trenamed.txt\n"
+    );
+    write_hook(repo.path());
+
+    run_pre_commit(repo.path());
+
+    assert!(!repo.path().join("received-files").exists());
 }
 
 /// Git reports a copy only when the source file changes in the same commit.
@@ -110,9 +136,9 @@ fn nonmatching_staged_files_skip_command_despite_unstaged_match() {
     );
 }
 
-/// Run a pre-commit command with the glob `*.rs` and return the names that it
-/// received, one on each line.
-fn received_files(path: &Path) -> String {
+/// Write a pre-commit command with the glob `*.rs` that saves the names that
+/// it receives, one on each line.
+fn write_hook(path: &Path) {
     let hooks_dir = path.join(".githooks");
     std::fs::create_dir_all(&hooks_dir).expect("hooks directory");
     std::fs::write(
@@ -120,6 +146,11 @@ fn received_files(path: &Path) -> String {
         "printf '%s\\n' \"$@\" > received-files   *.rs\n",
     )
     .expect("pre-commit commands");
+}
+
+/// Run the command of [`write_hook`] and return the names that it received.
+fn received_files(path: &Path) -> String {
+    write_hook(path);
     run_pre_commit(path);
     std::fs::read_to_string(path.join("received-files")).expect("the command must run")
 }
@@ -144,6 +175,8 @@ fn init_repo(path: &Path) {
     git(path, &["init"]);
     git(path, &["config", "user.name", "Test"]);
     git(path, &["config", "user.email", "test@test.com"]);
+    // The tests must not depend on the user's own Git configuration.
+    git(path, &["config", "diff.renames", "true"]);
 }
 
 fn run_pre_commit(path: &Path) {
