@@ -671,8 +671,6 @@ version bump.
 
 - The manifest of a package gets the version of its tag. A package without a new
   version keeps its version, also when the root gets a new one.
-- The manifest in the repository root gets the root version, also if
-  `[[packages]]` lists a package with `path = "."`.
 - A Cargo package with `version.workspace = true` has the version in
   `[workspace.package]`, whatever its tag. The root bump updates that version,
   unless the root manifest also has a `[package]` with its own version.
@@ -681,6 +679,9 @@ version bump.
 - If the bump changes the version of a local crate, its entry
   `name = { path = "...", version = "..." }` in `[workspace.dependencies]` gets
   that version. An entry in another form is not updated, and a warning says so.
+
+These rules do not hold for a package with `path = "."`, because it shares its
+manifest with the root.
 
 **Dependency cascade:**
 

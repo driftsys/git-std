@@ -50,8 +50,8 @@ pub trait Ecosystem {
     /// then fall back to native string manipulation via [`native_write`].
     fn write_version(&self, root: &Path, new_version: &str) -> WriteOutcome;
 
-    /// Write the root version of a workspace, and leave the manifests of
-    /// `packages` alone.
+    /// Write the version of the manifest in `root`, and leave the manifests of
+    /// `packages` in other directories alone.
     fn write_root_version(
         &self,
         root: &Path,
@@ -93,8 +93,8 @@ pub trait Ecosystem {
 pub enum WriteOutcome {
     /// An ecosystem CLI tool wrote the version; these files were modified.
     CliModified { files: Vec<PathBuf> },
-    /// Fell back to native string manipulation. `results` is empty if only the
-    /// packages of a monorepo have a version, which are written separately.
+    /// Fell back to native string manipulation. `results` is empty if nothing
+    /// changed here because only the packages of a monorepo have a version.
     Fallback { results: Vec<UpdateResult> },
     /// This ecosystem's version file was not present.
     NotDetected,
@@ -253,8 +253,8 @@ fn all_ecosystems() -> Vec<Box<dyn Ecosystem>> {
 /// Fallback ecosystems (e.g. `Plain`) are skipped when a specific ecosystem
 /// has already matched, preventing duplicate updates in mixed-ecosystem repos.
 ///
-/// `packages` lists the packages of a monorepo. `new_version` is not written
-/// into their manifests, unless `root` is the package itself.
+/// `packages` lists the packages of a monorepo. The ecosystems do not write
+/// `new_version` into their manifests, unless `root` is the package itself.
 pub fn run_bump(
     root: &Path,
     new_version: &str,
@@ -295,8 +295,8 @@ pub fn run_bump(
             any_specific_updated = true;
         }
 
-        // Only sync lock files if version was actually updated, here or in the
-        // packages of a monorepo.
+        // Only sync lock files if version was actually updated, or if packages
+        // of a monorepo can have new versions.
         if !version_updated {
             continue;
         }

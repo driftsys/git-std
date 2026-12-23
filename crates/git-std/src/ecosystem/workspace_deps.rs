@@ -19,7 +19,7 @@ pub(crate) fn write_package_dependencies(
     let manifest = root.join("Cargo.toml");
     let content = std::fs::read_to_string(&manifest).ok()?;
     let parsed: toml::Value = toml::from_str(&content).ok()?;
-    let version_of = |path: &str| dependency_version(&root.join(path), None, packages, &[]);
+    let version_of = |path: &str| dependency_version(&root.join(path), None, None, packages, &[]);
     let updated = update_workspace_deps(&content, &parsed, version_of)?;
     if std::fs::write(&manifest, &updated).is_err() {
         ui::warning(&format!("{}: failed to write", manifest.display()));
@@ -31,12 +31,14 @@ pub(crate) fn write_package_dependencies(
 /// The version that a dependency entry for the crate in `dir` needs, or `None`
 /// to leave the entry as it is.
 ///
-/// A crate that inherits its version has the root version, whatever its tag. In
-/// a monorepo, a crate with its own version that is not a package has the root
-/// version only if its manifest is in `written`.
+/// `inherited_version` is the new version in `[workspace.package]`. A crate that
+/// inherits its version has that one, whatever its tag. In a monorepo, a crate
+/// with its own version that is not a package gets the root version only if its
+/// manifest is in `written`.
 pub(super) fn dependency_version(
     dir: &Path,
     root_version: Option<&str>,
+    inherited_version: Option<&str>,
     packages: &PackageVersions,
     written: &[UpdateResult],
 ) -> Option<String> {
@@ -49,12 +51,14 @@ pub(super) fn dependency_version(
             .iter()
             .any(|result| result.path.canonicalize().ok() == manifest)
     };
-    let version = if has_own_version && packages.contains(dir) {
-        packages.new_version(dir)
-    } else if has_own_version && !packages.is_empty() && !is_written() {
-        None
-    } else {
+    let version = if packages.is_empty() {
         root_version
+    } else if !has_own_version {
+        inherited_version
+    } else if packages.contains(dir) {
+        packages.new_version(dir)
+    } else {
+        root_version.filter(|_| is_written())
     };
     version.map(str::to_string)
 }

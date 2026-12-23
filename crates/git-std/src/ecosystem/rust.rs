@@ -74,8 +74,8 @@ pub(super) fn detect_workspace_manifests(root: &Path) -> Vec<standard_version::D
 ///
 /// Members that use `version.workspace = true` are silently skipped — their
 /// version is inherited from `[workspace.package]` and must not be
-/// independently overridden. Members listed in `packages` are skipped too, and
-/// the entries that point to them get their new versions from `packages`.
+/// independently overridden. Members listed in `packages` are skipped too.
+/// With `packages`, an entry changes only if the version of its crate does.
 fn workspace_native_write(
     root: &Path,
     new_version: &str,
@@ -107,7 +107,7 @@ fn workspace_native_write(
         })
         .unwrap_or_default();
 
-    if members.is_empty() {
+    if members.is_empty() && packages.is_empty() {
         // Single crate — update root manifest only.
         return native_write(root, &CargoVersionFile, new_version);
     }
@@ -138,11 +138,27 @@ fn workspace_native_write(
         }
     }
 
-    // Update [workspace.dependencies] entries of local crates that change.
+    // Update [workspace.dependencies] entries of local crates.
     // Re-read root content after the [workspace.package] rewrite above.
     let root_content_after = std::fs::read_to_string(&root_cargo).unwrap_or(root_content);
-    let version_of =
-        |path: &str| dependency_version(&root.join(path), Some(new_version), packages, &results);
+    let workspace_version = toml::from_str::<toml::Value>(&root_content_after)
+        .ok()
+        .and_then(|manifest| {
+            let version = manifest.get("workspace")?.get("package")?.get("version")?;
+            version.as_str().map(str::to_string)
+        });
+    let inherited = workspace_version
+        .as_deref()
+        .filter(|version| *version == new_version);
+    let version_of = |path: &str| {
+        dependency_version(
+            &root.join(path),
+            Some(new_version),
+            inherited,
+            packages,
+            &results,
+        )
+    };
     if let Some(updated) = update_workspace_deps(&root_content_after, &parsed, version_of) {
         if std::fs::write(&root_cargo, &updated).is_err() {
             ui::warning(&format!("{}: failed to write", root_cargo.display()));
