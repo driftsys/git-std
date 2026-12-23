@@ -762,10 +762,11 @@ format and sigils as git hooks (see §2.6).
 - `!` (required) commands: non-zero exit aborts the bump.
 - `?` (advisory) commands: non-zero exit prints a warning,
   bump continues.
-- `~` (fix) commands: treated as `!`, with a warning. Files that they change are
-  not staged.
-- A pattern at the end of a line is an argument of the command, which the shell
-  expands (`git add dist/*`). It does not decide whether the command runs.
+- `~` (fix) commands: treated as `!`, with a warning. There is no fix mode: as
+  for any other command, extra outputs must be staged with `git add`.
+- A pattern at the end of a line is an argument of the command (`git add
+  dist/*`), and `sh` expands it. It does not decide whether the command runs.
+  Not every `sh` expands braces (`*.{js,css}`).
 - A `[delete]` marker is ignored.
 - `--dry-run` skips all lifecycle hooks.
 - `post-changelog` is skipped when `--skip-changelog` is

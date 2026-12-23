@@ -10,7 +10,7 @@ const NO_USER_CONFIG: [(&str, &str); 2] = [
     ("GIT_CONFIG_NOSYSTEM", "1"),
 ];
 
-const FIX_WARNING: &str = "~ prefix is only supported in pre-commit";
+const FIX_WARNING: &str = "~ prefix is only supported in pre-commit — treating as !";
 
 fn git(path: &Path, args: &[&str]) -> String {
     let output = std::process::Command::new("git")
@@ -48,9 +48,13 @@ fn repo_with_hook(hook: &str, commands: &str) -> tempfile::TempDir {
 
 /// Run `git std bump` and return its exit code and its stderr.
 fn bump(repo: &Path, args: &[&str]) -> (Option<i32>, String) {
+    git_std(repo, &[&["bump"], args].concat())
+}
+
+/// Run git-std and return its exit code and its stderr.
+fn git_std(repo: &Path, args: &[&str]) -> (Option<i32>, String) {
     let output = Command::cargo_bin("git-std")
         .unwrap()
-        .arg("bump")
         .args(args)
         .envs(NO_USER_CONFIG)
         .current_dir(repo)
@@ -80,6 +84,32 @@ fn a_trailing_pattern_is_an_argument_of_the_command() {
     assert!(stderr.contains("git add dist/*"), "{stderr}");
 }
 
+/// `printf` does not expand patterns itself, unlike `git add`.
+#[test]
+fn the_shell_expands_a_trailing_pattern() {
+    let repo = repo_with_hook(
+        "post-version",
+        "! mkdir dist\n! touch dist/a.txt dist/b.txt\n! [delete] printf '%s\\n' > files.out dist/*\n",
+    );
+
+    let (code, stderr) = bump(repo.path(), &[]);
+
+    assert_eq!(code, Some(0), "{stderr}");
+    let files = std::fs::read_to_string(repo.path().join("files.out")).unwrap();
+    assert_eq!(files, "dist/a.txt\ndist/b.txt\n");
+}
+
+/// Only a bump passes the pattern to the command.
+#[test]
+fn hook_run_uses_the_pattern_of_a_lifecycle_hook_as_a_filter() {
+    let repo = repo_with_hook("post-version", "echo ran > ran.out *.absent\n");
+
+    let (code, stderr) = git_std(repo.path(), &["hook", "run", "post-version"]);
+
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(!repo.path().join("ran.out").exists(), "{stderr}");
+}
+
 /// The spaces before a word that looks like a pattern can be part of a quoted
 /// argument.
 #[test]
@@ -96,18 +126,33 @@ fn a_command_line_keeps_its_spaces() {
 #[test]
 fn a_delete_marker_has_no_effect() {
     for prefix in ["", "! ", "? ", "~ "] {
-        let commands = format!("{prefix}[delete] echo ran > ran.out\n");
-        let repo = repo_with_hook("pre-bump", &commands);
+        for format in ["text", "json"] {
+            let case = format!("prefix {prefix:?}, format {format}");
+            let commands = format!("{prefix}[delete] echo ran > ran.out\n");
+            let repo = repo_with_hook("pre-bump", &commands);
 
-        let (code, stderr) = bump(repo.path(), &[]);
+            let (code, stderr) = bump(repo.path(), &["--format", format]);
 
-        assert_eq!(code, Some(0), "prefix {prefix:?}: {stderr}");
-        assert!(
-            repo.path().join("ran.out").exists(),
-            "prefix {prefix:?}: {stderr}"
-        );
-        assert!(!stderr.contains("[delete]"), "prefix {prefix:?}: {stderr}");
+            assert_eq!(code, Some(0), "{case}: {stderr}");
+            assert!(repo.path().join("ran.out").exists(), "{case}: {stderr}");
+            assert!(!stderr.contains("[delete]"), "{case}: {stderr}");
+        }
     }
+}
+
+#[test]
+fn a_failure_message_leaves_out_the_delete_marker() {
+    let repo = repo_with_hook("pre-bump", "? [delete] false\n! [delete] false\n");
+
+    let (code, stderr) = bump(repo.path(), &[]);
+
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains(" false (advisory, exit 1)"), "{stderr}");
+    assert!(
+        stderr.contains("hook command failed: false (exit 1)"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("[delete]"), "{stderr}");
 }
 
 #[test]
@@ -128,6 +173,32 @@ fn a_fix_command_gives_one_warning_and_acts_as_required() {
 }
 
 #[test]
+fn hook_run_gives_the_same_fix_warning() {
+    let repo = repo_with_hook("pre-bump", "~ true\n");
+
+    let (code, stderr) = git_std(repo.path(), &["hook", "run", "pre-bump"]);
+
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(stderr.matches(FIX_WARNING).count(), 1, "{stderr}");
+}
+
+/// Unlike fix mode in pre-commit, a bump does not stage what `~` changes.
+#[test]
+fn a_change_of_a_fix_command_is_not_released() {
+    let repo = repo_with_hook("post-changelog", "~ echo new > notes.txt\n");
+    std::fs::write(repo.path().join("notes.txt"), "old\n").unwrap();
+    git(repo.path(), &["add", "notes.txt"]);
+    git(repo.path(), &["commit", "--quiet", "-m", "docs: add notes"]);
+
+    let (code, stderr) = bump(repo.path(), &[]);
+
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(git(repo.path(), &["show", "v1.1.0:notes.txt"]), "old\n");
+    let notes = std::fs::read_to_string(repo.path().join("notes.txt")).unwrap();
+    assert_eq!(notes, "new\n");
+}
+
+#[test]
 fn a_hook_without_a_fix_command_gives_no_warning() {
     let repo = repo_with_hook("pre-bump", "true\n! true\n? true\n");
 
@@ -135,4 +206,23 @@ fn a_hook_without_a_fix_command_gives_no_warning() {
 
     assert_eq!(code, Some(0), "{stderr}");
     assert!(!stderr.contains(FIX_WARNING), "{stderr}");
+}
+
+/// Doctor shows the command that a bump runs.
+#[test]
+fn doctor_shows_the_pattern_as_a_part_of_the_command() {
+    let repo = repo_with_hook("post-version", "! git add dist/*\n");
+
+    let (_, stderr) = git_std(repo.path(), &["doctor"]);
+    assert!(stderr.contains("git add dist/*"), "{stderr}");
+
+    let output = Command::cargo_bin("git-std")
+        .unwrap()
+        .args(["doctor", "--format", "json"])
+        .envs(NO_USER_CONFIG)
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains(r#""command":"git add dist/*""#), "{stdout}");
 }

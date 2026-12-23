@@ -26,8 +26,8 @@ pub enum Prefix {
 pub struct HookCommand {
     /// The execution mode prefix (`!`, `?`, or none).
     pub prefix: Prefix,
-    /// The command text (without prefix or glob), possibly beginning with a
-    /// marker interpreted by the caller.
+    /// The command text (without prefix or [`glob`](Self::glob)), possibly
+    /// beginning with a marker interpreted by the caller.
     pub command: String,
     /// Optional trailing glob pattern that restricts the command to matching
     /// staged or tracked files.
@@ -71,8 +71,8 @@ pub fn parse(content: &str) -> Vec<HookCommand> {
 /// Parse the text content of a hooks file whose lines have no glob filter,
 /// such as the lifecycle hooks of `git std bump`.
 ///
-/// Works like [`parse`], but a trailing pattern stays in the command text, so
-/// that the shell expands it. [`HookCommand::glob`] is always `None`.
+/// Works like [`parse`], but a trailing pattern stays in the command text as an
+/// argument. [`HookCommand::glob`] is always `None`.
 ///
 /// # Example
 ///
