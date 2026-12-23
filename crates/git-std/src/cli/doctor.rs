@@ -223,9 +223,14 @@ fn build_hooks_section(root: &Path) -> (Vec<HookEntry>, Vec<Hint>) {
                 return None; // skip hooks with no .hooks file
             }
             let content = std::fs::read_to_string(&template).unwrap_or_default();
-            let commands = standard_githooks::parse(&content);
             // Lifecycle hooks have no shim — always show as n/a (not enabled/disabled).
             let is_lifecycle = LIFECYCLE_HOOKS.contains(hook_name);
+            // A bump runs their lines without a glob filter.
+            let commands = if is_lifecycle {
+                standard_githooks::parse_unfiltered(&content)
+            } else {
+                standard_githooks::parse(&content)
+            };
             let enabled = !is_lifecycle && hooks_dir.join(hook_name).exists();
             Some(HookEntry {
                 name: hook_name,

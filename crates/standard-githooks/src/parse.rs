@@ -26,8 +26,8 @@ pub enum Prefix {
 pub struct HookCommand {
     /// The execution mode prefix (`!`, `?`, or none).
     pub prefix: Prefix,
-    /// The command text (without prefix or glob), possibly beginning with a
-    /// marker interpreted by the caller.
+    /// The command text (without prefix or [`glob`](Self::glob)), possibly
+    /// beginning with a marker interpreted by the caller.
     pub command: String,
     /// Optional trailing glob pattern that restricts the command to matching
     /// staged or tracked files.
@@ -68,15 +68,37 @@ pub fn parse(content: &str) -> Vec<HookCommand> {
         .collect()
 }
 
+/// Parse the text content of a hooks file whose lines have no glob filter,
+/// such as the lifecycle hooks of `git std bump`.
+///
+/// Works like [`parse`], but a trailing pattern stays in the command text as an
+/// argument. [`HookCommand::glob`] is always `None`.
+///
+/// # Example
+///
+/// ```
+/// use standard_githooks::parse_unfiltered;
+///
+/// let commands = parse_unfiltered("! git add dist/*\n");
+/// assert_eq!(commands[0].command, "git add dist/*");
+/// assert_eq!(commands[0].glob, None);
+/// ```
+pub fn parse_unfiltered(content: &str) -> Vec<HookCommand> {
+    content
+        .lines()
+        .filter_map(|line| split_line(line.trim()))
+        .map(|(prefix, command)| HookCommand {
+            prefix,
+            command: command.to_string(),
+            glob: None,
+        })
+        .collect()
+}
+
 /// Parse a single trimmed line into a `HookCommand`, or `None` if the
 /// line is blank or a comment.
 fn parse_line(line: &str) -> Option<HookCommand> {
-    if line.is_empty() || line.starts_with('#') {
-        return None;
-    }
-
-    let (prefix, rest) = extract_prefix(line);
-    let rest = rest.trim();
+    let (prefix, rest) = split_line(line)?;
     let (command, glob) = extract_glob(rest);
 
     Some(HookCommand {
@@ -84,6 +106,17 @@ fn parse_line(line: &str) -> Option<HookCommand> {
         command: command.to_string(),
         glob,
     })
+}
+
+/// Split a trimmed line into its prefix and the remaining trimmed text, or
+/// return `None` if the line is blank or a comment.
+fn split_line(line: &str) -> Option<(Prefix, &str)> {
+    if line.is_empty() || line.starts_with('#') {
+        return None;
+    }
+
+    let (prefix, rest) = extract_prefix(line);
+    Some((prefix, rest.trim()))
 }
 
 /// Extract the prefix character and return the remaining text.
@@ -164,6 +197,18 @@ mod tests {
     fn comment_lines_are_skipped() {
         let commands = parse("# This is a comment\n  # indented comment\n");
         assert!(commands.is_empty());
+    }
+
+    #[test]
+    fn parse_unfiltered_keeps_the_pattern_and_the_spaces_in_the_command() {
+        let commands = parse_unfiltered("# comment\n\n?  echo 'a   [b]'\n~ git add *.{js,ts}\n");
+        assert_eq!(commands.len(), 2);
+        assert_eq!(commands[0].prefix, Prefix::Advisory);
+        assert_eq!(commands[0].command, "echo 'a   [b]'");
+        assert_eq!(commands[0].glob, None);
+        assert_eq!(commands[1].prefix, Prefix::Fix);
+        assert_eq!(commands[1].command, "git add *.{js,ts}");
+        assert_eq!(commands[1].glob, None);
     }
 
     #[test]

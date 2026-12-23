@@ -762,6 +762,19 @@ format and sigils as git hooks (see §2.6).
 - `!` (required) commands: non-zero exit aborts the bump.
 - `?` (advisory) commands: non-zero exit prints a warning,
   bump continues.
+- `~` (fix) commands: treated as `!`, with a warning. There is no fix mode: as
+  for any other command, extra outputs must be staged with `git add`.
+- A pattern at the end of a line is a part of the command (`chmod +x bin/*`), and
+  `sh` expands it. It is not a filter. Not every `sh` expands braces
+  (`*.{js,css}`).
+- Before a command runs, git-std looks for files that match its trailing pattern,
+  in the directory where the bump was started. When there are none, the command
+  does not run and counts as failed. There is no check for an option
+  (`--exclude=*.md`) or for a pattern with a quote, `$`, `;` or another character
+  that is special in `sh`. To skip the check, for example in
+  `cd sub && ls *.dat;`, end the line with `;`.
+- A `[delete]` marker is ignored. A `!` prefix after it is an error.
+- Commands run in the directory where the bump was started.
 - `--dry-run` skips all lifecycle hooks.
 - `post-changelog` is skipped when `--skip-changelog` is
   used.
@@ -1143,7 +1156,8 @@ effect on other hook types.
 
 **Globs** (optional, end of line): restrict command to
 matching staged/tracked files. Git pathspec syntax. No
-match → skip silently.
+match → skip silently. When `git std bump` runs a lifecycle hook, the pattern
+is an argument of the command instead (see §2.3.4).
 
 **Substitutions:** `{msg}` → commit message file path.
 

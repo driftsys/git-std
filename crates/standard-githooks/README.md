@@ -13,6 +13,8 @@ run git operations, or produce terminal output.
 ## Main entry points
 
 - `parse` — parse hook file content into a list of commands
+- `parse_unfiltered` — the same for bump lifecycle hooks, where a trailing
+  pattern is an argument and not a glob
 - `split_delete_marker` — identify the optional pre-push delete marker
 - `matches_any` — check if staged files match a glob pattern
 - `is_deletion_only` — classify Git's `pre-push` ref input
