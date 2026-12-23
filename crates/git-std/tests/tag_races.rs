@@ -1,7 +1,9 @@
+//! The tests put a shell script named `git` in `PATH`, so they need Unix.
+#![cfg(unix)]
+
 mod tag_support;
 use tag_support::*;
 
-#[cfg(unix)]
 #[test]
 fn disappearing_new_tag_is_an_operational_failure() {
     use std::os::unix::fs::PermissionsExt;
@@ -30,7 +32,6 @@ fn disappearing_new_tag_is_an_operational_failure() {
     ok(tag(r.path(), &["HEAD"]));
 }
 
-#[cfg(unix)]
 #[test]
 fn publication_uses_the_validated_object_when_local_ref_moves() {
     use std::os::unix::fs::PermissionsExt;

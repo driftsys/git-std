@@ -39,7 +39,7 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy -- -D warnings
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
   test:
     name: Test
@@ -62,8 +62,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked -p git-std --bin git-std tool_resolution
+      # Unix-only test code can leave an unused import or function that warns
+      # only on Windows (#575).
+      - name: Deny warnings in all targets, including the tests
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
   macos-hook-tests:
     name: macOS hook tests

@@ -1,6 +1,9 @@
+#[cfg(unix)]
 use std::io::{Read, Write};
 use std::path::Path;
+#[cfg(unix)]
 use std::process::Stdio;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 use assert_cmd::Command;

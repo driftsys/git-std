@@ -4,7 +4,9 @@
 //! files, keeps the stash that holds the original work tree, and names the
 //! recovery directory.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 use std::process::Command as StdCommand;
 
 use assert_cmd::Command;
@@ -108,6 +110,7 @@ fn stderr_of(assert: &assert_cmd::assert::Assert) -> String {
 }
 
 /// Recovery directories that the hook left in the Git directory.
+#[cfg(unix)]
 fn recovery_dirs(dir: &Path) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = std::fs::read_dir(dir.join(".git"))
         .unwrap()
