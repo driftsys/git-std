@@ -682,15 +682,21 @@ named packages are bumped.
 
 **Apply phase:**
 
-1. Write version files for each bumped package (respecting
-   per-package `[[packages.version_files]]` overrides).
-2. Write per-package `CHANGELOG.md` in each package root
+1. Run the `pre-bump` hook (see §2.3.4).
+2. Write version files for each bumped package (respecting
+   per-package `[[packages.version_files]]` overrides) and for
+   the root, and sync lock files.
+3. Run the `post-version` hook.
+4. Write per-package `CHANGELOG.md` in each package root
    (respecting per-package `[packages.changelog]` overrides).
-3. Write root `CHANGELOG.md` from all commits.
-4. Sync lock files once.
-5. Single commit: `chore(release): v{root}, {pkg}@{ver}, ...`
-6. Multiple tags: root `v{version}` + per-package tags
+5. Write root `CHANGELOG.md` from all commits, if the root gets
+   a new version.
+6. Run the `post-changelog` hook.
+7. Single commit: `chore(release): v{root}, {pkg}@{ver}, ...`
+8. Multiple tags: root `v{version}` + per-package tags
    from `tag_template` (default `{name}@{version}`).
+9. Run the `post-bump` hook. Monorepo mode does not push, also
+   with `--push`: the commit and the tags are only local.
 
 **Flags:**
 

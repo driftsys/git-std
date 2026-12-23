@@ -589,7 +589,7 @@ struct MonorepoBumpResultJson {
 /// create a single commit, and apply multiple tags.
 ///
 /// Each lifecycle hook runs once for the whole bump, at the same point as in a
-/// single-package bump.
+/// single-package bump, except that there is no push before `post-bump`.
 fn finalize_monorepo_bump(
     dir: &Path,
     workdir: &Path,

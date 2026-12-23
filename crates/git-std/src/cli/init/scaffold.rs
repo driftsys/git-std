@@ -120,7 +120,8 @@ pub fn generate_lifecycle_hook_template(hook_name: &str) -> String {
         "post-version" => "\
 # git-std hooks — post-version.hooks
 #
-# Runs after version files are updated. $1 is the new version string.
+# Runs after version files are updated. $1 is the new version string (in a
+# monorepo: the root version, or empty if only packages get a new version).
 # Use for: building artifacts, stamping binaries, generating manifests.
 #
 #   !  required   abort bump on failure
