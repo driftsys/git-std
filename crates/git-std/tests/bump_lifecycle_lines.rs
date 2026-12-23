@@ -34,6 +34,7 @@ fn repo_with_hook(hook: &str, commands: &str) -> tempfile::TempDir {
     git(path, &["init", "--quiet", "--initial-branch=main"]);
     git(path, &["config", "user.name", "Test"]);
     git(path, &["config", "user.email", "test@test.com"]);
+    git(path, &["config", "core.excludesFile", "/dev/null"]);
     std::fs::create_dir(path.join(".githooks")).unwrap();
     std::fs::write(path.join(format!(".githooks/{hook}.hooks")), commands).unwrap();
     git(path, &["add", "."]);
@@ -57,6 +58,7 @@ fn git_std(repo: &Path, args: &[&str]) -> (Option<i32>, String) {
         .unwrap()
         .args(args)
         .envs(NO_USER_CONFIG)
+        .env_remove("GIT_STD_SKIP_HOOKS")
         .current_dir(repo)
         .output()
         .unwrap();
@@ -99,6 +101,71 @@ fn the_shell_expands_a_trailing_pattern() {
     assert_eq!(files, "dist/a.txt\ndist/b.txt\n");
 }
 
+/// A pattern that was meant as a filter must not change what a gate checks:
+/// `cargo test *.rs` would run no test and pass.
+#[test]
+fn a_pattern_that_matches_no_file_fails_the_command() {
+    for format in ["text", "json"] {
+        for pattern in ["*.absent", "sub/[x]", "*.{absent,missing}"] {
+            let case = format!("{pattern}, format {format}");
+            let repo = repo_with_hook("pre-bump", &format!("echo ran > ran.out {pattern}\n"));
+
+            let (code, stderr) = bump(repo.path(), &["--format", format]);
+
+            assert_ne!(code, Some(0), "{case}: {stderr}");
+            assert!(
+                stderr.contains(&format!("`{pattern}` matches no file")),
+                "{case}: {stderr}"
+            );
+            assert!(!repo.path().join("ran.out").exists(), "{case}");
+            assert_eq!(git(repo.path(), &["tag", "--list"]), "v1.0.0\n", "{case}");
+        }
+    }
+}
+
+#[test]
+fn a_pattern_that_matches_no_file_is_tolerated_in_an_advisory_command() {
+    let repo = repo_with_hook("pre-bump", "? echo ran *.absent\n");
+
+    let (code, stderr) = bump(repo.path(), &[]);
+
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(stderr.contains("`*.absent` matches no file"), "{stderr}");
+}
+
+/// Quoted text and options are never file filters.
+#[test]
+fn quoted_patterns_and_options_need_no_matching_file() {
+    let repo = repo_with_hook(
+        "pre-bump",
+        "echo > quoted.out '*.absent'\necho > option.out --exclude=*.absent\n",
+    );
+
+    let (code, stderr) = bump(repo.path(), &[]);
+
+    assert_eq!(code, Some(0), "{stderr}");
+    let read = |name| std::fs::read_to_string(repo.path().join(name)).unwrap();
+    assert_eq!(read("quoted.out"), "*.absent\n");
+    assert_eq!(read("option.out"), "--exclude=*.absent\n");
+}
+
+/// `sh` would read the prefix as a negation, and a failing gate would pass.
+#[test]
+fn a_prefix_after_the_delete_marker_is_an_error() {
+    for check in ["true", "false"] {
+        let repo = repo_with_hook("pre-bump", &format!("[delete] ! {check}\n"));
+
+        let (code, stderr) = bump(repo.path(), &[]);
+
+        assert_eq!(code, Some(1), "{check}: {stderr}");
+        assert!(
+            stderr.contains("the prefix must come before [delete]"),
+            "{check}: {stderr}"
+        );
+        assert_eq!(git(repo.path(), &["tag", "--list"]), "v1.0.0\n");
+    }
+}
+
 /// Only a bump passes the pattern to the command.
 #[test]
 fn hook_run_uses_the_pattern_of_a_lifecycle_hook_as_a_filter() {
@@ -134,7 +201,8 @@ fn a_delete_marker_has_no_effect() {
             let (code, stderr) = bump(repo.path(), &["--format", format]);
 
             assert_eq!(code, Some(0), "{case}: {stderr}");
-            assert!(repo.path().join("ran.out").exists(), "{case}: {stderr}");
+            let ran = std::fs::read_to_string(repo.path().join("ran.out")).unwrap();
+            assert_eq!(ran, "ran\n", "{case}: {stderr}");
             assert!(!stderr.contains("[delete]"), "{case}: {stderr}");
         }
     }

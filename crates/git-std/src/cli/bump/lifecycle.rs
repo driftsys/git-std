@@ -1,4 +1,4 @@
-use standard_githooks::{Prefix, parse_unfiltered, split_delete_marker};
+use standard_githooks::{Prefix, parse, parse_unfiltered, split_delete_marker};
 
 use crate::app::OutputFormat;
 use crate::cli::hook::{exec_sh, exec_sh_capture};
@@ -15,7 +15,8 @@ use crate::{git, ui};
 /// - Required commands (`!` or default) → non-zero exit aborts bump.
 /// - Fix commands (`~`) → treated as `!`, with a warning.
 /// - `[delete]` marker → ignored.
-/// - Trailing pattern → an argument of the command, not a glob filter.
+/// - Trailing pattern → an argument of the command, not a glob filter. The
+///   command fails if the pattern matches no file.
 ///
 /// `extra_args` are passed as positional arguments after the command
 /// (used by `post-version` to pass the new version string).
@@ -63,8 +64,28 @@ pub(super) fn run_lifecycle_hook(
         ui::warning("~ prefix is only supported in pre-commit — treating as !");
     }
 
-    for cmd in &commands {
-        let (_, command) = split_delete_marker(&cmd.command);
+    // `parse` gives the same commands, with the trailing pattern of each.
+    for (cmd, filtered) in commands.iter().zip(parse(&content)) {
+        let (has_delete_marker, command) = split_delete_marker(&cmd.command);
+        if has_delete_marker && command.starts_with('!') {
+            ui::error(&format!(
+                "{hook_name}.hooks: the prefix must come before [delete]: {}",
+                cmd.command
+            ));
+            return Err(1);
+        }
+        if let Some(pattern) = filtered.glob.filter(|pattern| !matches_a_file(pattern)) {
+            let message = format!("{command}: `{pattern}` matches no file");
+            if cmd.prefix == Prefix::Advisory {
+                ui::warning(&message);
+                continue;
+            }
+            ui::error(&message);
+            ui::hint(&format!(
+                "a pattern is not a filter during a bump: remove it from .githooks/{hook_name}.hooks, or quote it to pass it unchanged"
+            ));
+            return Err(1);
+        }
         let (exit_code, captured) = if format == OutputFormat::Json {
             let (code, output) = exec_sh_capture(command, extra_args);
             (code, Some(output))
@@ -101,4 +122,17 @@ pub(super) fn run_lifecycle_hook(
     }
 
     Ok(())
+}
+
+/// Tell whether `sh` expands the trailing pattern of a command to a file.
+///
+/// A pattern that is an option, or that has a character with another meaning
+/// for `sh`, such as a quote, is not a plain file pattern: the answer is `true`.
+fn matches_a_file(pattern: &str) -> bool {
+    let is_plain = |c: char| c.is_alphanumeric() || "*?[]{},!^-_./+@%=:~".contains(c);
+    if pattern.starts_with('-') || !pattern.chars().all(is_plain) {
+        return true;
+    }
+    let script = format!("for file in {pattern}; do [ -e \"$file\" ] && exit 0; done; exit 1");
+    exec_sh_capture(&script, &[] as &[&str]).0 != Some(1)
 }

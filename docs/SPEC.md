@@ -764,10 +764,13 @@ format and sigils as git hooks (see §2.6).
   bump continues.
 - `~` (fix) commands: treated as `!`, with a warning. There is no fix mode: as
   for any other command, extra outputs must be staged with `git add`.
-- A pattern at the end of a line is an argument of the command (`git add
-  dist/*`), and `sh` expands it. It does not decide whether the command runs.
-  Not every `sh` expands braces (`*.{js,css}`).
-- A `[delete]` marker is ignored.
+- A pattern at the end of a line is an argument of the command (`chmod +x
+  bin/*`), and `sh` expands it. It is not a filter: when it matches no file, the
+  command does not run and counts as failed. A quoted pattern or an option
+  (`--exclude=*.md`) is passed without this check. Not every `sh` expands braces
+  (`*.{js,css}`).
+- A `[delete]` marker is ignored. A `!` prefix after it is an error.
+- Commands run in the directory where the bump was started.
 - `--dry-run` skips all lifecycle hooks.
 - `post-changelog` is skipped when `--skip-changelog` is
   used.
