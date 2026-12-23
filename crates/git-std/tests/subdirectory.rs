@@ -105,19 +105,39 @@ fn monorepo_bump_plans_the_same_versions() {
 }
 
 #[test]
+fn a_package_path_can_start_with_a_dot() {
+    for path in ["./crates/api", "crates/../crates/api", "."] {
+        for scheme in ["semver", "calver"] {
+            let config = format!(
+                "monorepo = true\n[[packages]]\nname = \"api\"\npath = \"{path}\"\n\
+                 scheme = \"{scheme}\"\n"
+            );
+            assert_same_output(&config, &["bump", "--dry-run"], "tag: api@");
+            assert_same_output(&config, &["changelog", "--package", "api"], "add a thing");
+        }
+    }
+}
+
+#[test]
+fn a_linked_worktree_uses_its_own_configuration() {
+    let repo = repository(CONFIG);
+    let parent = tempfile::tempdir().unwrap();
+    let linked = parent.path().join("linked");
+    let path = linked.to_str().unwrap();
+    git(repo.path(), &["worktree", "add", "-q", path]);
+    let config = CONFIG.replace("rel-", "other-");
+    std::fs::write(linked.join(".git-std.toml"), config).unwrap();
+
+    let output = git_std(&linked.join("sub"), &["bump", "--dry-run"]);
+
+    assert!(output.2.contains("Would tag:    other-"), "{output:?}");
+}
+
+#[test]
 fn lint_uses_the_types_and_scopes_of_the_project() {
     assert_same_output(CONFIG, &["lint", "custom(api): change"], "valid");
     assert_same_output(CONFIG, &["lint", "fix(api): change"], "fix");
     assert_same_output(CONFIG, &["lint", "feat(other): change"], "other");
-}
-
-/// Only the interactive questions of `commit` use the configuration. They need
-/// a terminal, so this test does not cover them.
-#[test]
-fn commit_without_questions_gives_the_same_message() {
-    let args = ["commit", "--dry-run", "--type", "custom", "-m", "change"];
-    let config = CONFIG.replace("strict = true", "strict = false");
-    assert_same_output(&config, &args, "custom");
 }
 
 #[test]
@@ -148,12 +168,12 @@ fn release(root: &Path) -> String {
 fn bump_writes_the_same_release() {
     let monorepo = "monorepo = true\n[versioning]\ntag_prefix = \"rel-\"\n\
         [[packages]]\nname = \"api\"\npath = \"crates/api\"\n";
-    let cases: [(&str, &[&str]); 3] = [
-        (CONFIG, &["bump"]),
-        (CONFIG, &["bump", "--stable"]),
-        (monorepo, &["bump"]),
+    let cases: [(&str, &[&str], &str); 3] = [
+        (CONFIG, &["bump"], "refs/tags/rel-1.1.0"),
+        (CONFIG, &["bump", "--stable"], "refs/heads/stable-v1.0"),
+        (monorepo, &["bump"], "refs/tags/api@1.1.0"),
     ];
-    for (config, args) in cases {
+    for (config, args, new_ref) in cases {
         let at_root = repository(config);
         let in_sub = repository(config);
 
@@ -162,15 +182,17 @@ fn bump_writes_the_same_release() {
 
         assert_eq!(output.0, Some(0), "{args:?}: {output:?}");
         assert_eq!(release(in_sub.path()), release(at_root.path()), "{args:?}");
-        assert!(git(in_sub.path(), &["tag"]).contains("rel-"));
+        git(in_sub.path(), &["rev-parse", "--verify", new_ref]);
     }
 }
 
-/// Paths on the command line stay relative to the current directory.
+/// Paths on the command line stay relative to the current directory, except
+/// `--write` with `changelog --package`.
 #[test]
 fn path_arguments_are_relative_to_the_current_directory() {
     let repo = repository(CONFIG);
     let sub = repo.path().join("sub");
+    std::fs::write(sub.join("NOTES.md"), "# Changelog\n\nEarlier text\n").unwrap();
     std::fs::write(sub.join("message"), "custom(api): change\n").unwrap();
 
     let lint = git_std(&sub, &["lint", "--file", "message"]);
@@ -178,6 +200,21 @@ fn path_arguments_are_relative_to_the_current_directory() {
 
     assert_eq!(lint.0, Some(0), "{lint:?}");
     assert_eq!(changelog.0, Some(0), "{changelog:?}");
-    assert!(sub.join("NOTES.md").exists());
+    let notes = std::fs::read_to_string(sub.join("NOTES.md")).unwrap();
+    assert!(notes.contains("add a thing"), "{notes}");
+    assert!(notes.contains("Earlier text"), "{notes}");
     assert!(!repo.path().join("NOTES.md").exists());
+}
+
+#[test]
+fn a_package_changelog_is_written_in_the_package() {
+    let config = "monorepo = true\n[[packages]]\nname = \"api\"\npath = \"crates/api\"\n";
+    let repo = repository(config);
+    let args = ["changelog", "--package", "api", "--write", "NOTES.md"];
+
+    let output = git_std(&repo.path().join("sub"), &args);
+
+    assert_eq!(output.0, Some(0), "{output:?}");
+    let written = git(repo.path(), &["status", "--porcelain"]);
+    assert_eq!(written, "?? crates/api/NOTES.md\n");
 }

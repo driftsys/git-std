@@ -1527,8 +1527,12 @@ regex = '<version>(.*)</version>'
 
 **Location:** git-std reads the file in the root of the work tree, also when a
 command runs in a subdirectory. In a linked worktree, that is the root of the
-linked worktree. Outside a work tree, it reads the file in the current directory.
-Paths in the file are relative to the root. A file path given to `--file` or
+linked worktree. `git std tag` reads the file from the target commit instead.
+Outside a work tree, commands that do not need a repository, such as
+`git std lint`, read the file in the current directory.
+
+Paths in the file are relative to the root, except in `packages.version_files`,
+where they are relative to the package. A file path given to `--file` or
 `--write` stays relative to the current directory, except with
 `changelog --package`, where it is relative to the package.
 
