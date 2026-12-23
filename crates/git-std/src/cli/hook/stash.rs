@@ -12,25 +12,6 @@ pub(super) fn fetch_tracked_files() -> Result<Vec<String>, String> {
     git_paths(&["ls-files", "-z"], "failed to inspect tracked files")
 }
 
-/// Fetch staged file paths matching the given `--diff-filter`.
-///
-/// Returns raw file paths from
-/// `git diff --cached --name-only -z --diff-filter=<filter>` relative to the
-/// working tree root, or an error when Git cannot inspect the index. The `-z`
-/// option stops Git from quoting names with non-ASCII characters (#606).
-pub(super) fn fetch_staged(filter: &str) -> Result<Vec<String>, String> {
-    git_paths(
-        &[
-            "diff",
-            "--cached",
-            "--name-only",
-            "-z",
-            &format!("--diff-filter={filter}"),
-        ],
-        "failed to inspect staged files",
-    )
-}
-
 /// Re-apply staged deletions after the stash dance.
 ///
 /// Runs `git update-index --force-remove -- <files>` to restore the deletion
@@ -260,7 +241,7 @@ fn first_non_utf8_path(output: &[u8]) -> Option<String> {
         .map(|record| String::from_utf8_lossy(record).into_owned())
 }
 
-fn git_output(args: &[&str], failure: &str) -> Result<Vec<u8>, String> {
+pub(super) fn git_output(args: &[&str], failure: &str) -> Result<Vec<u8>, String> {
     let output = Command::new("git")
         .args(args)
         .output()
