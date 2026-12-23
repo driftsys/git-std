@@ -1,6 +1,7 @@
 # git-std hooks — pre-commit.hooks
 #
-# Commands run during the pre-commit hook. $@ contains staged files.
+# Commands run during the pre-commit hook. $@ contains the staged
+# files, without deletions.
 # Prefix controls behavior:
 #
 #   ~  fix        stash unstaged changes, run, re-stage result, restore

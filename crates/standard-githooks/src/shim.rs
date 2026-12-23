@@ -52,7 +52,10 @@ pub fn generate_hooks_template(hook_name: &str) -> String {
         ""
     };
     let arguments_line = match hook_name {
-        "pre-commit" => "# $@ contains the list of staged files — commands can use or ignore it.\n",
+        "pre-commit" => {
+            "# $@ contains the list of staged files, without deletions.\n\
+             # Commands can use or ignore it.\n"
+        }
         "pre-push" => {
             "# $1 is the remote name and $2 is the remote URL.\n\
              # $@ contains both arguments in the same order.\n\
@@ -123,7 +126,7 @@ mod tests {
         assert!(t.contains("!  check"));
         assert!(t.contains("~  fix"));
         assert!(t.contains("?  advisory"));
-        assert!(t.contains("$@ contains the list of staged files"));
+        assert!(t.contains("$@ contains the list of staged files, without deletions."));
     }
 
     #[test]
@@ -171,7 +174,9 @@ mod tests {
                 template.contains("# $@ contains the arguments provided by Git.\n"),
                 "{hook}: {template}"
             );
-            assert!(!template.contains("staged files"), "{hook}: {template}");
+            for other_hook in ["staged files", "$1", "$2", "standard input"] {
+                assert!(!template.contains(other_hook), "{hook}: {template}");
+            }
         }
     }
 

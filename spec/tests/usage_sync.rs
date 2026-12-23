@@ -1,4 +1,5 @@
-//! Verify that every CLI flag appears in the docs.
+//! Verify that every CLI flag appears in the docs, and that the help and the
+//! docs state the contracts that users depend on.
 //!
 //! Runs `git-std <subcommand> --help` for each subcommand and checks
 //! that every long flag (e.g. `--dry-run`) is mentioned in the docs.
@@ -169,6 +170,8 @@ fn hook_help_states_the_argument_contract() {
     let help = unwrapped(&String::from_utf8_lossy(&output.stdout));
 
     for required in [
+        "commit-msg validates the commit message ($1 = message file)",
+        "post-version runs after version files are updated ($1 = new version)",
         "Pre-commit commands receive all staged files except deletions in $@, including files \
          that do not match the glob.",
         "Other hooks receive Git's original arguments; for pre-push, $1 is the remote name, $2 \
@@ -188,8 +191,9 @@ fn usage_md_states_the_pre_push_argument_contract() {
     let docs = unwrapped(&docs);
 
     for required in [
-        "Each executed command receives the remote name as `$1`, the remote URL as `$2`, and \
-         both values through `$@`.",
+        "For `pre-push`, commands skip pushes that contain only ref deletions.",
+        "Normal and mixed pushes run every command. Each executed command receives the remote \
+         name as `$1`, the remote URL as `$2`, and both values through `$@`.",
         "Each command also receives an independent copy of the complete pre-push ref update \
          list on standard input.",
     ] {
