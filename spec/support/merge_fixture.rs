@@ -34,6 +34,10 @@ pub(crate) fn git_dir(root: &Path) -> PathBuf {
 }
 
 /// Read the loose merge metadata without changing it.
+///
+/// hook_merge_state.rs uses it on every platform, but hook_merge_refs.rs only
+/// on Unix.
+#[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) fn metadata(root: &Path) -> BTreeMap<String, Vec<u8>> {
     let directory = git_dir(root);
     MERGE_FILES

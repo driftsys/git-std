@@ -8,7 +8,7 @@ test:
 
 # Lint and format check
 lint:
-    cargo clippy -- -D warnings
+    cargo clippy --workspace --all-targets -- -D warnings
     cargo fmt -- --check
     dprint check
     npx markdownlint-cli '**/*.md' --ignore node_modules --ignore skills
