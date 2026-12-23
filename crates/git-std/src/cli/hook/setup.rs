@@ -6,13 +6,16 @@ use crate::app::OutputFormat;
 use crate::ui;
 
 use super::output::print_failure_hints;
-use super::{case_collision, failure, first_commit, staged_deletion, stash, unstaged};
+use super::{
+    case_collision, failure, first_commit, staged_deletion, staged_names, stash, unstaged,
+};
 
 pub(super) struct HookRunSetup {
     /// The staged names as Git reports them, for the `$@` of the commands
     /// (#677).
     pub(super) staged_names: Vec<OsString>,
-    /// The same names as text, for the steps of fix mode.
+    /// The same names as text, for glob matching and for the steps of fix
+    /// mode.
     pub(super) staged_files: Vec<String>,
     pub(super) file_list: Option<Vec<String>>,
     pub(super) use_stash_dance: bool,
@@ -48,11 +51,11 @@ pub(super) fn prepare(
     // `T` keeps a staged type change, such as a file replaced by a symbolic
     // link, in the set that the hook stages again after the stash (#633).
     let staged_names = if hook == "pre-commit" {
-        report(format, stash::fetch_staged("ACMRT"))?
+        report(format, staged_names::fetch_staged("ACMRT"))?
     } else {
         Vec::new()
     };
-    let staged_files = stash::lossy_names(&staged_names);
+    let staged_files = staged_names::lossy_names(&staged_names);
     let file_list = if commands.iter().any(|command| command.glob.is_some()) {
         Some(if hook == "pre-commit" {
             staged_files.clone()
@@ -129,7 +132,7 @@ pub(super) fn prepare(
     let colliding_rename_sources =
         case_collision::colliding_rename_sources(&staged_rename_targets, &staged_rename_sources);
     let mut staged_deletions = if use_stash_dance {
-        stash::lossy_names(&report(format, stash::fetch_staged("D"))?)
+        staged_names::lossy_names(&report(format, staged_names::fetch_staged("D"))?)
     } else {
         Vec::new()
     };

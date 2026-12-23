@@ -11,6 +11,7 @@ mod path_input;
 mod run;
 mod setup;
 mod staged_deletion;
+mod staged_names;
 mod stash;
 mod unstaged;
 mod work_tree;

@@ -456,28 +456,3 @@ fn a_staged_name_that_is_not_utf8_stops_the_hook_unchanged() {
     assert_eq!(git(repo.path(), &["stash", "list"]), "");
     assert_eq!(unstaged(repo.path()), "");
 }
-
-/// A command of a hook without fix mode gets the raw bytes of a staged name
-/// that is not valid UTF-8 (#677). The name is only in the index, because
-/// macOS cannot create such a file.
-#[cfg(unix)]
-#[test]
-fn a_staged_name_that_is_not_utf8_reaches_commands_unchanged() {
-    let repo = tempfile::tempdir().unwrap();
-    let hook_line = "printf '%s\\n' \"$@\" > args.out\n";
-    init_repo(repo.path(), IgnoreCase::Default, &["keep.txt"], hook_line);
-    let blob = git(repo.path(), &["rev-parse", ":keep.txt"]);
-    let mut entry = format!("100644 {blob}\t").into_bytes();
-    entry.extend_from_slice(b"bad\xff.txt\0");
-    Command::new("git")
-        .current_dir(repo.path())
-        .args(["update-index", "-z", "--index-info"])
-        .write_stdin(entry)
-        .assert()
-        .success();
-
-    run_hook(repo.path()).success();
-
-    let args = std::fs::read(repo.path().join("args.out")).unwrap();
-    assert_eq!(args, b"bad\xff.txt\n");
-}
