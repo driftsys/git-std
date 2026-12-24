@@ -70,7 +70,7 @@ instead.
 
 An empty commit describes a change that is already in the history. It is never
 used only to trigger a release. To release without a user-facing change, use
-`git std bump --release-as patch`.
+`git std bump --release-as patch`, with `-p <name>` in a monorepo.
 
 In a monorepo, package versions are computed from path-filtered commits, so an
 empty commit does not affect them. Only the root version sees it.

@@ -171,6 +171,10 @@ Dependency cascade: when package A bumps and package B
 depends on A, B gets at least a patch bump. Use `-p` to
 skip cascade and bump only the named packages.
 
+`--release-as patch|minor|major` needs `-p` and changes only the named packages.
+`--release-as <version>`, `--prerelease`, `--first-release`,
+`--first-major-release` and `--expect-plan` stop the bump with an error.
+
 The lifecycle hooks run once for the whole bump. `post-version` receives the root
 version as `$1`, or no argument when only packages get a new version.
 

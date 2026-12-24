@@ -54,7 +54,8 @@ trigger a release. In a monorepo, an empty commit changes only the root version,
 not a package version, because package bumps use path-filtered history.
 
 Otherwise do not force a bump without approval. To release without a
-user-facing change, use `git std bump --release-as patch`.
+user-facing change, use `git std bump --release-as patch`, with `-p <name>` in a
+monorepo.
 
 Show the concrete plan. Existing approval for that exact scope is sufficient;
 ask if the plan changes it. Where supported, bind apply with `--expect-plan`

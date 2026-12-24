@@ -662,10 +662,16 @@ version bump.
    c. Parse conventional commits and determine bump
    level (same rules as root bump).
    d. Compute new version string.
+   With `--release-as`, a named package gets the given level, also
+   without such a commit.
 3. If `scheme = "calver"` for a package (via per-package
    `scheme` override or global), use date-based versioning:
    any commit touching the package path triggers a new
    version. Same date period increments the patch counter.
+4. The root version follows the global `scheme`, for all commits
+   since the last root tag. With `calver`, any commit gives a new
+   version. With `patch`, a bump is always a patch, and a breaking
+   change stops the bump unless `--force` is given.
 
 **Which version a manifest gets:**
 
@@ -721,9 +727,20 @@ named packages are bumped.
 | ------------------ | --------------------------------------------- |
 | `--package <name>` | Filter bump to specific packages (repeatable) |
 
-All existing bump flags (`--dry-run`, `--no-tag`,
-`--no-commit`, `--skip-changelog`, `--format json`, etc.)
-work in monorepo mode.
+The following options behave differently in monorepo mode. An
+unsupported option stops the bump with exit code 2, before any
+change.
+
+| Option                             | Monorepo mode                                                                                                     |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `--release-as patch\|minor\|major` | Needs `--package`. Sets the level of the named packages, not of the root. Not supported for packages with calver. |
+| `--release-as <version>`           | Not supported                                                                                                     |
+| `--prerelease`                     | Not supported                                                                                                     |
+| `--first-release`                  | Not supported                                                                                                     |
+| `--first-major-release`            | Not supported                                                                                                     |
+| `--expect-plan`                    | Not supported                                                                                                     |
+| `--force`                          | Allows a breaking change in the root version with `scheme = "patch"`                                              |
+| `--push`                           | Ignored                                                                                                           |
 
 **Output (monorepo dry-run):**
 
