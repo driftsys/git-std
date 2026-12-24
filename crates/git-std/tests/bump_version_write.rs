@@ -225,11 +225,13 @@ fn a_version_file_of_a_package_that_is_not_released() {
 #[test]
 fn the_version_file_of_a_project_with_a_lock_file_or_another_format() {
     let node = "{\"name\": \"a\", \"version\": \"1.0.0\"}\n";
+    let poetry = "[tool.poetry]\nname = \"a\"\nversion = \"1.0.0\"\n";
     let python = "[project]\nname = \"a\"\nversion = \"1.0.0\"\n";
     for (file, content, lock) in [
         ("package.json", node, "yarn.lock"),
         ("package.json", node, "pnpm-lock.yaml"),
         ("pyproject.toml", python, "poetry.lock"),
+        ("pyproject.toml", poetry, "poetry.lock"),
         ("project.json", node, "other"),
         ("project.yaml", "name: a\nversion: 1.0.0\n", "other"),
     ] {

@@ -569,7 +569,7 @@ Auto-detected from root markers. No config needed.
 | `Cargo.toml`               | Rust              | TOML (`toml`)     | already implemented                                 |
 | `package.json`             | Node / TypeScript | JSON              | `package.json` at root                              |
 | `deno.json` / `deno.jsonc` | Deno              | JSON/JSONC        | `deno.json` or `deno.jsonc` at root                 |
-| `pyproject.toml`           | Python            | TOML (`toml`)     | `pyproject.toml` at root with `[project]` table     |
+| `pyproject.toml`           | Python            | TOML (`toml`)     | `pyproject.toml` at root with a version (see below) |
 | `pubspec.yaml`             | Flutter / Dart    | text (line-level) | `pubspec.yaml` at root                              |
 | `gradle.properties`        | Android / Gradle  | text (key=value)  | `gradle.properties` at root with `VERSION_NAME` key |
 | `VERSION`                  | any               | text (overwrite)  | `VERSION` file at root                              |
@@ -584,8 +584,24 @@ Never create files that don't already exist.
 
 **TOML** — reuse the existing `toml` crate.
 `Cargo.toml` already works. `pyproject.toml` reads
-`[project] version`. Preserves comments and
-formatting.
+`version` in the `[project]` table, or in
+`[tool.poetry]` if `[project]` has none. Preserves
+comments and formatting outside the version line, but
+CRLF line endings become LF.
+
+With a `poetry.lock` and no `uv.lock`,
+`poetry version` writes the version. If that command
+is missing or fails, the built-in update writes it.
+
+If the bump cannot write the version of a Poetry
+project, for example because it is in an inline table,
+it stops before the release commit with exit code `2`.
+The same holds if there is a `poetry.lock` and
+`pyproject.toml` cannot be read. A project uses Poetry
+if it has a `poetry.lock` or a `tool.poetry` table. A
+`[[version_files]]` entry can write a version that the
+built-in update does not find. The bump does not stop if
+such an entry writes `pyproject.toml`.
 
 **JSON / JSONC** — `serde_json` for `package.json`.
 JSONC support for `deno.jsonc` needs
