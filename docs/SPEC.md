@@ -698,15 +698,22 @@ named packages are bumped.
 
 **Apply phase:**
 
-1. Write version files for each bumped package (respecting
-   per-package `[[packages.version_files]]` overrides).
-2. Write per-package `CHANGELOG.md` in each package root
+1. Run the `pre-bump` hook (see §2.3.4).
+2. Write version files for each bumped package (respecting
+   per-package `[[packages.version_files]]` overrides) and for
+   the root, if it gets a new version, and sync lock files.
+3. Run the `post-version` hook.
+4. Write per-package `CHANGELOG.md` in each package root
    (respecting per-package `[packages.changelog]` overrides).
-3. Write root `CHANGELOG.md` from all commits.
-4. Sync lock files once.
-5. Single commit: `chore(release): v{root}, {pkg}@{ver}, ...`
-6. Multiple tags: root `v{version}` + per-package tags
+5. Write root `CHANGELOG.md` from all commits, if the root gets
+   a new version.
+6. Run the `post-changelog` hook.
+7. Single commit: `chore(release): v{root}, {pkg}@{ver}, ...`
+   (without `v{root}` if the root gets no new version).
+8. Multiple tags: root `v{version}` + per-package tags
    from `tag_template` (default `{name}@{version}`).
+9. Run the `post-bump` hook. Monorepo mode does not push, also
+   with `--push`: the commit and the tags are only local.
 
 **Flags:**
 
@@ -806,6 +813,10 @@ format and sigils as git hooks (see §2.6).
   their output contents. Normal Git commit hooks retain normal index semantics.
 - `post-version` receives the computed version string as
   its first positional argument (`$1`).
+- In monorepo mode, each hook runs once for the whole bump, not once for each
+  package. `post-version` receives the root version. When only packages get a new
+  version, it receives no argument, and `post-changelog` runs after only the package
+  changelogs are written.
 - Hook names do not collide with standard git hook names,
   so `git std hook list` / `enable` / `disable` work for
   bump hooks too.

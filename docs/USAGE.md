@@ -171,6 +171,9 @@ Dependency cascade: when package A bumps and package B
 depends on A, B gets at least a patch bump. Use `-p` to
 skip cascade and bump only the named packages.
 
+The lifecycle hooks run once for the whole bump. `post-version` receives the root
+version as `$1`, or no argument when only packages get a new version.
+
 ## `git std changelog`
 
 Reference footers (`Refs`, `Closes`, `Fixes`, `Resolves`) contribute only a leading
