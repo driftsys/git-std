@@ -238,7 +238,11 @@ fn paths_outside_the_repository_or_a_package_are_still_refused() {
     let mut configs = ["", ".", "./", "./../one", "one/..", "/one"]
         .map(package_path)
         .to_vec();
-    configs.extend(["./../x", "./{..,one}/x"].map(version_file));
+    configs.extend(["./../x", "./{..,one}/x", r"one\VERSION"].map(version_file));
+    configs.push(PACKAGES.replace(
+        "path='two'",
+        "path='two'\nversion_files=[{path='../one/VERSION', regex='(.*)'}]",
+    ));
     for config in configs {
         std::fs::write(r.path().join(".git-std.toml"), &config).unwrap();
         git(r.path(), &["commit", "--all", "--amend", "--no-edit"]);
@@ -247,9 +251,41 @@ fn paths_outside_the_repository_or_a_package_are_still_refused() {
     }
 }
 
-/// Git does not create such a tree, but it can be made by hand.
 #[test]
-fn a_tree_path_with_a_leading_dot_is_refused() {
+fn workspace_members_outside_the_repository_are_refused() {
+    for config in ["", "monorepo=true\n"] {
+        for (name, key) in [("package.json", "workspaces"), ("deno.json", "workspace")] {
+            let r = repo(config, "1.0.0", "chore: initial");
+            let manifest = format!(r#"{{"version": "1.0.0", "{key}": ["../outside"]}}"#);
+            std::fs::write(r.path().join(name), manifest).unwrap();
+            git(r.path(), &["add", "."]);
+            git(r.path(), &["commit", "-m", "chore(release): 1.0.0"]);
+
+            assert_refused(r.path(), "unsafe release source path: ../outside");
+        }
+    }
+}
+
+#[test]
+fn dots_and_slashes_inside_a_configured_path_are_ignored() {
+    for path in ["one/./VERSION", "one//VERSION"] {
+        let r = monorepo(
+            &format!("version_files=[{{path='{path}', regex='(.*)'}}]\n"),
+            &VERSION_FILES,
+        );
+        git(
+            r.path(),
+            &["commit", "--amend", "-m", "chore(release): 1.0.0"],
+        );
+        git(r.path(), &["tag", "--delete", "v1.0.0"]);
+
+        ok(tag(r.path(), &["HEAD"]));
+    }
+}
+
+/// Git does not create such trees, but they can be made by hand.
+#[test]
+fn tree_paths_with_dots_are_refused() {
     let r = repo("", "1.0.0", "chore(release): 1.0.0");
     let blob = git(r.path(), &["rev-parse", "HEAD:VERSION"]);
     let entries = r.path().join("entries");
@@ -257,6 +293,8 @@ fn a_tree_path_with_a_leading_dot_is_refused() {
         std::fs::write(&entries, entry).unwrap();
         let output = std::process::Command::new("git")
             .current_dir(r.path())
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
             .arg("mktree")
             .stdin(std::fs::File::open(&entries).unwrap())
             .output()
@@ -264,18 +302,15 @@ fn a_tree_path_with_a_leading_dot_is_refused() {
         assert!(output.status.success(), "{output:?}");
         String::from_utf8(output.stdout).unwrap().trim().to_string()
     };
-    let inner = make_tree(&format!("100644 blob {blob}\tVERSION\n"));
-    let tree = make_tree(&format!("040000 tree {inner}\t.\n"));
-    let message = "chore(release): 1.0.0";
-    let commit = git(r.path(), &["commit-tree", &tree, "-m", message]);
-    git(r.path(), &["update-ref", "refs/heads/main", &commit]);
+    for path in ["./VERSION", "../VERSION", "one/./VERSION"] {
+        let mut tree = make_tree(&format!("100644 blob {blob}\tVERSION\n"));
+        for directory in path.split('/').rev().skip(1) {
+            tree = make_tree(&format!("040000 tree {tree}\t{directory}\n"));
+        }
+        let message = "chore(release): 1.0.0";
+        let commit = git(r.path(), &["commit-tree", &tree, "-m", message]);
+        git(r.path(), &["update-ref", "refs/heads/main", &commit]);
 
-    let output = tag(r.path(), &["main", "--dry-run"]);
-
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
-    let text = String::from_utf8(output.stderr).unwrap();
-    assert!(
-        text.contains("unsafe release source path: ./VERSION"),
-        "{text}"
-    );
+        assert_refused(r.path(), &format!("unsafe release source path: {path}"));
+    }
 }

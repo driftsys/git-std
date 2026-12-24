@@ -163,7 +163,7 @@ fn empty_cargo_workspace_preserves_fallback_authorities() {
                     ),
                     "deno" => (
                         "deno.json",
-                        "{\"version\":\"1.2.3\",\"workspace\":[\"first\",\"web\"]}",
+                        "{\"version\":\"1.2.3\",\"workspace\":[\"first\",\"./web\"]}",
                         format!("{{\"name\":\"web\",\"version\":\"{version}\"}}"),
                     ),
                     _ => ("VERSION", "1.2.3", version.into()),

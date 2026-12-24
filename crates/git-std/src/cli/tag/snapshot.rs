@@ -27,11 +27,12 @@ pub(super) const MANIFESTS: &[&str] = &[
     "VERSION",
 ];
 
-/// Refuse a path of a Git tree that is not below the root of the tree.
+/// Refuse a path of a Git tree that is not below the root of the tree, or that
+/// contains `.` or an empty part. `Path::components` ignores most of these.
 fn safe_path(path: &str) -> Result<()> {
     require(
-        !path.is_empty()
-            && !path.contains('\\')
+        !path.contains('\\')
+            && !path.split('/').any(|part| part.is_empty() || part == ".")
             && Path::new(path)
                 .components()
                 .all(|c| matches!(c, Component::Normal(_))),
