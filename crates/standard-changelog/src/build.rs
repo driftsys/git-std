@@ -248,23 +248,28 @@ mod tests {
             sections: sections.map(|(k, v)| (k.into(), v.into())).to_vec(),
             ..ChangelogConfig::default()
         };
-        let commits = sections.map(|(kind, _)| format!("{kind}: change"));
+        let commits = sections.map(|(kind, _)| format!("{kind}: change {kind}"));
         let commits: Vec<_> = commits.iter().rev().map(|m| ("abc", m.as_str())).collect();
         let release = build_release(&commits, "1.0.0", None, &config).unwrap();
         let groups: Vec<_> = release
             .groups
             .iter()
-            .map(|(title, entries)| (title.as_str(), entries.len()))
+            .map(|(title, entries)| {
+                let texts: Vec<_> = entries.iter().map(|e| e.description.as_str()).collect();
+                (title.as_str(), texts.join(", "))
+            })
             .collect();
+        // The entries of a section keep the order of the commits.
+        let expected = [
+            ("Speed", "change perf"),
+            ("Changes", "change refactor, change fix"),
+            ("Texts", "change docs"),
+            ("News", "change feat"),
+            ("Undone", "change revert"),
+        ];
         assert_eq!(
             groups,
-            [
-                ("Speed", 1),
-                ("Changes", 2),
-                ("Texts", 1),
-                ("News", 1),
-                ("Undone", 1)
-            ]
+            expected.map(|(title, text)| (title, text.to_string()))
         );
     }
 

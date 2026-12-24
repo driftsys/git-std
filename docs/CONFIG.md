@@ -169,14 +169,17 @@ patch.
 
 ### `[changelog.sections]`
 
-Maps commit types to changelog section headings. Types not
-listed here use the type name as the heading.
+Maps commit types to changelog section headings. The changelog
+lists the sections in the order of this table in the file, or in
+the default order below. Commits with a type that is not listed
+here get no entry.
 
 | Key        | Default           |
 | ---------- | ----------------- |
 | `feat`     | `"Features"`      |
 | `fix`      | `"Bug Fixes"`     |
 | `perf`     | `"Performance"`   |
+| `revert`   | `"Reverts"`       |
 | `refactor` | `"Refactoring"`   |
 | `docs`     | `"Documentation"` |
 
