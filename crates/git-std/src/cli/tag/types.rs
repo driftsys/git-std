@@ -43,6 +43,10 @@ pub(super) fn require(condition: bool, message: impl Into<String>) -> anyhow::Re
 pub(super) struct PlannedTag {
     pub name: String,
     pub version: String,
+    /// The annotation that a monorepo bump gives to a package tag. It is accepted
+    /// next to the version, which is the annotation of a new tag.
+    #[serde(skip)]
+    pub bump_annotation: Option<String>,
     pub version_basis: String,
     pub oid: Option<String>,
     pub local: &'static str,

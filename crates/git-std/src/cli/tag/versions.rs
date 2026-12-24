@@ -1,5 +1,5 @@
 use super::{
-    snapshot::safe_path,
+    snapshot::configured_path,
     types::{refuse, require},
 };
 use crate::config::{ProjectConfig, Scheme, VersionFileConfig};
@@ -28,9 +28,9 @@ pub(super) fn check(
 ) -> Result<String> {
     let mut custom = Vec::new();
     for config in configs {
-        safe_path(&config.path)?;
+        configured_path(&config.path)?;
         for expanded in crate::config::expand_braces(&config.path) {
-            safe_path(&expanded)?;
+            configured_path(&expanded)?;
         }
         let resolved =
             crate::config::resolve_custom_version_files(root, std::slice::from_ref(config));
@@ -39,7 +39,7 @@ pub(super) fn check(
             format!("missing version source: {}", config.path),
         )?;
         for source in resolved {
-            safe_path(
+            configured_path(
                 source
                     .path
                     .to_str()

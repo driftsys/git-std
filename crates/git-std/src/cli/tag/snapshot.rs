@@ -27,15 +27,35 @@ pub(super) const MANIFESTS: &[&str] = &[
     "VERSION",
 ];
 
-pub(super) fn safe_path(path: &str) -> Result<()> {
+/// Refuse a path of a Git tree that is not below the root of the tree, or that
+/// contains `.` or an empty part. `Path::components` ignores most of these.
+fn safe_path(path: &str) -> Result<()> {
     require(
-        !path.is_empty()
-            && !path.contains('\\')
+        !path.contains('\\')
+            && !path.split('/').any(|part| part.is_empty() || part == ".")
             && Path::new(path)
                 .components()
                 .all(|c| matches!(c, Component::Normal(_))),
         format!("unsafe release source path: {path}"),
     )
+}
+
+/// Convert a configured path to the form of a path in a Git tree, without `./`
+/// and without a slash at the end.
+///
+/// Refuse a path that is not below the directory that it is relative to.
+pub(super) fn configured_path(path: &str) -> Result<String> {
+    let parts: Vec<_> = path
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect();
+    let relative = parts.join("/");
+    require(
+        !path.starts_with('/'),
+        format!("unsafe release source path: {path}"),
+    )?;
+    safe_path(&relative).map_err(|_| refuse(format!("unsafe release source path: {path}")))?;
+    Ok(relative)
 }
 
 pub(super) fn inspect(
@@ -65,9 +85,8 @@ pub(super) fn inspect(
     let mut custom = Vec::new();
     patterns("", &config.version_files, &mut custom)?;
     for package in &config.packages {
-        safe_path(&package.path)?;
         patterns(
-            &package.path,
+            &configured_path(&package.path)?,
             package.version_files.as_deref().unwrap_or(&[]),
             &mut custom,
         )?;
@@ -123,9 +142,9 @@ fn patterns(
     patterns: &mut Vec<glob::Pattern>,
 ) -> Result<()> {
     for config in configs {
-        safe_path(&config.path)?;
+        configured_path(&config.path)?;
         for expanded in crate::config::expand_braces(&config.path) {
-            safe_path(&expanded)?;
+            let expanded = configured_path(&expanded)?;
             let path = if prefix.is_empty() {
                 expanded
             } else {
@@ -153,7 +172,7 @@ fn validate_workspace_paths(root: &Path) -> Result<()> {
             .and_then(toml::Value::as_array)
         {
             for member in members {
-                safe_path(
+                configured_path(
                     member
                         .as_str()
                         .ok_or_else(|| refuse("workspace member must be a path"))?,
@@ -182,7 +201,7 @@ fn validate_workspace_paths(root: &Path) -> Result<()> {
                 .or_else(|| m.get("members").and_then(serde_json::Value::as_array))
         }) {
             for member in members {
-                safe_path(
+                configured_path(
                     member
                         .as_str()
                         .ok_or_else(|| refuse("workspace member must be a path"))?,

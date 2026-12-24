@@ -1,5 +1,5 @@
 use super::{
-    snapshot::safe_path,
+    snapshot::configured_path,
     types::{refuse, require},
     versions,
 };
@@ -29,7 +29,7 @@ pub(super) fn check(root: &Path, release_version: &str) -> Result<()> {
         let pattern = member
             .as_str()
             .ok_or_else(|| refuse("Cargo workspace member must be a path"))?;
-        safe_path(pattern)?;
+        configured_path(pattern)?;
         let pattern = root.join(pattern).join("Cargo.toml");
         let matches = glob::glob(&pattern.to_string_lossy()).map_err(|e| refuse(e.to_string()))?;
         let mut found = false;
@@ -55,7 +55,7 @@ pub(super) fn check(root: &Path, release_version: &str) -> Result<()> {
 // Preserve the established non-Cargo authority checks for hybrid workspaces.
 fn check_fallback(root: &Path, release_version: &str) -> Result<()> {
     for member in crate::config::discover_packages(root) {
-        safe_path(&member.path)?;
+        configured_path(&member.path)?;
         versions::check(&root.join(member.path), root, release_version, &[])?;
     }
     Ok(())
