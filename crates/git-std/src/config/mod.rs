@@ -238,8 +238,9 @@ impl ProjectConfig {
     /// changes, or changes spanning multiple packages). Not applied to an
     /// explicit `scopes = [...]` list, which is already a curated set.
     ///
-    /// When `packages` is `Some`, uses the provided list instead of
-    /// re-discovering from disk — avoids redundant filesystem scans.
+    /// When `packages` is `Some`, uses the provided list instead of discovering
+    /// the packages again. The [member in the root](Self::root_member) is still
+    /// read from disk.
     pub fn resolved_scopes(
         &self,
         repo_root: &Path,
@@ -263,9 +264,11 @@ impl ProjectConfig {
                     &owned
                 }
             };
-            for pkg in pkgs {
-                if !scopes.contains(&pkg.name) {
-                    scopes.push(pkg.name.clone());
+            let mut names: Vec<_> = pkgs.iter().map(|pkg| pkg.name.clone()).collect();
+            names.extend(self.root_member(repo_root).map(|root| root.name));
+            for name in names {
+                if !scopes.contains(&name) {
+                    scopes.push(name);
                 }
             }
         }
@@ -308,6 +311,18 @@ impl ProjectConfig {
             discover_packages(repo_root)
         } else {
             Vec::new()
+        }
+    }
+
+    /// The package in the root, if the discovered workspace lists it as a member.
+    ///
+    /// It is not in [`resolved_packages`](Self::resolved_packages), but its name
+    /// is a commit scope.
+    pub fn root_member(&self, repo_root: &Path) -> Option<PackageConfig> {
+        if self.monorepo && self.packages.is_empty() {
+            workspace::discover_root_member(repo_root)
+        } else {
+            None
         }
     }
 

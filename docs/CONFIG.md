@@ -232,7 +232,11 @@ built-in update.
 Explicit package definitions for monorepo workspaces. When
 `monorepo = true` and no packages are listed, git-std
 auto-discovers packages from workspace manifests (Cargo,
-npm, Deno) or subdirectories with version files.
+npm, Deno) or subdirectories with version files. The root
+directory is not one of them, because it has the root
+version. To give it a package version too, list it with
+`path = "."`, together with all other packages: this list
+replaces the discovery.
 
 ```toml
 [[packages]]
