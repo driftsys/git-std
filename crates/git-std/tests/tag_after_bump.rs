@@ -235,7 +235,7 @@ fn paths_outside_the_repository_or_a_package_are_still_refused() {
     let package_path = |path: &str| PACKAGES.replace("path='one'", &format!("path='{path}'"));
     let version_file =
         |path: &str| format!("version_files=[{{path='{path}', regex='(.*)'}}]\n{PACKAGES}");
-    let mut configs = ["", ".", "./", "./../one", "one/..", "/one"]
+    let mut configs = ["", "./../one", "one/..", "/one", "/"]
         .map(package_path)
         .to_vec();
     configs.extend(["./../x", "./{..,one}/x", r"one\VERSION"].map(version_file));

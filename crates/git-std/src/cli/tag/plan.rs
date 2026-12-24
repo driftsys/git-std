@@ -113,7 +113,7 @@ pub(super) fn build(root: &Path, options: &TagOptions, plan: &mut TagPlan) -> Re
         .map_err(|e| refuse(e.to_string()))?;
     let packages = config.resolved_packages(snapshot.path());
     for package in &packages {
-        snapshot::configured_path(&package.path)?;
+        snapshot::package_path(&package.path)?;
     }
     require(
         config.monorepo || options.packages.is_empty(),
@@ -126,6 +126,8 @@ pub(super) fn build(root: &Path, options: &TagOptions, plan: &mut TagPlan) -> Re
         )?;
     }
     let mut names = BTreeSet::new();
+    let root_entry = entries.iter().find(|(package, _)| package.is_none());
+    let root_version = root_entry.map(|(_, version)| version.clone());
     for (package, version) in entries {
         let (directory, custom, scheme, name) = if let Some(package) = &package {
             let pkg = packages
@@ -133,7 +135,7 @@ pub(super) fn build(root: &Path, options: &TagOptions, plan: &mut TagPlan) -> Re
                 .find(|p| &p.name == package)
                 .ok_or_else(|| refuse(format!("unknown release package: {package}")))?;
             (
-                snapshot.path().join(&pkg.path),
+                snapshot.path().join(snapshot::package_path(&pkg.path)?),
                 pkg.version_files.as_deref().unwrap_or(&[]),
                 pkg.scheme.as_ref().unwrap_or(&config.scheme),
                 config
@@ -151,7 +153,19 @@ pub(super) fn build(root: &Path, options: &TagOptions, plan: &mut TagPlan) -> Re
             )
         };
         versions::validate_version(&config, scheme, &version)?;
-        let basis = versions::check(&directory, snapshot.path(), &version, custom)?;
+        let basis = match &root_version {
+            Some(root_version) if package.is_some() && directory == snapshot.path() => {
+                let root_custom = config.version_files.as_slice();
+                versions::check_in_root(&directory, &version, root_version, custom, root_custom)?
+            }
+            _ => versions::check(
+                &directory,
+                snapshot.path(),
+                &version,
+                custom,
+                config.monorepo,
+            )?,
+        };
         if !config.monorepo {
             super::cargo_workspace::check(snapshot.path(), &version)?;
         }

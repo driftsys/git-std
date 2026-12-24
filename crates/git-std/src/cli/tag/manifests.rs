@@ -13,7 +13,7 @@ pub(super) struct ManifestVersions {
 }
 
 /// Validate structural fields before tolerant legacy version discovery.
-pub(super) fn validate(root: &Path, expected: &str) -> Result<ManifestVersions> {
+pub(super) fn validate(root: &Path, expected: &str, is_monorepo: bool) -> Result<ManifestVersions> {
     let mut observed = ManifestVersions::default();
     for name in ["Cargo.toml", "project.toml", "pyproject.toml"] {
         let path = root.join(name);
@@ -25,14 +25,21 @@ pub(super) fn validate(root: &Path, expected: &str) -> Result<ManifestVersions> 
         let document = content
             .parse::<toml::Table>()
             .map_err(|e| refuse(format!("invalid {name}: {e}")))?;
+        let mut unchecked = None;
         let fields: Vec<_> = match name {
-            "Cargo.toml" => vec![
-                document.get("package").and_then(|v| v.get("version")),
-                document
+            "Cargo.toml" => {
+                let own = document.get("package").and_then(|v| v.get("version"));
+                let shared = document
                     .get("workspace")
                     .and_then(|v| v.get("package"))
-                    .and_then(|v| v.get("version")),
-            ],
+                    .and_then(|v| v.get("version"));
+                // The bump writes only the first of two versions. In a monorepo,
+                // the other one can differ from the version of the root.
+                if is_monorepo && own.is_some_and(toml::Value::is_str) {
+                    unchecked = shared;
+                }
+                vec![own, shared]
+            }
             "pyproject.toml" => vec![document.get("project").and_then(|v| v.get("version"))],
             _ => vec![document.get("version")],
         };
@@ -46,7 +53,7 @@ pub(super) fn validate(root: &Path, expected: &str) -> Result<ManifestVersions> 
                 .as_str()
                 .ok_or_else(|| refuse(format!("version in {name} must be a string")))?;
             require(
-                version == expected,
+                version == expected || unchecked.is_some_and(|other| std::ptr::eq(other, field)),
                 format!("version mismatch in {name}: expected {expected}, found {version}"),
             )?;
             observed.has_version = true;

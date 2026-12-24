@@ -58,6 +58,15 @@ pub(super) fn configured_path(path: &str) -> Result<String> {
     Ok(relative)
 }
 
+/// Convert the path of a package or Cargo workspace member. Unlike other paths,
+/// it can name the root of the tree, as `.`.
+pub(super) fn package_path(path: &str) -> Result<String> {
+    if path.starts_with('.') && path.split('/').all(|part| part.is_empty() || part == ".") {
+        return Ok(String::new());
+    }
+    configured_path(path)
+}
+
 pub(super) fn inspect(
     root: &Path,
     oid: &str,
@@ -86,7 +95,7 @@ pub(super) fn inspect(
     patterns("", &config.version_files, &mut custom)?;
     for package in &config.packages {
         patterns(
-            &configured_path(&package.path)?,
+            &package_path(&package.path)?,
             package.version_files.as_deref().unwrap_or(&[]),
             &mut custom,
         )?;
@@ -172,7 +181,7 @@ fn validate_workspace_paths(root: &Path) -> Result<()> {
             .and_then(toml::Value::as_array)
         {
             for member in members {
-                configured_path(
+                package_path(
                     member
                         .as_str()
                         .ok_or_else(|| refuse("workspace member must be a path"))?,
