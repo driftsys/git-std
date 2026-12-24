@@ -2,7 +2,7 @@
 //!
 //! Package manager is auto-detected via lock file presence.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use standard_version::{PyprojectVersionFile, VersionFile};
 
@@ -86,4 +86,41 @@ fn try_poetry_version(root: &Path, new_version: &str) -> Result<WriteOutcome, Ve
             native_write(root, &PyprojectVersionFile, new_version)
         }
     }
+}
+
+/// Fail if the version of a Poetry project is not in `written`, the files that
+/// the bump changed. The built-in update knows only a `version` line below the
+/// header of a table, and not each TOML notation.
+///
+/// Without a `poetry.lock`, only the `tool.poetry` table shows that a project
+/// uses Poetry.
+pub(super) fn check_poetry_version(
+    root: &Path,
+    written: &[PathBuf],
+) -> Result<(), VersionFileFailure> {
+    let path = root.join("pyproject.toml");
+    if !path.exists() || written.contains(&path) {
+        return Ok(());
+    }
+    let content = std::fs::read_to_string(&path).ok();
+    let manifest = content.and_then(|content| content.parse::<toml::Table>().ok());
+    let is_stale = match &manifest {
+        Some(manifest) => {
+            let poetry = manifest.get("tool").and_then(|tool| tool.get("poetry"));
+            let mut tables = [manifest.get("project"), poetry].into_iter().flatten();
+            let has_version = tables.any(|table| table.get("version").is_some());
+            has_version && (poetry.is_some() || root.join("poetry.lock").exists())
+        }
+        None => root.join("poetry.lock").exists(),
+    };
+    if is_stale {
+        let cause = if manifest.is_some() {
+            "the built-in update needs the version as `version = \"...\"` on a line \
+             below the header of its table"
+        } else {
+            "it is not a valid TOML file"
+        };
+        return Err(VersionFileFailure::other(path, cause));
+    }
+    Ok(())
 }

@@ -11,6 +11,12 @@ pub struct VersionFileFailure {
 }
 
 impl VersionFileFailure {
+    /// A failure with a cause that is not an I/O error.
+    pub(super) fn other(path: PathBuf, cause: &str) -> Self {
+        let source = io::Error::other(cause);
+        Self { path, source }
+    }
+
     /// The message for the user, with the path relative to `root`.
     pub fn message(&self, root: &Path) -> String {
         let path = self.path.strip_prefix(root).unwrap_or(&self.path);

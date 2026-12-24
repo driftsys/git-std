@@ -267,7 +267,8 @@ fn all_ecosystems() -> Vec<Box<dyn Ecosystem>> {
 /// Fallback ecosystems (e.g. `Plain`) are skipped when a specific ecosystem
 /// has already matched, preventing duplicate updates in mixed-ecosystem repos.
 ///
-/// Stops at the first version file that cannot be written.
+/// Stops at the first version file that cannot be written. A Poetry project whose
+/// version is in no written file is an error after all other files are written.
 ///
 /// `packages` lists the packages of a monorepo and the crates that have their
 /// version from a package. The ecosystems do not write `new_version` into their
@@ -331,6 +332,7 @@ pub fn write_versions(
         &mut update_results,
         &mut modified_paths,
     )?;
+    python::check_poetry_version(root, &modified_paths)?;
 
     // Custom files can belong to any detected ecosystem (e.g. the manifest of a
     // workspace member), so all of their lock files need a sync.
