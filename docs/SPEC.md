@@ -542,6 +542,12 @@ finds the binary crate member. Additional files can
 be declared via `[[version_files]]` in
 `.git-std.toml` (see §2.3.2).
 
+**Stable branch:** `--stable` creates the branch with a release commit that sets
+the global `scheme = "patch"` in `.git-std.toml`. A package with its own scheme
+gets `patch` too, except a package with `calver`, which keeps it. A configuration
+that is not valid TOML stops the command before it creates the branch. The
+configuration of the original branch does not change.
+
 **Calver support:** when `scheme = "calver"`, date-based
 segments are computed from the current date. Default
 format `YYYY.MM.PATCH`. The `PATCH` counter increments
