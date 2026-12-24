@@ -1,6 +1,8 @@
 use standard_changelog::VersionRelease;
 use yansi::Paint;
 
+use std::path::PathBuf;
+
 use crate::app::OutputFormat;
 use crate::config::ProjectConfig;
 use crate::contract::ContractMetadata;
@@ -15,6 +17,7 @@ use super::lifecycle::run_lifecycle_hook;
 use super::push::{print_planned_push, push_release, push_target};
 use super::result::{BumpResultJson, UpdatedFileJson};
 use super::version_facts::collect_version_facts;
+use super::version_files::{DEPENDENCIES, VersionFiles};
 use super::{BumpOptions, FinalizeContext};
 
 /// Build a `VersionRelease` from raw commits for changelog generation.
@@ -69,18 +72,19 @@ pub(super) fn finalize_bump(
 
     let custom_files: Vec<standard_version::CustomVersionFile> =
         crate::config::resolve_custom_version_files(workdir, &config.version_files);
-    let detected = crate::ecosystem::dry_run_version_files(workdir, &custom_files);
-    let lock_files = crate::ecosystem::dry_run_lock_file_names(workdir);
+    let version_files = VersionFiles::plan(workdir, &custom_files, new_version);
+    let detected = &version_files.detected;
+    let lock_files = version_files.lock_files(workdir);
     let changelog_after = planned_changelog(dir, workdir, config, opts, ctx);
     let has_changelog = changelog_after.is_some();
     let canonical = ctx.prev_version.unwrap_or(new_version);
-    let facts = collect_version_facts(workdir, canonical, &detected);
+    let facts = collect_version_facts(workdir, canonical, detected);
     let mut contract = match super::contract::build_contract(
         workdir,
         config,
         opts,
         new_version,
-        &detected,
+        &version_files,
         &lock_files,
         changelog_after.as_deref().map(str::as_bytes),
     ) {
@@ -120,6 +124,9 @@ pub(super) fn finalize_bump(
                         old_version: f.old_version.clone(),
                         new_version: new_version.clone(),
                     })
+                    .chain(version_files.only_dependencies().map(|(manifest, _)| {
+                        UpdatedFileJson::only_dependencies(manifest, new_version)
+                    }))
                     .collect(),
                 synced_locks: lock_files
                     .iter()
@@ -145,19 +152,24 @@ pub(super) fn finalize_bump(
 
         ui::blank();
 
-        if detected.is_empty() {
+        if detected.is_empty() && version_files.only_dependencies().next().is_none() {
             ui::info("No version files detected");
         } else {
             ui::info("Would update:");
-            for f in &detected {
+            for f in detected {
                 let rel = f.path.strip_prefix(workdir).unwrap_or(&f.path).display();
                 ui::item(
                     &rel.to_string(),
                     &format!("{} \u{2192} {new_version}", f.old_version),
                 );
             }
+            for (manifest, _) in version_files.only_dependencies() {
+                ui::item(manifest, DEPENDENCIES);
+            }
         }
-        crate::ecosystem::dry_run_lock_sync(workdir);
+        for lock_file in &lock_files {
+            ui::item("Would sync:", lock_file);
+        }
 
         if has_changelog {
             ui::info(&format!(
@@ -188,14 +200,14 @@ pub(super) fn finalize_bump(
     // A pre-bump hook is opaque and may have changed a declared input. Recheck
     // a guarded apply before git-std performs its own writes.
     if opts.expect_plan.is_some() {
-        let current_detected = crate::ecosystem::dry_run_version_files(workdir, &custom_files);
-        let current_locks = crate::ecosystem::dry_run_lock_file_names(workdir);
+        let current_files = VersionFiles::plan(workdir, &custom_files, new_version);
+        let current_locks = current_files.lock_files(workdir);
         let current = match super::contract::build_contract(
             workdir,
             config,
             opts,
             new_version,
-            &current_detected,
+            &current_files,
             &current_locks,
             changelog_after.as_deref().map(str::as_bytes),
         ) {
@@ -210,6 +222,7 @@ pub(super) fn finalize_bump(
     }
 
     // Update all detected version files and sync ecosystem lock files.
+    let crates = crate::ecosystem::CrateVersions::read(workdir, &[]);
     let bump_result = match crate::ecosystem::write_versions(
         workdir,
         new_version,
@@ -220,8 +233,16 @@ pub(super) fn finalize_bump(
         Err(failure) => return version_file_failure(opts, workdir, &failure),
     };
     let version_results = bump_result.update_results;
-    let extra_modified = bump_result.modified_paths;
-    let synced_locks = crate::ecosystem::sync_locks(workdir, &bump_result.lock_ecosystems);
+    let mut extra_modified = bump_result.modified_paths;
+    let changed_dependencies = match crates.update_dependencies() {
+        Ok(manifests) => manifests,
+        Err(failure) => return version_file_failure(opts, workdir, &failure),
+    };
+    extra_modified.extend(changed_dependencies.iter().map(|m| workdir.join(m)));
+    let mut lock_syncs = crate::ecosystem::LockSyncs::default();
+    lock_syncs.add("", bump_result.lock_ecosystems);
+    lock_syncs.add_crates(workdir, &changed_dependencies);
+    let synced_locks = lock_syncs.run(workdir);
 
     if let Err(code) = run_lifecycle_hook("post-version", &[new_version], opts.format) {
         return lifecycle_failure(opts, "post-version", code);
@@ -241,7 +262,17 @@ pub(super) fn finalize_bump(
     }
 
     // Print updated files.
-    if !version_results.is_empty() && opts.format != OutputFormat::Json {
+    let is_written = |manifest: &PathBuf| {
+        let path = workdir.join(manifest);
+        version_results.iter().any(|result| result.path == path)
+    };
+    let only_dependencies: Vec<&PathBuf> = changed_dependencies
+        .iter()
+        .filter(|m| !is_written(m))
+        .collect();
+    if !(version_results.is_empty() && only_dependencies.is_empty())
+        && opts.format != OutputFormat::Json
+    {
         ui::blank();
         ui::info("Updated:");
         for r in &version_results {
@@ -253,6 +284,9 @@ pub(super) fn finalize_bump(
             if let Some(ref extra) = r.extra {
                 ui::item("", extra);
             }
+        }
+        for manifest in &only_dependencies {
+            ui::item(&manifest.display().to_string(), DEPENDENCIES);
         }
     }
 
@@ -391,6 +425,9 @@ pub(super) fn finalize_bump(
                     old_version: r.old_version.clone(),
                     new_version: r.new_version.clone(),
                 })
+                .chain(only_dependencies.iter().map(|manifest| {
+                    UpdatedFileJson::only_dependencies(&manifest.to_string_lossy(), new_version)
+                }))
                 .collect(),
             synced_locks: synced_locks.clone(),
             changelog: has_changelog,

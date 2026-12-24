@@ -46,6 +46,14 @@ pub fn short_status(dir: &Path) -> Result<String, GitError> {
     git(dir, &["status", "--short"])
 }
 
+/// Return the tracked files named `name` in any directory, relative to `dir`.
+pub fn tracked_files(dir: &Path, name: &str) -> Result<Vec<String>, GitError> {
+    let pattern = format!(":(glob)**/{name}");
+    let output = git(dir, &["ls-files", "-z", "--", &pattern])?;
+    let files = output.split('\0').filter(|file| !file.is_empty());
+    Ok(files.map(str::to_owned).collect())
+}
+
 /// Return the list of staged file paths (`git diff --cached --name-only`).
 ///
 /// Returns an empty vector when there is nothing staged.

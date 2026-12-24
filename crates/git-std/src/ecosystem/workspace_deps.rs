@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use standard_version::{CargoVersionFile, UpdateResult, VersionFile};
 
+use super::requirements::replace_version;
 use super::{PackageVersions, VersionFileFailure, file_io};
 use crate::ui;
 
@@ -68,7 +69,8 @@ pub(super) fn dependency_version(
 
 /// Rewrite `version = "..."` values inside `[workspace.dependencies]` for
 /// entries that declare a local `path`. `version_of` gives the version for a
-/// path, or `None` to leave the entry as it is.
+/// path, or `None` to leave the entry as it is. A requirement that
+/// [`replace_version`] does not replace stays too.
 ///
 /// Returns `Some(updated_content)` if any line was changed, `None` otherwise.
 /// Lines that cannot be handled (e.g. multi-line inline tables) are silently
@@ -87,9 +89,10 @@ pub(super) fn update_workspace_deps(
             t.iter()
                 .filter_map(|(name, entry)| {
                     // Without a version, there is nothing to update.
-                    entry.get("version")?;
+                    let requirement = entry.get("version")?.as_str()?;
                     let path = entry.get("path")?.as_str()?;
-                    Some((name.clone(), version_of(path)?))
+                    let updated = replace_version(requirement, &version_of(path)?)?;
+                    Some((name.clone(), updated))
                 })
                 .collect()
         })

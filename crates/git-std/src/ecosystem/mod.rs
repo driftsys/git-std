@@ -10,16 +10,19 @@ mod file_io;
 mod flutter;
 mod gradle;
 mod lock_sync;
+mod member_deps;
 mod node;
 mod packages;
 mod plain;
 mod project;
 mod python;
+mod requirements;
 mod rust;
 mod workspace_deps;
 
 pub use file_io::VersionFileFailure;
-pub(crate) use lock_sync::{LockSyncs, root_ecosystems_used_in, sync_locks};
+pub(crate) use lock_sync::{LockSyncs, nested_lock_files, root_ecosystems_used_in};
+pub(crate) use member_deps::CrateVersions;
 pub(crate) use packages::PackageVersions;
 pub(crate) use rust::preview_workspace_manifest;
 pub(crate) use workspace_deps::write_package_dependencies;
@@ -258,7 +261,7 @@ fn all_ecosystems() -> Vec<Box<dyn Ecosystem>> {
 /// 2. Write versions (CLI-first, fallback to string manipulation).
 /// 3. Process custom `[[version_files]]` via regex engine.
 ///
-/// The caller syncs the lock files with [`sync_locks`] or [`LockSyncs`], after
+/// The caller syncs the lock files with [`LockSyncs`], after
 /// all versions are written.
 ///
 /// Fallback ecosystems (e.g. `Plain`) are skipped when a specific ecosystem
@@ -343,22 +346,6 @@ pub fn write_versions(
         modified_paths,
         lock_ecosystems,
     })
-}
-
-/// Emit dry-run lock sync messages. Only checks file existence — never
-/// runs ecosystem tools.
-pub fn dry_run_lock_sync(root: &Path) {
-    let ecosystems = all_ecosystems();
-    for eco in &ecosystems {
-        if !eco.detect(root) {
-            continue;
-        }
-        for lock_file in eco.lock_files() {
-            if root.join(lock_file).exists() {
-                ui::item("Would sync:", lock_file);
-            }
-        }
-    }
 }
 
 /// Detect version files through the ecosystem layer (read-only).

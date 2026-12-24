@@ -13,6 +13,18 @@ pub(super) struct UpdatedFileJson {
     pub(super) new_version: String,
 }
 
+impl UpdatedFileJson {
+    /// A manifest in which only dependencies change. It has no old version, as
+    /// a root manifest with changed `[workspace.dependencies]`.
+    pub(super) fn only_dependencies(manifest: &str, new_version: &str) -> Self {
+        Self {
+            path: manifest.to_string(),
+            old_version: String::new(),
+            new_version: new_version.to_string(),
+        }
+    }
+}
+
 /// Versioned JSON output shared by bump planning and apply.
 #[derive(Serialize)]
 pub(super) struct BumpResultJson {

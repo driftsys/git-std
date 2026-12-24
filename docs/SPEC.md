@@ -700,15 +700,29 @@ version bump.
 - If the bump changes the version of a local crate, its entry
   `name = { path = "...", version = "..." }` in `[workspace.dependencies]` gets
   that version. An entry in another form is not updated, and a warning says so.
+- If the bump changes the version of a local crate, that version is also written
+  into each dependency on it that has a `path` and a `version`, in the manifests
+  of the other local crates. These are the crate in the repository root, the
+  packages, the crates that a `path` in one of these manifests names, and all
+  members of the workspaces of these crates. Only manifests that Git tracks
+  change. This includes development, build and target dependencies, and crates
+  that get no new version themselves, for example with `--package`. In both
+  places, a leading `=`, `^` or `~` stays. Any other requirement, such as `>=2,
+  <4`, does not change, and a warning says if it does not match the new version.
+  These rules for dependencies also hold without monorepo mode, if the
+  repository root has a `Cargo.toml`.
 
-These rules do not hold for a package with `path = "."`, because it shares its
-manifest with the root.
+A package with `path = "."` shares its manifest with the root, so the rules
+about the version of a manifest do not hold for it. The rules about dependencies
+do.
 
 **Lock files:** they are synced after the version files of all packages and of
 the root are written. A lock file in the repository root is synced if a package
 with a new version uses its ecosystem, also when the root gets no new version. A
 lock file in a package directory is synced when that package gets a new version.
-See step 8 in §2.3 for the commands and for the files in the release commit.
+If the bump writes dependencies into a manifest, each `Cargo.lock` in its
+directory or above it is synced too, also without monorepo mode. See step 8 in
+§2.3 for the commands and for the files in the release commit.
 
 **Dependency cascade:**
 

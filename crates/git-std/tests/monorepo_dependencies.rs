@@ -240,3 +240,73 @@ fn the_output_names_the_versions_that_are_written() {
     let printed = bump(repo.path(), &[]);
     assert_eq!(root_lines(&printed), ["3.0.0 \u{2192} 3.1.0"]);
 }
+
+/// The root manifest with `requirement` in the entry for `b`.
+fn root_with(requirement: &str) -> String {
+    CARGO_ROOT.replace("\"2.0.0\"", &format!("\"{requirement}\""))
+}
+
+/// The configurations with and without a new root version in the bump.
+const MODES: [&str; 3] = [
+    "",
+    "monorepo = true\n",
+    "monorepo = true\n[[packages]]\nname = \"b\"\npath = \"crates/b\"\nscheme = \"calver\"\n",
+];
+
+#[test]
+fn a_leading_operator_stays_in_the_shared_list() {
+    for config in MODES {
+        for operator in ["=", "^", "~"] {
+            let root = root_with(&format!("{operator}2.0.0"));
+            let files = cargo(&[(".git-std.toml", config), ("Cargo.toml", &root)]);
+            let commit = if config.contains("calver") {
+                "chore: change"
+            } else {
+                "feat!: change"
+            };
+            let repo = repository(&files, commit, &BOTH);
+
+            bump(repo.path(), &[]);
+
+            let version = versions(repo.path(), "crates/b/Cargo.toml").remove(0);
+            assert_ne!(version, "version = \"2.0.0\"");
+            let version = version.replace("= \"", &format!("= \"{operator}"));
+            let entry = versions(repo.path(), "Cargo.toml").remove(1);
+            assert_eq!(
+                entry,
+                format!("b = {{ path = \"crates/b\", {version} }}"),
+                "{config}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_requirement_with_several_conditions_stays_in_the_shared_list() {
+    for config in MODES {
+        for (requirement, has_warning) in [(">=2, <9999", false), (">=2, <2.1", true)] {
+            let root = root_with(requirement);
+            let files = cargo(&[(".git-std.toml", config), ("Cargo.toml", &root)]);
+            let commit = if config.contains("calver") {
+                "chore: change"
+            } else {
+                "feat!: change"
+            };
+            let repo = repository(&files, commit, &BOTH);
+
+            let printed = bump(repo.path(), &[]);
+
+            let entry = versions(repo.path(), "Cargo.toml").remove(1);
+            let expected = format!("b = {{ path = \"crates/b\", version = \"{requirement}\" }}");
+            assert_eq!(entry, expected, "{config}");
+            let warning =
+                format!("Cargo.toml: the requirement \"{requirement}\" for b does not match ");
+            assert_eq!(
+                printed.matches(&warning).count(),
+                usize::from(has_warning),
+                "{printed}"
+            );
+            assert!(!printed.contains("version not updated"), "{printed}");
+        }
+    }
+}

@@ -11,6 +11,7 @@ mod push;
 mod result;
 mod stable;
 mod version_facts;
+mod version_files;
 
 use std::io::IsTerminal;
 
