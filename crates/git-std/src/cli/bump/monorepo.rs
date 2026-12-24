@@ -15,13 +15,13 @@ use crate::git;
 use crate::ui;
 
 use super::BumpOptions;
-use super::error::lifecycle_failure;
-use super::error::machine_or_human_error;
+use super::error::{git_failure, lifecycle_failure, machine_or_human_error};
 use super::lifecycle::run_lifecycle_hook;
 use super::monorepo_options::package_without_level;
 use super::monorepo_root::{RootPlan, plan_root};
 use super::plan::parse_release_level;
 use super::push::{print_planned_push, push_release, push_target};
+use super::result::print_skipped;
 
 /// A per-package bump plan entry.
 pub(crate) struct PackageBumpPlan {
@@ -161,8 +161,8 @@ fn bump_reason(level: standard_version::BumpLevel, is_pre1: bool) -> &'static st
     }
 }
 
-/// Plan a single package bump. Returns `None` if there is no bump-worthy commit
-/// and `release_as` gives no level.
+/// Plan a single package bump. Returns `None` if nothing gives a new version, or
+/// the exit code of a reported error.
 fn plan_package(
     dir: &Path,
     pkg: &PackageConfig,
@@ -170,27 +170,22 @@ fn plan_package(
     tag_template: &str,
     tags: &[(String, String)],
     config: &ProjectConfig,
-    release_as: Option<&str>,
-) -> Option<PackageBumpPlan> {
+    opts: &BumpOptions,
+) -> Result<Option<PackageBumpPlan>, i32> {
     let scheme = resolve_scheme(pkg, &config.scheme);
     if scheme == Scheme::Calver {
-        return plan_package_calver(dir, pkg, head_oid, tag_template, tags, config);
+        return plan_package_calver(dir, pkg, head_oid, tag_template, tags, config, opts);
     }
 
     let latest_tag = find_latest_package_tag(tags, tag_template, &pkg.name);
 
     let tag_oid = latest_tag.as_ref().map(|(oid, _)| oid.as_str());
-    let raw_commits = match git::walk_commits_for_path(dir, head_oid, tag_oid, &[&pkg.path]) {
-        Ok(c) => c,
-        Err(e) => {
-            ui::warning(&format!("{}: cannot walk commits: {e}", pkg.name));
-            return None;
-        }
-    };
+    let raw_commits = git::walk_commits_for_path(dir, head_oid, tag_oid, &[&pkg.path])
+        .map_err(|e| git_failure(opts, format!("{}: cannot walk commits: {e}", pkg.name)))?;
 
-    let forced_level = release_as.and_then(parse_release_level);
+    let forced_level = opts.release_as.as_deref().and_then(parse_release_level);
     if raw_commits.is_empty() && forced_level.is_none() {
-        return None;
+        return Ok(None);
     }
 
     let parsed: Vec<standard_commit::ConventionalCommit> = raw_commits
@@ -199,7 +194,10 @@ fn plan_package(
         .collect();
 
     // The level from --release-as does not need a bump-worthy commit.
-    let bump_level = forced_level.or_else(|| standard_version::determine_bump(&parsed))?;
+    let Some(bump_level) = forced_level.or_else(|| standard_version::determine_bump(&parsed))
+    else {
+        return Ok(None);
+    };
 
     let cur_ver = latest_tag
         .as_ref()
@@ -216,7 +214,7 @@ fn plan_package(
     let prev_version = latest_tag.as_ref().map(|(_, v)| v.to_string());
     let tag_name = build_tag_name(tag_template, &pkg.name, &new_version.to_string());
 
-    Some(PackageBumpPlan {
+    Ok(Some(PackageBumpPlan {
         name: pkg.name.clone(),
         path: pkg.path.clone(),
         prev_version,
@@ -225,7 +223,7 @@ fn plan_package(
         raw_commits,
         tag_name,
         cascade_from: None,
-    })
+    }))
 }
 
 /// Plan a single package bump using calver versioning.
@@ -240,38 +238,29 @@ fn plan_package_calver(
     tag_template: &str,
     tags: &[(String, String)],
     config: &ProjectConfig,
-) -> Option<PackageBumpPlan> {
+    opts: &BumpOptions,
+) -> Result<Option<PackageBumpPlan>, i32> {
     let latest_tag = find_latest_calver_package_tag(tags, tag_template, &pkg.name);
 
     let tag_oid = latest_tag.as_ref().map(|(oid, _)| oid.as_str());
-    let raw_commits = match git::walk_commits_for_path(dir, head_oid, tag_oid, &[&pkg.path]) {
-        Ok(c) => c,
-        Err(e) => {
-            ui::warning(&format!("{}: cannot walk commits: {e}", pkg.name));
-            return None;
-        }
-    };
+    let raw_commits = git::walk_commits_for_path(dir, head_oid, tag_oid, &[&pkg.path])
+        .map_err(|e| git_failure(opts, format!("{}: cannot walk commits: {e}", pkg.name)))?;
 
     if raw_commits.is_empty() {
-        return None;
+        return Ok(None);
     }
 
     let calver_format = &config.versioning.calver_format;
     let date = super::detect::today_calver_date();
     let prev_ver = latest_tag.as_ref().map(|(_, v)| v.as_str());
 
-    let new_version = match standard_version::calver::next_version(calver_format, date, prev_ver) {
-        Ok(v) => v,
-        Err(e) => {
-            ui::warning(&format!("{}: calver error: {e}", pkg.name));
-            return None;
-        }
-    };
+    let new_version = standard_version::calver::next_version(calver_format, date, prev_ver)
+        .map_err(|e| calver_failure(opts, pkg, &e))?;
 
     let prev_version = latest_tag.map(|(_, v)| v);
     let tag_name = build_tag_name(tag_template, &pkg.name, &new_version);
 
-    Some(PackageBumpPlan {
+    Ok(Some(PackageBumpPlan {
         name: pkg.name.clone(),
         path: pkg.path.clone(),
         prev_version,
@@ -280,8 +269,19 @@ fn plan_package_calver(
         raw_commits,
         tag_name,
         cascade_from: None,
-    })
+    }))
 }
+
+fn calver_failure(
+    opts: &BumpOptions,
+    pkg: &PackageConfig,
+    error: &standard_version::calver::CalverError,
+) -> i32 {
+    let message = format!("{}: calver error: {error}", pkg.name);
+    machine_or_human_error(opts, "GITSTD-BUMP-PLAN", message, 2)
+}
+
+const NOTHING_TO_BUMP: &str = "no bump-worthy commits found in any package";
 
 /// Plan version bumps for all packages in a monorepo.
 ///
@@ -297,17 +297,18 @@ pub(super) fn plan_monorepo_bump(
     let workdir = match git::workdir(dir) {
         Ok(w) => w,
         Err(_) => {
-            ui::error("bare repository not supported");
-            return 1;
+            return git_failure(opts, "bare repository not supported");
         }
     };
 
     let all_packages = config.resolved_packages(&workdir);
     if all_packages.is_empty() {
-        ui::error(
+        return machine_or_human_error(
+            opts,
+            "GITSTD-BUMP-PLAN",
             "monorepo = true but no packages found (configure [[packages]] or use a supported workspace layout)",
+            2,
         );
-        return 1;
     }
 
     let packages: Vec<&PackageConfig> = if packages_filter.is_empty() {
@@ -318,8 +319,12 @@ pub(super) fn plan_monorepo_bump(
             .filter(|p| packages_filter.iter().any(|f| f == &p.name))
             .collect();
         if filtered.is_empty() {
-            ui::error("no packages matched the --package filter");
-            return 1;
+            return machine_or_human_error(
+                opts,
+                "GITSTD-INVALID-ARGUMENT",
+                "no packages matched the --package filter",
+                2,
+            );
         }
         filtered
     };
@@ -339,8 +344,7 @@ pub(super) fn plan_monorepo_bump(
     let head_oid = match git::head_oid(dir) {
         Ok(oid) => oid,
         Err(e) => {
-            ui::error(&format!("cannot resolve HEAD: {e}"));
-            return 1;
+            return git_failure(opts, format!("cannot resolve HEAD: {e}"));
         }
     };
 
@@ -350,8 +354,7 @@ pub(super) fn plan_monorepo_bump(
     let all_tags = match git::collect_tags(&workdir) {
         Ok(t) => t,
         Err(e) => {
-            ui::error(&format!("cannot read tags: {e}"));
-            return 1;
+            return git_failure(opts, format!("cannot read tags: {e}"));
         }
     };
 
@@ -375,31 +378,35 @@ pub(super) fn plan_monorepo_bump(
     // Plan per-package bumps.
     let mut package_plans: Vec<PackageBumpPlan> = Vec::new();
     for pkg in &packages {
-        if let Some(plan) = plan_package(
+        match plan_package(
             &workdir,
             pkg,
             &head_oid,
             tag_template,
             &all_tags,
             config,
-            opts.release_as.as_deref(),
+            opts,
         ) {
-            package_plans.push(plan);
+            Ok(plan) => package_plans.extend(plan),
+            Err(code) => return code,
         }
     }
 
     // Apply dependency cascade when not filtering to specific packages.
     if packages_filter.is_empty() {
         let dep_graph = deps::resolve_dependency_graph(&workdir, &all_packages);
-        if !dep_graph.is_empty() {
-            apply_cascade(
+        if !dep_graph.is_empty()
+            && let Err(code) = apply_cascade(
                 &mut package_plans,
                 &all_packages,
                 &dep_graph,
                 tag_template,
                 &all_tags,
                 config,
-            );
+                opts,
+            )
+        {
+            return code;
         }
     }
 
@@ -410,8 +417,11 @@ pub(super) fn plan_monorepo_bump(
 
     if package_plans.is_empty() && root_plan.is_none() {
         ui::blank();
-        ui::info("no bump-worthy commits found in any package");
+        ui::info(NOTHING_TO_BUMP);
         ui::blank();
+        if opts.format == OutputFormat::Json {
+            print_skipped(NOTHING_TO_BUMP);
+        }
         return 0;
     }
 
@@ -434,6 +444,7 @@ pub(super) fn plan_monorepo_bump(
 
 /// Apply dependency cascade: when a package bumps, its dependents get at
 /// least a patch bump. Iterates until stable (transitive cascade).
+/// Returns the exit code of a reported error.
 fn apply_cascade(
     plans: &mut Vec<PackageBumpPlan>,
     all_packages: &[PackageConfig],
@@ -441,7 +452,8 @@ fn apply_cascade(
     tag_template: &str,
     tags: &[(String, String)],
     config: &ProjectConfig,
-) {
+    opts: &BumpOptions,
+) -> Result<(), i32> {
     let pkg_by_name: std::collections::HashMap<&str, &PackageConfig> =
         all_packages.iter().map(|p| (p.name.as_str(), p)).collect();
 
@@ -459,10 +471,9 @@ fn apply_cascade(
                     continue;
                 };
 
-                let cascade_plan = create_cascade_plan(pkg, tag_template, &plan.name, tags, config);
-                if let Some(cp) = cascade_plan {
-                    new_cascades.push(cp);
-                }
+                let cascade_plan =
+                    create_cascade_plan(pkg, tag_template, &plan.name, tags, config, opts)?;
+                new_cascades.push(cascade_plan);
             }
         }
 
@@ -476,6 +487,7 @@ fn apply_cascade(
 
         plans.extend(new_cascades);
     }
+    Ok(())
 }
 
 /// Create a cascade patch bump for a dependent package.
@@ -485,11 +497,12 @@ fn create_cascade_plan(
     cascade_source: &str,
     tags: &[(String, String)],
     config: &ProjectConfig,
-) -> Option<PackageBumpPlan> {
+    opts: &BumpOptions,
+) -> Result<PackageBumpPlan, i32> {
     let scheme = resolve_scheme(pkg, &config.scheme);
 
     if scheme == Scheme::Calver {
-        return create_cascade_plan_calver(pkg, tag_template, cascade_source, tags, config);
+        return create_cascade_plan_calver(pkg, tag_template, cascade_source, tags, config, opts);
     }
 
     let latest_tag = find_latest_package_tag(tags, tag_template, &pkg.name);
@@ -508,7 +521,7 @@ fn create_cascade_plan(
     let prev_version = latest_tag.as_ref().map(|(_, v)| v.to_string());
     let tag_name = build_tag_name(tag_template, &pkg.name, &new_version.to_string());
 
-    Some(PackageBumpPlan {
+    Ok(PackageBumpPlan {
         name: pkg.name.clone(),
         path: pkg.path.clone(),
         prev_version,
@@ -527,19 +540,21 @@ fn create_cascade_plan_calver(
     cascade_source: &str,
     tags: &[(String, String)],
     config: &ProjectConfig,
-) -> Option<PackageBumpPlan> {
+    opts: &BumpOptions,
+) -> Result<PackageBumpPlan, i32> {
     let latest_tag = find_latest_calver_package_tag(tags, tag_template, &pkg.name);
 
     let calver_format = &config.versioning.calver_format;
     let date = super::detect::today_calver_date();
     let prev_ver = latest_tag.as_ref().map(|(_, v)| v.as_str());
 
-    let new_version = standard_version::calver::next_version(calver_format, date, prev_ver).ok()?;
+    let new_version = standard_version::calver::next_version(calver_format, date, prev_ver)
+        .map_err(|e| calver_failure(opts, pkg, &e))?;
 
     let prev_version = latest_tag.map(|(_, v)| v);
     let tag_name = build_tag_name(tag_template, &pkg.name, &new_version);
 
-    Some(PackageBumpPlan {
+    Ok(PackageBumpPlan {
         name: pkg.name.clone(),
         path: pkg.path.clone(),
         prev_version,
@@ -772,11 +787,8 @@ fn write_changelogs(
         );
         let existing = std::fs::read_to_string(&pkg_changelog_path).unwrap_or_default();
         let output = standard_changelog::prepend_release(&existing, &release, &pkg_cl_config, host);
-        if let Err(e) = std::fs::write(&pkg_changelog_path, &output) {
-            ui::warning(&format!("{}: cannot write CHANGELOG.md: {e}", plan.name));
-        } else {
-            paths.push(pkg_changelog_path);
-        }
+        write_changelog(workdir, &pkg_changelog_path, &output, opts)?;
+        paths.push(pkg_changelog_path);
     }
 
     if let Some(root) = root_plan {
@@ -790,10 +802,7 @@ fn write_changelogs(
         let existing = std::fs::read_to_string(&root_changelog_path).unwrap_or_default();
         let output =
             standard_changelog::prepend_release(&existing, &release, changelog_config, host);
-        if let Err(e) = std::fs::write(&root_changelog_path, &output) {
-            ui::error(&format!("cannot write root CHANGELOG.md: {e}"));
-            return Err(1);
-        }
+        write_changelog(workdir, &root_changelog_path, &output, opts)?;
         paths.push(root_changelog_path);
     }
 
@@ -812,6 +821,19 @@ fn write_changelogs(
     }
 
     Ok(paths)
+}
+
+fn write_changelog(
+    workdir: &Path,
+    path: &Path,
+    content: &str,
+    opts: &BumpOptions,
+) -> Result<(), i32> {
+    std::fs::write(path, content).map_err(|e| {
+        let name = path.strip_prefix(workdir).unwrap_or(path).display();
+        let message = format!("cannot write {name}: {e}");
+        machine_or_human_error(opts, "GITSTD-IO-WRITE", message, 2)
+    })
 }
 
 /// Stage modified files, create a single commit, and apply tags.
@@ -840,21 +862,17 @@ fn commit_and_tag(
         paths_to_stage.push(lock.clone());
     }
     let stage_refs: Vec<&str> = paths_to_stage.iter().map(|s| s.as_str()).collect();
-    if let Err(e) = git::stage_files(workdir, &stage_refs) {
-        ui::error(&format!("cannot stage files: {e}"));
-        return Err(1);
-    }
+    git::stage_files(workdir, &stage_refs)
+        .map_err(|e| git_failure(opts, format!("cannot stage files: {e}")))?;
 
     let commit_msg = build_commit_message(root_plan, package_plans);
 
     if opts.sign {
-        if let Err(e) = git::create_signed_commit(dir, &commit_msg) {
-            ui::error(&e.to_string());
-            return Err(1);
-        }
-    } else if let Err(e) = git::create_commit(dir, &commit_msg) {
-        ui::error(&format!("cannot create commit: {e}"));
-        return Err(1);
+        git::create_signed_commit(dir, &commit_msg)
+            .map_err(|e| git_failure(opts, e.to_string()))?;
+    } else {
+        git::create_commit(dir, &commit_msg)
+            .map_err(|e| git_failure(opts, format!("cannot create commit: {e}")))?;
     }
 
     if opts.format != OutputFormat::Json {
@@ -863,35 +881,25 @@ fn commit_and_tag(
     }
 
     if !opts.no_tag {
-        if let Some(root) = root_plan {
-            let tag_msg = root.new_version.clone();
+        let root_tag = root_plan
+            .iter()
+            .map(|root| (&root.tag, root.new_version.clone()));
+        let package_tags = package_plans.iter().map(|plan| {
+            (
+                &plan.tag_name,
+                format!("{} {}", plan.name, plan.new_version),
+            )
+        });
+        for (tag_name, tag_msg) in root_tag.chain(package_tags) {
             if opts.sign {
-                if let Err(e) = git::create_signed_tag(dir, &root.tag, &tag_msg) {
-                    ui::error(&e.to_string());
-                    return Err(1);
-                }
-            } else if let Err(e) = git::create_annotated_tag(dir, &root.tag, &tag_msg) {
-                ui::error(&format!("cannot create tag: {e}"));
-                return Err(1);
+                git::create_signed_tag(dir, tag_name, &tag_msg)
+                    .map_err(|e| git_failure(opts, e.to_string()))?;
+            } else {
+                git::create_annotated_tag(dir, tag_name, &tag_msg)
+                    .map_err(|e| git_failure(opts, format!("cannot create tag: {e}")))?;
             }
             if opts.format != OutputFormat::Json {
-                ui::info(&format!("Tagged:    {}", root.tag.green()));
-            }
-        }
-
-        for plan in package_plans {
-            let tag_msg = format!("{} {}", plan.name, plan.new_version);
-            if opts.sign {
-                if let Err(e) = git::create_signed_tag(dir, &plan.tag_name, &tag_msg) {
-                    ui::error(&e.to_string());
-                    return Err(1);
-                }
-            } else if let Err(e) = git::create_annotated_tag(dir, &plan.tag_name, &tag_msg) {
-                ui::error(&format!("cannot create tag: {e}"));
-                return Err(1);
-            }
-            if opts.format != OutputFormat::Json {
-                ui::info(&format!("Tagged:    {}", plan.tag_name.green()));
+                ui::info(&format!("Tagged:    {}", tag_name.green()));
             }
         }
     }

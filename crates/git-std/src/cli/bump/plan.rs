@@ -287,15 +287,7 @@ pub(super) fn run_semver(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
                     ui::detail("no bump-worthy commits found");
                     ui::blank();
                     if opts.format == OutputFormat::Json {
-                        println!(
-                            "{}",
-                            serde_json::json!({
-                                "schema_version": crate::contract::ContractMetadata::current().schema_version,
-                                "tool_version": crate::contract::ContractMetadata::current().tool_version,
-                                "status": "skipped",
-                                "reason": "no bump-worthy commits found"
-                            })
-                        );
+                        super::result::print_skipped("no bump-worthy commits found");
                     }
                     return 0;
                 }
