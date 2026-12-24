@@ -140,8 +140,9 @@ git std bump --minor  # → 2.4.0 (instead of 3.0.0)
 
 ## Custom version files
 
-By default, `git std bump` auto-detects and updates
-`Cargo.toml` version fields. For other files, add
+By default, `git std bump` updates the version in files
+such as `Cargo.toml`, `package.json` and `VERSION`. For
+other files, add
 `[[version_files]]` entries to `.git-std.toml`. Each entry
 needs a file path and a regex whose first capture group
 matches the version string.
@@ -150,7 +151,7 @@ matches the version string.
 
 ```toml
 [[version_files]]
-path = "VERSION"
+path = "version.txt"
 regex = '(.+)'
 ```
 

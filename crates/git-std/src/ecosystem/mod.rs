@@ -24,6 +24,7 @@ pub use file_io::VersionFileFailure;
 pub(crate) use lock_sync::{LockSyncs, nested_lock_files, root_ecosystems_used_in};
 pub(crate) use member_deps::CrateVersions;
 pub(crate) use packages::PackageVersions;
+pub(crate) use plain::is_configured as is_plain_file_configured;
 pub(crate) use rust::preview_workspace_manifest;
 pub(crate) use workspace_deps::write_package_dependencies;
 
@@ -87,16 +88,6 @@ pub trait Ecosystem {
     /// should return it here.
     fn version_file_engine(&self) -> Option<Box<dyn VersionFile>> {
         None
-    }
-
-    /// Whether this ecosystem is a last-resort fallback.
-    ///
-    /// Fallback ecosystems (e.g. `Plain`) are skipped when any specific
-    /// ecosystem has already matched and written version files. This prevents
-    /// a bare `VERSION` file from being updated in projects that already have
-    /// a dedicated ecosystem (Node, Rust, etc.) managing their version.
-    fn is_fallback(&self) -> bool {
-        false
     }
 }
 
@@ -264,8 +255,7 @@ fn all_ecosystems() -> Vec<Box<dyn Ecosystem>> {
 /// The caller syncs the lock files with [`LockSyncs`], after
 /// all versions are written.
 ///
-/// Fallback ecosystems (e.g. `Plain`) are skipped when a specific ecosystem
-/// has already matched, preventing duplicate updates in mixed-ecosystem repos.
+/// A repository can use more than one ecosystem. Each of them gets the version.
 ///
 /// Stops at the first version file that cannot be written. A Poetry project whose
 /// version is in no written file is an error after all other files are written.
@@ -283,10 +273,9 @@ pub fn write_versions(
     let mut update_results: Vec<UpdateResult> = Vec::new();
     let mut modified_paths: Vec<PathBuf> = Vec::new();
     let mut lock_ecosystems: Vec<&'static str> = Vec::new();
-    let mut any_specific_updated = false;
 
     for eco in &ecosystems {
-        if eco.is_fallback() && any_specific_updated {
+        if eco.name() == "plain" && plain::is_configured(custom_files) {
             continue;
         }
         if !eco.detect(root) {
@@ -308,10 +297,6 @@ pub fn write_versions(
             }
             WriteOutcome::NotDetected => false,
         };
-
-        if version_updated && !eco.is_fallback() {
-            any_specific_updated = true;
-        }
 
         // Only sync lock files if version was actually updated, or if packages
         // of a monorepo can have new versions.
@@ -356,16 +341,12 @@ pub fn write_versions(
 /// Uses each ecosystem's `detect()` gate and `version_file_engine()` to
 /// find version files, mirroring the detection that [`write_versions`] would
 /// perform. Custom `[[version_files]]` are appended via the regex engine.
-///
-/// Fallback ecosystems are skipped when a specific ecosystem detected files,
-/// consistent with the write-path behaviour in [`write_versions`].
 pub fn dry_run_version_files(root: &Path, custom_files: &[CustomVersionFile]) -> Vec<DetectedFile> {
     let ecosystems = all_ecosystems();
     let mut results: Vec<DetectedFile> = Vec::new();
-    let mut any_specific_detected = false;
 
     for eco in &ecosystems {
-        if eco.is_fallback() && any_specific_detected {
+        if eco.name() == "plain" && plain::is_configured(custom_files) {
             continue;
         }
         if !eco.detect(root) {
@@ -374,7 +355,6 @@ pub fn dry_run_version_files(root: &Path, custom_files: &[CustomVersionFile]) ->
         let Some(engine) = eco.version_file_engine() else {
             continue;
         };
-        let before = results.len();
         for filename in engine.filenames() {
             let path = root.join(filename);
             if !path.exists() {
@@ -395,9 +375,6 @@ pub fn dry_run_version_files(root: &Path, custom_files: &[CustomVersionFile]) ->
                 name: engine.name().to_string(),
                 old_version,
             });
-        }
-        if !eco.is_fallback() && results.len() > before {
-            any_specific_detected = true;
         }
         if eco.name() == "rust" {
             results.extend(rust::detect_workspace_manifests(root));

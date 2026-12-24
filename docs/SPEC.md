@@ -594,7 +594,12 @@ Detection is best-effort: if the file exists and
 contains a recognisable version field, update it. If
 the file exists but has no version field (e.g. a
 `package.json` without `"version"`), skip silently.
-Never create files that don't already exist.
+Never create files that don't already exist. If there
+is more than one of these files, for example a `VERSION`
+file next to a `Cargo.toml`, all get the new version. A
+`VERSION` file that Git ignores does not count. If the
+project or the package lists the file in its
+`version_files`, only that entry updates it.
 
 **Engine details:**
 
