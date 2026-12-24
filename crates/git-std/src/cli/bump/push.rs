@@ -11,8 +11,8 @@ use super::error::machine_or_human_error;
 
 /// The remote that a bump with these options pushes to.
 ///
-/// `None` with `--no-commit` or `--no-tag`: `--follow-tags` degenerates to a
-/// plain branch push when there is no tag.
+/// `None` with `--no-commit` or `--no-tag`, because there is no release tag to
+/// push.
 pub(super) fn push_target(opts: &BumpOptions) -> Option<&str> {
     if opts.no_commit || opts.no_tag {
         None
@@ -32,18 +32,23 @@ pub(super) fn print_planned_push(opts: &BumpOptions) {
     }
 }
 
-/// Push the release commit and its tags to the [`push_target`]. If `--push` is
+/// Push the release commit and its `tags` to the [`push_target`]. If `--push` is
 /// given but has no target, only print a warning.
 ///
 /// Returns the exit code of a reported error.
-pub(super) fn push_release(dir: &Path, opts: &BumpOptions) -> Result<(), i32> {
+pub(super) fn push_release(dir: &Path, opts: &BumpOptions, tags: &[&str]) -> Result<(), i32> {
     let Some(remote) = push_target(opts) else {
         if opts.push.is_some() {
             ui::warning("--push skipped: incompatible with --no-commit or --no-tag");
         }
         return Ok(());
     };
-    git::push_follow_tags(dir, remote).map_err(|e| {
+    let pushed = match git::first_tag_on_remote(dir, remote, tags) {
+        Ok(Some(tag)) => Err(format!("the remote already has the tag {tag}")),
+        Ok(None) => git::push_follow_tags(dir, remote).map_err(|e| e.to_string()),
+        Err(e) => Err(e.to_string()),
+    };
+    pushed.map_err(|e| {
         machine_or_human_error(
             opts,
             "GITSTD-GIT-OPERATION",

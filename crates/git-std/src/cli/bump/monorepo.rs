@@ -659,7 +659,10 @@ fn finalize_monorepo_bump(
         return code;
     }
 
-    if let Err(code) = push_release(dir, opts) {
+    let root_tag = root_plan.iter().map(|root| root.tag.as_str());
+    let package_tags = package_plans.iter().map(|plan| plan.tag_name.as_str());
+    let tags: Vec<&str> = root_tag.chain(package_tags).collect();
+    if let Err(code) = push_release(dir, opts, &tags) {
         return code;
     }
 
