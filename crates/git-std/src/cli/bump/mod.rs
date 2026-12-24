@@ -1,5 +1,6 @@
 mod apply;
 mod contract;
+mod current_version;
 pub(crate) mod detect;
 mod error;
 mod lifecycle;

@@ -341,11 +341,13 @@ pub(super) fn finalize_bump(
 
         let commit_msg = format!("chore(release): {new_version}");
 
-        if opts.sign {
-            if let Err(e) = git::create_signed_commit(workdir, &commit_msg) {
-                return machine_or_human_error(opts, "GITSTD-GIT-OPERATION", e.to_string(), 2);
-            }
-        } else if let Err(e) = git::create_commit(workdir, &commit_msg) {
+        let flags = git::CommitFlags {
+            sign: opts.sign,
+            // The version files can have the version of a first release already.
+            allow_empty: opts.first_release && ctx.prev_version.is_none(),
+            ..Default::default()
+        };
+        if let Err(e) = git::commit_with_flags(workdir, &commit_msg, &flags) {
             return machine_or_human_error(
                 opts,
                 "GITSTD-GIT-OPERATION",

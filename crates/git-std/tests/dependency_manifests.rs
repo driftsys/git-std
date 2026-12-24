@@ -35,7 +35,7 @@ fn sorted(list: &Value, key: &str) -> Vec<String> {
     values
 }
 
-/// `tool` gets no new version. Only the requirements change.
+/// Only the requirements change, and in monorepo mode the version of `tool`.
 #[test]
 fn all_other_text_of_a_manifest_stays() {
     let tool = r#"# The tool
@@ -80,7 +80,9 @@ b = { path = "../b", version = "MAJOR.0" }
 
         bump(repo.path(), &[]);
 
+        let version = if config.is_empty() { "0.1.0" } else { "0.1.1" };
         let expected = tool
+            .replace("0.1.0", version)
             .replace("'MAJOR'", &format!("\"{new}\""))
             .replace("MAJOR.0.0", new)
             .replace("MAJOR.0", new);

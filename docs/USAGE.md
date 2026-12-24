@@ -117,6 +117,11 @@ so restore a clean state before retrying. Hook effects remain opaque in previews
 Calculate the next version from conventional commits,
 update version files, generate changelog, commit, and tag.
 
+Without a release tag, the bump starts from the version in the version files and
+uses all commits. If a project has earlier releases, tag the commit of the
+current version first, such as `v3.0.0`. With calver, the version files do not
+count.
+
 **Flags:**
 
 | Flag                    | Description                                                                                                            |
