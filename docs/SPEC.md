@@ -696,12 +696,15 @@ version bump.
 **Which version a manifest gets:**
 
 - The manifest of a package gets the version of its tag. A package without a new
-  version keeps its version, also when the root gets a new one.
+  version keeps its version, also when the root gets a new one. This includes a
+  `Cargo.toml` in another directory in which `[[packages.version_files]]` finds
+  the version of the crate, except the one in the root of the repository. If the
+  root gets a new version, that manifest gets it too.
 - A Cargo package with `version.workspace = true` has the version in
   `[workspace.package]`, whatever its tag. The root bump updates that version,
   unless the root manifest also has a `[package]` with its own version.
-- A Cargo workspace member that is not a package gets the root version, unless
-  it has `publish = false`.
+- Any other Cargo workspace member gets the root version, unless it has
+  `publish = false`.
 - If the bump changes the version of a local crate, its entry
   `name = { path = "...", version = "..." }` in `[workspace.dependencies]` gets
   that version. An entry in another form is not updated, and a warning says so.
@@ -718,8 +721,8 @@ version bump.
   repository root has a `Cargo.toml`.
 
 A package with `path = "."` shares its manifest with the root, so the rules
-about the version of a manifest do not hold for it. The rules about dependencies
-do.
+about the version of a manifest do not hold for that one. The rules about
+dependencies do.
 
 **Lock files:** they are synced after the version files of all packages and of
 the root are written. A lock file in the repository root is synced if a package

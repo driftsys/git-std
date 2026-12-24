@@ -269,8 +269,9 @@ fn all_ecosystems() -> Vec<Box<dyn Ecosystem>> {
 ///
 /// Stops at the first version file that cannot be written.
 ///
-/// `packages` lists the packages of a monorepo. The ecosystems do not write
-/// `new_version` into their manifests, unless `root` is the package itself.
+/// `packages` lists the packages of a monorepo and the crates that have their
+/// version from a package. The ecosystems do not write `new_version` into their
+/// manifests, except the one in `root`.
 pub fn write_versions(
     root: &Path,
     new_version: &str,
