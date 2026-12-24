@@ -16,7 +16,10 @@ use crate::ui;
 
 use super::BumpOptions;
 use super::error::lifecycle_failure;
+use super::error::machine_or_human_error;
 use super::lifecycle::run_lifecycle_hook;
+use super::monorepo_options::package_without_level;
+use super::monorepo_root::{RootPlan, plan_root};
 use super::plan::parse_release_level;
 
 /// A per-package bump plan entry.
@@ -155,7 +158,8 @@ fn bump_reason(level: standard_version::BumpLevel, is_pre1: bool) -> &'static st
     }
 }
 
-/// Plan a single package bump. Returns `None` if no bump-worthy commits exist.
+/// Plan a single package bump. Returns `None` if there is no bump-worthy commit
+/// and `release_as` gives no level.
 fn plan_package(
     dir: &Path,
     pkg: &PackageConfig,
@@ -181,7 +185,8 @@ fn plan_package(
         }
     };
 
-    if raw_commits.is_empty() {
+    let forced_level = release_as.and_then(parse_release_level);
+    if raw_commits.is_empty() && forced_level.is_none() {
         return None;
     }
 
@@ -190,12 +195,8 @@ fn plan_package(
         .filter_map(|(_, msg)| standard_commit::parse(msg).ok())
         .collect();
 
-    let commit_bump_level = standard_version::determine_bump(&parsed)?;
-
-    // Override bump level with level name from --release-as, if provided.
-    let bump_level = release_as
-        .and_then(parse_release_level)
-        .unwrap_or(commit_bump_level);
+    // The level from --release-as does not need a bump-worthy commit.
+    let bump_level = forced_level.or_else(|| standard_version::determine_bump(&parsed))?;
 
     let cur_ver = latest_tag
         .as_ref()
@@ -320,6 +321,18 @@ pub(super) fn plan_monorepo_bump(
         filtered
     };
 
+    if let Some(name) = package_without_level(config, opts, &packages) {
+        return machine_or_human_error(
+            opts,
+            "GITSTD-INVALID-ARGUMENT",
+            format!(
+                "--release-as patch/minor/major is not supported for '{name}' with \
+                 scheme = \"calver\""
+            ),
+            2,
+        );
+    }
+
     let head_oid = match git::head_oid(dir) {
         Ok(oid) => oid,
         Err(e) => {
@@ -338,6 +351,23 @@ pub(super) fn plan_monorepo_bump(
             return 1;
         }
     };
+
+    // The first version of a semver package is always 0.1.0.
+    let untagged = packages
+        .iter()
+        .find(|pkg| find_latest_package_tag(&all_tags, tag_template, &pkg.name).is_none());
+    if let (Some(_), Some(pkg)) = (&opts.release_as, untagged) {
+        return machine_or_human_error(
+            opts,
+            "GITSTD-INVALID-ARGUMENT",
+            format!(
+                "--release-as cannot be used for the first release of a package: \
+                 '{}' has no release tag",
+                pkg.name
+            ),
+            2,
+        );
+    }
 
     // Plan per-package bumps.
     let mut package_plans: Vec<PackageBumpPlan> = Vec::new();
@@ -370,8 +400,10 @@ pub(super) fn plan_monorepo_bump(
         }
     }
 
-    // Plan root version bump via existing dispatch logic.
-    let root_plan = plan_root(config, dir);
+    let root_plan = match plan_root(config, opts, dir) {
+        Ok(plan) => plan,
+        Err(code) => return code,
+    };
 
     if package_plans.is_empty() && root_plan.is_none() {
         ui::blank();
@@ -384,7 +416,12 @@ pub(super) fn plan_monorepo_bump(
         if opts.format == OutputFormat::Json {
             print_plan_json(&root_plan, &package_plans);
         } else {
-            print_plan_text(&root_plan, &package_plans, &config.versioning.tag_prefix);
+            print_plan_text(
+                &root_plan,
+                &package_plans,
+                &config.versioning.tag_prefix,
+                opts.release_as.as_deref(),
+            );
         }
         return 0;
     }
@@ -508,59 +545,6 @@ fn create_cascade_plan_calver(
         raw_commits: Vec::new(),
         tag_name,
         cascade_from: Some(cascade_source.to_string()),
-    })
-}
-
-/// Minimal root version info for the plan output.
-struct RootPlan {
-    prev_version: Option<String>,
-    new_version: String,
-    tag: String,
-    raw_commits: Vec<(String, String)>,
-}
-
-/// Compute the root version bump using existing logic.
-fn plan_root(config: &ProjectConfig, dir: &Path) -> Option<RootPlan> {
-    let tag_prefix = &config.versioning.tag_prefix;
-
-    let current_version = match git::find_latest_version_tag(dir, tag_prefix) {
-        Ok(Some((oid, ver))) => Some((oid, ver)),
-        Ok(None) => None,
-        Err(_) => None,
-    };
-
-    let head_oid = match git::head_oid(dir) {
-        Ok(oid) => oid,
-        Err(_) => return None,
-    };
-
-    let tag_oid = current_version.as_ref().map(|(oid, _)| oid.as_str());
-    let raw_commits = match git::walk_commits(dir, &head_oid, tag_oid) {
-        Ok(c) => c,
-        Err(_) => return None,
-    };
-
-    let parsed: Vec<standard_commit::ConventionalCommit> = raw_commits
-        .iter()
-        .filter_map(|(_, msg)| standard_commit::parse(msg).ok())
-        .collect();
-
-    let bump_level = standard_version::determine_bump(&parsed)?;
-
-    let cur_ver = current_version
-        .as_ref()
-        .map(|(_, v)| v.clone())
-        .unwrap_or_else(|| semver::Version::new(0, 0, 0));
-
-    let new_version = standard_version::apply_bump(&cur_ver, bump_level);
-    let prev_version = current_version.as_ref().map(|(_, v)| v.to_string());
-    let tag = format!("{tag_prefix}{new_version}");
-
-    Some(RootPlan {
-        prev_version,
-        new_version: new_version.to_string(),
-        tag,
-        raw_commits,
     })
 }
 
@@ -977,6 +961,7 @@ fn print_plan_text(
     root_plan: &Option<RootPlan>,
     package_plans: &[PackageBumpPlan],
     tag_prefix: &str,
+    forced_level: Option<&str>,
 ) {
     ui::blank();
 
@@ -1002,9 +987,10 @@ fn print_plan_text(
                 .as_ref()
                 .and_then(|v| semver::Version::parse(v).ok())
                 .is_none_or(|v| v.major == 0);
-            let reason = match &plan.cascade_from {
-                Some(source) => format!("patch — dependency cascade from {source}"),
-                None => bump_reason(plan.bump_level, is_pre1).to_string(),
+            let reason = match (&plan.cascade_from, forced_level) {
+                (Some(source), _) => format!("patch — dependency cascade from {source}"),
+                (None, Some(level)) => format!("forced {}", level.to_ascii_lowercase()),
+                (None, None) => bump_reason(plan.bump_level, is_pre1).to_string(),
             };
             ui::info(&format!(
                 "{}: {} ({})",

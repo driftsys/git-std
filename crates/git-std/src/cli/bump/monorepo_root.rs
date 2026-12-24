@@ -1,0 +1,105 @@
+//! The version of the root in monorepo mode.
+
+use std::path::Path;
+
+use crate::config::{ProjectConfig, Scheme};
+use crate::git;
+
+use super::BumpOptions;
+use super::error::machine_or_human_error;
+
+/// The version bump of the root.
+pub(super) struct RootPlan {
+    pub(super) prev_version: Option<String>,
+    pub(super) new_version: String,
+    pub(super) tag: String,
+    pub(super) raw_commits: Vec<(String, String)>,
+}
+
+/// Compute the new root version with the scheme of the configuration.
+///
+/// Returns `None` if no commit since the last root tag gives a new version, or
+/// the exit code of a reported error.
+pub(super) fn plan_root(
+    config: &ProjectConfig,
+    opts: &BumpOptions,
+    dir: &Path,
+) -> Result<Option<RootPlan>, i32> {
+    let tag_prefix = &config.versioning.tag_prefix;
+    let is_calver = config.scheme == Scheme::Calver;
+    let latest = if is_calver {
+        git::find_latest_calver_tag(dir, tag_prefix).map_err(|error| git_error(opts, error))?
+    } else {
+        git::find_latest_version_tag(dir, tag_prefix)
+            .map_err(|error| git_error(opts, error))?
+            .map(|(oid, version)| (oid, version.to_string()))
+    };
+    let (tag_oid, prev_version) = latest.unzip();
+    let head_oid = git::head_oid(dir).map_err(|error| git_error(opts, error))?;
+    let raw_commits = git::walk_commits(dir, &head_oid, tag_oid.as_deref())
+        .map_err(|error| git_error(opts, error))?;
+
+    let new_version = if is_calver {
+        next_calver(config, opts, prev_version.as_deref(), &raw_commits)?
+    } else {
+        next_semver(config, opts, prev_version.as_deref(), &raw_commits)?
+    };
+    Ok(new_version.map(|new_version| RootPlan {
+        tag: format!("{tag_prefix}{new_version}"),
+        prev_version,
+        new_version,
+        raw_commits,
+    }))
+}
+
+fn git_error(opts: &BumpOptions, error: impl std::fmt::Display) -> i32 {
+    machine_or_human_error(opts, "GITSTD-GIT-OPERATION", error.to_string(), 2)
+}
+
+/// Any commit gives a new version, as for a package.
+fn next_calver(
+    config: &ProjectConfig,
+    opts: &BumpOptions,
+    prev_version: Option<&str>,
+    raw_commits: &[(String, String)],
+) -> Result<Option<String>, i32> {
+    if raw_commits.is_empty() {
+        return Ok(None);
+    }
+    let format = &config.versioning.calver_format;
+    let date = super::detect::today_calver_date();
+    standard_version::calver::next_version(format, date, prev_version)
+        .map(Some)
+        .map_err(|error| machine_or_human_error(opts, "GITSTD-BUMP-PLAN", error.to_string(), 2))
+}
+
+fn next_semver(
+    config: &ProjectConfig,
+    opts: &BumpOptions,
+    prev_version: Option<&str>,
+    raw_commits: &[(String, String)],
+) -> Result<Option<String>, i32> {
+    let parsed: Vec<_> = raw_commits
+        .iter()
+        .filter_map(|(_, message)| standard_commit::parse(message).ok())
+        .collect();
+    let is_patch_only = config.scheme == Scheme::Patch;
+    if is_patch_only && !opts.force && parsed.iter().any(|commit| commit.is_breaking) {
+        return Err(machine_or_human_error(
+            opts,
+            "GITSTD-BUMP-POLICY",
+            "breaking change not allowed with scheme = \"patch\" (use --force to override)",
+            1,
+        ));
+    }
+    let level = if is_patch_only {
+        // Any commit gives a new version, as in a repository with one package.
+        (!raw_commits.is_empty()).then_some(standard_version::BumpLevel::Patch)
+    } else {
+        standard_version::determine_bump(&parsed)
+    };
+    let current = prev_version
+        .and_then(|version| semver::Version::parse(version).ok())
+        .unwrap_or_else(|| semver::Version::new(0, 0, 0));
+    Ok(level.map(|level| standard_version::apply_bump(&current, level).to_string()))
+}
