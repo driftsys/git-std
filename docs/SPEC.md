@@ -483,10 +483,15 @@ changelog, commit, and tag.
 | `--skip-changelog`       | Bump version files without changelog generation                                                                                                    |
 | `--force`                | Allow breaking changes in patch-only scheme                                                                                                        |
 | `--stable [branch]`      | Create a stable branch for patch-only releases (optional custom branch name)                                                                       |
-| `--push [remote]`        | Push commit and tags after release. Without a remote, pushes to `origin`                                                                           |
+| `--push [remote]`        | Push commit and tags atomically after release. Without a remote, pushes to `origin`                                                                |
 | `--minor`                | Use minor bump (instead of major) when advancing main after `--stable`                                                                             |
 
 **Exit codes:** `0` = success (or no bump needed), `1` = error.
+
+**Push:** with `--push`, the remote gets the branch and the tags, or nothing. If
+the remote rejects one of them, or does not support atomic pushes, the bump ends
+with exit code `2`. The local release commit and tags stay. This also holds in
+monorepo mode.
 
 **Output:**
 
