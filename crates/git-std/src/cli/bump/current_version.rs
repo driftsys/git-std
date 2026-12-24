@@ -1,15 +1,38 @@
-//! The current version of a project or package that has no release tag.
+//! The current version of a project or package.
 //!
-//! It is the highest semver version in the files that the bump writes, so that
-//! the bump does not lower the version in any of them.
+//! It is the version of its latest release. Without a release tag, it is the
+//! highest semver version in the files that the bump writes, so that the bump
+//! does not lower the version in any of them.
 
 use std::path::Path;
 
 use standard_version::{CustomVersionFile, RegexVersionFile};
 
-use crate::config::{PackageConfig, ProjectConfig, find_custom_version_files};
+use crate::config::{PackageConfig, ProjectConfig, Scheme, find_custom_version_files};
 use crate::ecosystem::{CrateVersions, PackageVersions, dry_run_version_files};
 use crate::git;
+
+/// The commit and the version of the latest release of this branch, for the
+/// project or for the root in monorepo mode (see [`git::retain_releases`]). With
+/// calver, the highest semver tag of the repository.
+pub(in crate::cli) fn latest_release(
+    dir: &Path,
+    config: &ProjectConfig,
+) -> Result<Option<(String, semver::Version)>, git::GitError> {
+    let prefix = &config.versioning.tag_prefix;
+    let mut tags = git::collect_tags(dir)?;
+    if config.scheme != Scheme::Calver {
+        let history = git::tags_in_history(dir)?;
+        git::retain_releases(&mut tags, &history, prefix, || {
+            if config.monorepo {
+                root_version(dir, config)
+            } else {
+                project_version(dir, config)
+            }
+        });
+    }
+    Ok(git::highest_version_tag(&tags, prefix))
+}
 
 /// The version of a project whose files all get the same version.
 pub(super) fn project_version(dir: &Path, config: &ProjectConfig) -> Option<semver::Version> {

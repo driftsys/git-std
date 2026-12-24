@@ -48,7 +48,7 @@ pub const DIAGNOSTIC_DEFINITIONS: &[DiagnosticDefinition] = &[
     DiagnosticDefinition {
         code: "GITSTD-VERSION-NO-TAG",
         class: "operational",
-        explanation: "No version tag exists for the requested version query.",
+        explanation: "The branch has no release tag for the requested version query.",
     },
     DiagnosticDefinition {
         code: "GITSTD-BUMP-PLAN",

@@ -1,8 +1,10 @@
 //! Tag-related git queries implemented via `git` CLI subprocess calls.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use super::cmd::{GitError, git};
+use super::query::head_oid;
 
 /// Collect all tags as `(commit_sha, tag_name)` pairs sorted by creator date (newest first, ties broken by
 /// descending version name).
@@ -40,17 +42,57 @@ pub fn collect_tags(dir: &Path) -> Result<Vec<(String, String)>, GitError> {
     Ok(tags)
 }
 
-/// Find the latest semver version tag matching the given prefix.
-///
-/// Returns `(commit_sha, parsed_version)`.
-pub fn find_latest_version_tag(
-    dir: &Path,
-    prefix: &str,
-) -> Result<Option<(String, semver::Version)>, GitError> {
-    let tags = collect_tags(dir)?;
+/// The names of the tags in the history of `HEAD`. None if there is no commit.
+pub fn tags_in_history(dir: &Path) -> Result<HashSet<String>, GitError> {
+    if head_oid(dir).is_err() {
+        return Ok(HashSet::new());
+    }
+    let format = "--format=%(refname:strip=2)";
+    let args = ["for-each-ref", "--merged=HEAD", format, "refs/tags/"];
+    Ok(git(dir, &args)?.lines().map(String::from).collect())
+}
 
+/// Remove the semver tags with `prefix` that are not releases of this branch.
+///
+/// A tag outside `history` counts only if `version_in_files` is not lower than
+/// its version: a squash merge can bring a release to the branch without its tag,
+/// and a shallow clone has only a part of the history. If no tag counts and the
+/// files have no version or 0.0.0, all tags stay.
+pub fn retain_releases(
+    tags: &mut Vec<(String, String)>,
+    history: &HashSet<String>,
+    prefix: &str,
+    version_in_files: impl FnOnce() -> Option<semver::Version>,
+) {
+    let version = |name: &str| semver::Version::parse(name.strip_prefix(prefix)?).ok();
+    let is_outside = |name: &String| version(name).is_some() && !history.contains(name);
+    if !tags.iter().any(|(_, name)| is_outside(name)) {
+        return;
+    }
+    let is_placeholder = |v: &semver::Version| (v.major, v.minor, v.patch) == (0, 0, 0);
+    let in_files = version_in_files().filter(|version| !is_placeholder(version));
+    let counts = |name: &String| {
+        !is_outside(name)
+            || version(name)
+                .zip(in_files.as_ref())
+                // Without build metadata, which the version in the files lost.
+                .is_some_and(|(tag, file)| tag.cmp_precedence(file).is_le())
+    };
+    let has_release = tags
+        .iter()
+        .any(|(_, name)| version(name).is_some() && counts(name));
+    if has_release || in_files.is_some() {
+        tags.retain(|(_, name)| counts(name));
+    }
+}
+
+/// The commit and the version of the highest semver tag with `prefix`.
+pub fn highest_version_tag(
+    tags: &[(String, String)],
+    prefix: &str,
+) -> Option<(String, semver::Version)> {
     let mut best: Option<(String, semver::Version)> = None;
-    for (oid, name) in &tags {
+    for (oid, name) in tags {
         let ver_str = match name.strip_prefix(prefix) {
             Some(s) => s,
             None => continue,
@@ -66,7 +108,7 @@ pub fn find_latest_version_tag(
             }
         }
     }
-    Ok(best)
+    best
 }
 
 /// Find the latest calver tag matching the given prefix.
@@ -166,7 +208,7 @@ mod tests {
         init_repo(dir.path());
         commit(dir.path(), "chore: init");
 
-        let result = find_latest_version_tag(dir.path(), "v").unwrap();
+        let result = highest_version_tag(&collect_tags(dir.path()).unwrap(), "v");
         assert!(result.is_none());
     }
 
@@ -181,7 +223,7 @@ mod tests {
         commit(dir.path(), "feat: another");
         tag(dir.path(), "v2.0.0");
 
-        let (_, ver) = find_latest_version_tag(dir.path(), "v").unwrap().unwrap();
+        let (_, ver) = highest_version_tag(&collect_tags(dir.path()).unwrap(), "v").unwrap();
         assert_eq!(ver, semver::Version::new(2, 0, 0));
     }
 

@@ -6,7 +6,7 @@ use crate::config::{ProjectConfig, Scheme};
 use crate::git;
 
 use super::BumpOptions;
-use super::current_version::root_version;
+use super::current_version::{latest_release, root_version};
 use super::error::machine_or_human_error;
 
 /// The version bump of the root.
@@ -34,7 +34,7 @@ pub(super) fn plan_root(
     let latest = if is_calver {
         git::find_latest_calver_tag(dir, tag_prefix).map_err(|error| git_error(opts, error))?
     } else {
-        git::find_latest_version_tag(dir, tag_prefix)
+        latest_release(dir, config)
             .map_err(|error| git_error(opts, error))?
             .map(|(oid, version)| (oid, version.to_string()))
     };

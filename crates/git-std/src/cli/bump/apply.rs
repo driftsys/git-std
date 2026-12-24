@@ -11,7 +11,8 @@ use crate::git;
 use crate::ui;
 
 use super::error::{
-    lifecycle_failure, machine_or_human_error, plan_diverged, read_changelog, version_file_failure,
+    lifecycle_failure, machine_or_human_error, plan_diverged, read_changelog, refuse_existing_tag,
+    version_file_failure,
 };
 use super::lifecycle::run_lifecycle_hook;
 use super::push::{print_planned_push, push_release, push_target};
@@ -99,6 +100,11 @@ pub(super) fn finalize_bump(
         && expected != &contract.plan_id
     {
         return plan_diverged(opts, expected, &contract.plan_id);
+    }
+
+    let tag_name = format!("{tag_prefix}{new_version}");
+    if let Err(code) = refuse_existing_tag(dir, opts, [tag_name.as_str()]) {
+        return code;
     }
 
     // --- Dry run: print plan and exit ---
@@ -371,7 +377,6 @@ pub(super) fn finalize_bump(
 
     // Create annotated tag.
     if !opts.no_commit && !opts.no_tag {
-        let tag_name = format!("{tag_prefix}{new_version}");
         let tag_msg = new_version.to_string();
 
         if opts.sign {

@@ -6,7 +6,7 @@ use crate::git;
 use crate::ui;
 
 use super::apply::finalize_bump;
-use super::current_version::project_version;
+use super::current_version::{latest_release, project_version};
 use super::detect::today_calver_date;
 use super::error::machine_or_human_error;
 use super::{BumpOptions, FinalizeContext};
@@ -28,9 +28,7 @@ pub(super) fn parse_release_level(s: &str) -> Option<standard_version::BumpLevel
 pub(super) fn run_patch(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
     let dir = std::path::Path::new(".");
 
-    let tag_prefix = &config.versioning.tag_prefix;
-
-    let current_version = match git::find_latest_version_tag(dir, tag_prefix) {
+    let current_version = match latest_release(dir, config) {
         Ok(Some((oid, ver))) => Some((oid, ver)),
         Ok(None) => None,
         Err(e) => {
@@ -218,7 +216,7 @@ pub(super) fn run_semver(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
     let tag_prefix = &config.versioning.tag_prefix;
 
     // Step 1: Find latest version tag.
-    let current_version = match git::find_latest_version_tag(dir, tag_prefix) {
+    let current_version = match latest_release(dir, config) {
         Ok(Some((oid, ver))) => Some((oid, ver)),
         Ok(None) => None,
         Err(e) => {
