@@ -176,7 +176,8 @@ skip cascade and bump only the named packages.
 
 `--release-as patch|minor|major` needs `-p` and sets the level of the named
 packages. The root version still follows its own commits. Each named package
-needs a release tag and must not use calver.
+needs a release tag and must not use calver. A package with `scheme = "patch"`
+accepts only `patch`.
 
 `--expect-plan` stops the bump with an error. Without `--stable`, the options
 `--release-as <version>`, `--prerelease`, `--first-release` and

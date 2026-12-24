@@ -1,5 +1,7 @@
 //! Options that monorepo mode does not support.
 
+use standard_version::BumpLevel;
+
 use crate::config::{PackageConfig, ProjectConfig, Scheme};
 
 use super::BumpOptions;
@@ -23,16 +25,23 @@ pub(super) fn unsupported_option(opts: &BumpOptions) -> Option<&'static str> {
     }
 }
 
-/// The first of `packages` for which `--release-as` cannot be used, because its
-/// version is a date.
-pub(super) fn package_without_level<'a>(
+/// The reason why the scheme of one of `packages` does not allow the level of
+/// `--release-as`, if there is one.
+pub(super) fn refused_level(
     config: &ProjectConfig,
     opts: &BumpOptions,
-    packages: &[&'a PackageConfig],
-) -> Option<&'a str> {
-    opts.release_as.as_ref()?;
-    packages
-        .iter()
-        .find(|package| *package.scheme.as_ref().unwrap_or(&config.scheme) == Scheme::Calver)
-        .map(|package| package.name.as_str())
+    packages: &[&PackageConfig],
+) -> Option<String> {
+    let level = parse_release_level(opts.release_as.as_deref()?)?;
+    packages.iter().find_map(|package| {
+        let (levels, scheme) = match package.scheme.as_ref().unwrap_or(&config.scheme) {
+            Scheme::Calver => ("patch/minor/major", "calver"),
+            Scheme::Patch if level != BumpLevel::Patch => ("minor/major", "patch"),
+            _ => return None,
+        };
+        let name = &package.name;
+        Some(format!(
+            "--release-as {levels} is not supported for '{name}' with scheme = \"{scheme}\""
+        ))
+    })
 }

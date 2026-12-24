@@ -17,8 +17,8 @@ use crate::ui;
 use super::BumpOptions;
 use super::error::{git_failure, lifecycle_failure, machine_or_human_error, version_file_failure};
 use super::lifecycle::run_lifecycle_hook;
-use super::monorepo_options::package_without_level;
-use super::monorepo_root::{RootPlan, plan_root};
+use super::monorepo_options::refused_level;
+use super::monorepo_root::{RootPlan, patch_level, plan_root};
 use super::plan::parse_release_level;
 use super::push::{print_planned_push, push_release, push_target};
 use super::result::print_skipped;
@@ -42,6 +42,8 @@ pub(crate) struct PackageBumpPlan {
     /// If this bump was caused (or elevated) by a dependency cascade, the
     /// source package name is recorded here.
     pub cascade_from: Option<String>,
+    /// The scheme that gave the new version.
+    pub scheme: Scheme,
 }
 
 /// JSON schema for a per-package bump plan entry.
@@ -193,9 +195,16 @@ fn plan_package(
         .filter_map(|(_, msg)| standard_commit::parse(msg).ok())
         .collect();
 
+    let commit_level = if scheme == Scheme::Patch && latest_tag.is_none() {
+        // A change cannot break a package that has no release.
+        Some(standard_version::BumpLevel::Patch)
+    } else if scheme == Scheme::Patch {
+        patch_level(opts, Some(&pkg.name), &raw_commits, &parsed)?
+    } else {
+        standard_version::determine_bump(&parsed)
+    };
     // The level from --release-as does not need a bump-worthy commit.
-    let Some(bump_level) = forced_level.or_else(|| standard_version::determine_bump(&parsed))
-    else {
+    let Some(bump_level) = forced_level.or(commit_level) else {
         return Ok(None);
     };
 
@@ -223,6 +232,7 @@ fn plan_package(
         raw_commits,
         tag_name,
         cascade_from: None,
+        scheme,
     }))
 }
 
@@ -269,6 +279,7 @@ fn plan_package_calver(
         raw_commits,
         tag_name,
         cascade_from: None,
+        scheme: Scheme::Calver,
     }))
 }
 
@@ -329,16 +340,8 @@ pub(super) fn plan_monorepo_bump(
         filtered
     };
 
-    if let Some(name) = package_without_level(config, opts, &packages) {
-        return machine_or_human_error(
-            opts,
-            "GITSTD-INVALID-ARGUMENT",
-            format!(
-                "--release-as patch/minor/major is not supported for '{name}' with \
-                 scheme = \"calver\""
-            ),
-            2,
-        );
+    if let Some(reason) = refused_level(config, opts, &packages) {
+        return machine_or_human_error(opts, "GITSTD-INVALID-ARGUMENT", reason, 2);
     }
 
     let head_oid = match git::head_oid(dir) {
@@ -530,6 +533,7 @@ fn create_cascade_plan(
         raw_commits: Vec::new(),
         tag_name,
         cascade_from: Some(cascade_source.to_string()),
+        scheme,
     })
 }
 
@@ -563,6 +567,7 @@ fn create_cascade_plan_calver(
         raw_commits: Vec::new(),
         tag_name,
         cascade_from: Some(cascade_source.to_string()),
+        scheme: Scheme::Calver,
     })
 }
 
@@ -1017,6 +1022,7 @@ fn print_plan_text(
             let reason = match (&plan.cascade_from, opts.release_as.as_deref()) {
                 (Some(source), _) => format!("patch — dependency cascade from {source}"),
                 (None, Some(level)) => format!("forced {}", level.to_ascii_lowercase()),
+                (None, None) if plan.scheme == Scheme::Patch => "patch".to_string(),
                 (None, None) => bump_reason(plan.bump_level, is_pre1).to_string(),
             };
             ui::info(&format!(

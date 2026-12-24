@@ -675,7 +675,11 @@ version bump.
    b. Walk commits between that tag and HEAD, filtered
    by the package path (`git log --first-parent -- {path}`).
    c. Parse conventional commits and determine bump
-   level, always with the semver rules of section 2.3.
+   level, with the semver rules of section 2.3. With
+   `scheme = "patch"` for the package (its own or the
+   global one), any commit gives a new patch version
+   instead, and a breaking change stops the bump unless
+   `--force` is given or the package has no release tag.
    d. Compute new version string.
    With `--release-as`, a named package gets the given level, also
    without such a commit. The package must have a release tag.
@@ -757,16 +761,16 @@ unsupported option stops the bump with exit code 2, before any
 change. The table is for a bump without `--stable`. A bump with
 `--stable` accepts `--first-major-release`, but not `--expect-plan`.
 
-| Option                             | Monorepo mode                                                                                                                              |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--release-as patch\|minor\|major` | Needs `--package`. Sets the level of the named packages, not of the root. Not supported for packages with calver or without a release tag. |
-| `--release-as <version>`           | Not supported                                                                                                                              |
-| `--prerelease`                     | Not supported                                                                                                                              |
-| `--first-release`                  | Not supported                                                                                                                              |
-| `--first-major-release`            | Not supported                                                                                                                              |
-| `--expect-plan`                    | Not supported                                                                                                                              |
-| `--force`                          | Allows a breaking change in the root version with `scheme = "patch"`                                                                       |
-| `--push`                           | As in a single-package bump: steps 9 and 10 above                                                                                          |
+| Option                             | Monorepo mode                                                                                                                                                                   |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--release-as patch\|minor\|major` | Needs `--package`. Sets the level of the named packages, not of the root. Not supported for packages with calver or without a release tag. With the patch scheme, only `patch`. |
+| `--release-as <version>`           | Not supported                                                                                                                                                                   |
+| `--prerelease`                     | Not supported                                                                                                                                                                   |
+| `--first-release`                  | Not supported                                                                                                                                                                   |
+| `--first-major-release`            | Not supported                                                                                                                                                                   |
+| `--expect-plan`                    | Not supported                                                                                                                                                                   |
+| `--force`                          | Allows a breaking change in the root and in packages with `scheme = "patch"`                                                                                                    |
+| `--push`                           | As in a single-package bump: steps 9 and 10 above                                                                                                                               |
 
 **Output (monorepo dry-run):**
 
