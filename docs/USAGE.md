@@ -139,7 +139,9 @@ update version files, generate changelog, commit, and tag.
 | `--yes` / `-y`          | Skip branch confirmation prompt                                                                                        |
 | `--expect-plan <id>`    | Apply only if current inputs reproduce a prior dry-run plan ID                                                         |
 
-**Exit codes:** `0` = success, `1` = error.
+**Exit codes:** `0` = success, `1` = refused by a check, or failed lifecycle
+hook (`2` with `--format json`), `2` = any other error. With `--stable`, most
+errors before the version bump of the original branch give `1`.
 
 For a guarded single-version apply (`monorepo = false`):
 

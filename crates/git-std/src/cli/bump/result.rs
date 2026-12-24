@@ -40,3 +40,17 @@ pub(super) struct BumpResultJson {
     pub(super) tag_oid: Option<String>,
     pub(super) dry_run: bool,
 }
+
+/// Print the JSON document of a bump that has nothing to do.
+pub(super) fn print_skipped(reason: &str) {
+    let metadata = ContractMetadata::current();
+    println!(
+        "{}",
+        serde_json::json!({
+            "schema_version": metadata.schema_version,
+            "tool_version": metadata.tool_version,
+            "status": "skipped",
+            "reason": reason
+        })
+    );
+}

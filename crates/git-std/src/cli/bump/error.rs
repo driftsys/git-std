@@ -23,6 +23,11 @@ pub(super) fn machine_or_human_error(
     }
 }
 
+/// Report a failed Git operation and return the exit code.
+pub(super) fn git_failure(opts: &BumpOptions, message: impl Into<String>) -> i32 {
+    machine_or_human_error(opts, "GITSTD-GIT-OPERATION", message, 2)
+}
+
 pub(super) fn plan_diverged(opts: &BumpOptions, expected: &str, actual: &str) -> i32 {
     machine_or_human_error(
         opts,
