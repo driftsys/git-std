@@ -245,7 +245,8 @@ fn build_project_info(root: &Path, cfg: &ProjectConfig) -> ProjectInfo {
 }
 
 fn build_workspace_groups(root: &Path, cfg: &ProjectConfig) -> Vec<WorkspaceGroup> {
-    let packages = cfg.resolved_packages(root);
+    let mut packages = Vec::from_iter(cfg.root_member(root));
+    packages.extend(cfg.resolved_packages(root));
     if packages.is_empty() {
         return Vec::new();
     }

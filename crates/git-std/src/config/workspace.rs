@@ -7,15 +7,35 @@
 //! 3. Deno (`"workspace"` in `deno.json` / `deno.jsonc`)
 //! 4. Plain scan (any subdirectory containing a version file)
 
-use std::path::Path;
+use std::path::{Component, Path};
 
 use super::PackageConfig;
 
 /// Discover packages from workspace manifests.
 ///
+/// A workspace can list its own root as a member. This member is not a package
+/// here, because its version is the one of the root.
+pub fn discover_packages(root: &Path) -> Vec<PackageConfig> {
+    let mut packages = discover_members(root);
+    packages.retain(|package| !is_root(package));
+    packages
+}
+
+/// The package in the root, if the workspace lists it as a member.
+pub fn discover_root_member(root: &Path) -> Option<PackageConfig> {
+    discover_members(root).into_iter().find(is_root)
+}
+
+/// Whether the path is empty or has only `.` components.
+fn is_root(package: &PackageConfig) -> bool {
+    Path::new(&package.path)
+        .components()
+        .all(|part| part == Component::CurDir)
+}
+
 /// Tries each ecosystem in priority order and returns the first non-empty
 /// result. Falls back to scanning subdirectories for version files.
-pub fn discover_packages(root: &Path) -> Vec<PackageConfig> {
+fn discover_members(root: &Path) -> Vec<PackageConfig> {
     if let Some(pkgs) = discover_cargo(root).filter(|p| !p.is_empty()) {
         return pkgs;
     }

@@ -262,6 +262,11 @@ fn update_member_crate(
         .read_version(&updated)
         .unwrap_or_else(|| new_version.to_string());
 
+    // The root manifest is already updated if the workspace lists its root.
+    if old_version == new_ver && results.iter().any(|result| result.path == path) {
+        return Ok(());
+    }
+
     file_io::write(path, &updated)?;
 
     results.push(UpdateResult {

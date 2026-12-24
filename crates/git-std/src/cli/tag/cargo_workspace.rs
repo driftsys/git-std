@@ -1,5 +1,5 @@
 use super::{
-    snapshot::configured_path,
+    snapshot::{configured_path, package_path},
     types::{refuse, require},
     versions,
 };
@@ -29,7 +29,7 @@ pub(super) fn check(root: &Path, release_version: &str) -> Result<()> {
         let pattern = member
             .as_str()
             .ok_or_else(|| refuse("Cargo workspace member must be a path"))?;
-        configured_path(pattern)?;
+        package_path(pattern)?;
         let pattern = root.join(pattern).join("Cargo.toml");
         let matches = glob::glob(&pattern.to_string_lossy()).map_err(|e| refuse(e.to_string()))?;
         let mut found = false;

@@ -58,7 +58,7 @@ pub(super) fn configured_path(path: &str) -> Result<String> {
     Ok(relative)
 }
 
-/// Convert the path of a package or Cargo workspace member. Unlike other paths,
+/// Convert the path of a package or workspace member. Unlike other paths,
 /// it can name the root of the tree, as `.`.
 pub(super) fn package_path(path: &str) -> Result<String> {
     if path.starts_with('.') && path.split('/').all(|part| part.is_empty() || part == ".") {
@@ -210,7 +210,7 @@ fn validate_workspace_paths(root: &Path) -> Result<()> {
                 .or_else(|| m.get("members").and_then(serde_json::Value::as_array))
         }) {
             for member in members {
-                configured_path(
+                package_path(
                     member
                         .as_str()
                         .ok_or_else(|| refuse("workspace member must be a path"))?,

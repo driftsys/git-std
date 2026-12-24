@@ -690,6 +690,16 @@ version bump.
    - `Cargo.toml` `[workspace] members`
    - `package.json` `workspaces`
    - `deno.json` `workspace`
+
+   The root is not a package here, even if the workspace
+   lists it as a member (`"."`): its version is the root
+   version. Its name is still a commit scope. If it is the
+   only member, the bump stops with "no packages found".
+   A bump of the root does not start the
+   dependency cascade. To give the root a package version
+   and tag too, list it in `[[packages]]` with
+   `path = "."`, together with all other packages: this
+   list replaces the discovery.
 3. Fallback: subdirectories containing version files.
 
 **Per-package bump algorithm:**
