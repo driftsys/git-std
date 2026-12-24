@@ -4,6 +4,8 @@ pub(crate) mod detect;
 mod error;
 mod lifecycle;
 pub(crate) mod monorepo;
+mod monorepo_options;
+mod monorepo_root;
 mod plan;
 mod push;
 mod result;
@@ -101,6 +103,13 @@ pub fn run(config: &crate::config::ProjectConfig, opts: &BumpOptions) -> i32 {
             opts,
             "--expect-plan is supported only when monorepo = false",
         );
+    }
+
+    if config.monorepo
+        && opts.stable.is_none()
+        && let Some(message) = monorepo_options::unsupported_option(opts)
+    {
+        return unsupported_contract(opts, message);
     }
 
     if !opts.dry_run {

@@ -102,7 +102,8 @@ The check overrides hidden-untracked and submodule-ignore settings, but Git inde
 flags such as `assume-unchanged` can still hide tracked edits. Clear those flags
 before relying on the clean-state check.
 
-Git-std stages its managed version files, synced lock files, and changelog.
+Git-std stages its managed version files, synced lock files, and changelog. It
+does not stage an untracked lock file that Git ignores.
 Lifecycle hooks must explicitly stage extra release outputs with `git add` or
 `git rm`. The release commit includes the resulting index, including hook-staged
 additions, modifications, and deletions. Unstaged extra outputs are left out.
@@ -170,6 +171,14 @@ git std bump --dry-run --format json
 Dependency cascade: when package A bumps and package B
 depends on A, B gets at least a patch bump. Use `-p` to
 skip cascade and bump only the named packages.
+
+`--release-as patch|minor|major` needs `-p` and sets the level of the named
+packages. The root version still follows its own commits. Each named package
+needs a release tag and must not use calver.
+
+`--expect-plan` stops the bump with an error. Without `--stable`, the options
+`--release-as <version>`, `--prerelease`, `--first-release` and
+`--first-major-release` do so too.
 
 The lifecycle hooks run once for the whole bump. `post-version` receives the root
 version as `$1`, or no argument when only packages get a new version.

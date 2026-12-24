@@ -28,7 +28,7 @@ description: Author a conventional commit for staged changes using git std — u
   in the Step 6 command shown for approval. An empty commit describes a
   change that is already in the history; never create one only to trigger a
   release. To release without a user-facing change, use
-  `git std bump --release-as patch`.
+  `git std bump --release-as patch`, with `-p <name>` in a monorepo.
 - Otherwise, extract:
   - Available **Types** from context (e.g., feat, fix, docs, test, chore)
   - Available **Scopes** from context

@@ -16,7 +16,10 @@ use crate::ui;
 
 use super::BumpOptions;
 use super::error::lifecycle_failure;
+use super::error::machine_or_human_error;
 use super::lifecycle::run_lifecycle_hook;
+use super::monorepo_options::package_without_level;
+use super::monorepo_root::{RootPlan, plan_root};
 use super::plan::parse_release_level;
 use super::push::{print_planned_push, push_release, push_target};
 
@@ -158,7 +161,8 @@ fn bump_reason(level: standard_version::BumpLevel, is_pre1: bool) -> &'static st
     }
 }
 
-/// Plan a single package bump. Returns `None` if no bump-worthy commits exist.
+/// Plan a single package bump. Returns `None` if there is no bump-worthy commit
+/// and `release_as` gives no level.
 fn plan_package(
     dir: &Path,
     pkg: &PackageConfig,
@@ -184,7 +188,8 @@ fn plan_package(
         }
     };
 
-    if raw_commits.is_empty() {
+    let forced_level = release_as.and_then(parse_release_level);
+    if raw_commits.is_empty() && forced_level.is_none() {
         return None;
     }
 
@@ -193,12 +198,8 @@ fn plan_package(
         .filter_map(|(_, msg)| standard_commit::parse(msg).ok())
         .collect();
 
-    let commit_bump_level = standard_version::determine_bump(&parsed)?;
-
-    // Override bump level with level name from --release-as, if provided.
-    let bump_level = release_as
-        .and_then(parse_release_level)
-        .unwrap_or(commit_bump_level);
+    // The level from --release-as does not need a bump-worthy commit.
+    let bump_level = forced_level.or_else(|| standard_version::determine_bump(&parsed))?;
 
     let cur_ver = latest_tag
         .as_ref()
@@ -323,6 +324,18 @@ pub(super) fn plan_monorepo_bump(
         filtered
     };
 
+    if let Some(name) = package_without_level(config, opts, &packages) {
+        return machine_or_human_error(
+            opts,
+            "GITSTD-INVALID-ARGUMENT",
+            format!(
+                "--release-as patch/minor/major is not supported for '{name}' with \
+                 scheme = \"calver\""
+            ),
+            2,
+        );
+    }
+
     let head_oid = match git::head_oid(dir) {
         Ok(oid) => oid,
         Err(e) => {
@@ -341,6 +354,23 @@ pub(super) fn plan_monorepo_bump(
             return 1;
         }
     };
+
+    // The first version of a semver package is always 0.1.0.
+    let untagged = packages
+        .iter()
+        .find(|pkg| find_latest_package_tag(&all_tags, tag_template, &pkg.name).is_none());
+    if let (Some(_), Some(pkg)) = (&opts.release_as, untagged) {
+        return machine_or_human_error(
+            opts,
+            "GITSTD-INVALID-ARGUMENT",
+            format!(
+                "--release-as cannot be used for the first release of a package: \
+                 '{}' has no release tag",
+                pkg.name
+            ),
+            2,
+        );
+    }
 
     // Plan per-package bumps.
     let mut package_plans: Vec<PackageBumpPlan> = Vec::new();
@@ -373,8 +403,10 @@ pub(super) fn plan_monorepo_bump(
         }
     }
 
-    // Plan root version bump via existing dispatch logic.
-    let root_plan = plan_root(config, dir);
+    let root_plan = match plan_root(config, opts, dir) {
+        Ok(plan) => plan,
+        Err(code) => return code,
+    };
 
     if package_plans.is_empty() && root_plan.is_none() {
         ui::blank();
@@ -519,59 +551,6 @@ fn create_cascade_plan_calver(
     })
 }
 
-/// Minimal root version info for the plan output.
-struct RootPlan {
-    prev_version: Option<String>,
-    new_version: String,
-    tag: String,
-    raw_commits: Vec<(String, String)>,
-}
-
-/// Compute the root version bump using existing logic.
-fn plan_root(config: &ProjectConfig, dir: &Path) -> Option<RootPlan> {
-    let tag_prefix = &config.versioning.tag_prefix;
-
-    let current_version = match git::find_latest_version_tag(dir, tag_prefix) {
-        Ok(Some((oid, ver))) => Some((oid, ver)),
-        Ok(None) => None,
-        Err(_) => None,
-    };
-
-    let head_oid = match git::head_oid(dir) {
-        Ok(oid) => oid,
-        Err(_) => return None,
-    };
-
-    let tag_oid = current_version.as_ref().map(|(oid, _)| oid.as_str());
-    let raw_commits = match git::walk_commits(dir, &head_oid, tag_oid) {
-        Ok(c) => c,
-        Err(_) => return None,
-    };
-
-    let parsed: Vec<standard_commit::ConventionalCommit> = raw_commits
-        .iter()
-        .filter_map(|(_, msg)| standard_commit::parse(msg).ok())
-        .collect();
-
-    let bump_level = standard_version::determine_bump(&parsed)?;
-
-    let cur_ver = current_version
-        .as_ref()
-        .map(|(_, v)| v.clone())
-        .unwrap_or_else(|| semver::Version::new(0, 0, 0));
-
-    let new_version = standard_version::apply_bump(&cur_ver, bump_level);
-    let prev_version = current_version.as_ref().map(|(_, v)| v.to_string());
-    let tag = format!("{tag_prefix}{new_version}");
-
-    Some(RootPlan {
-        prev_version,
-        new_version: new_version.to_string(),
-        tag,
-        raw_commits,
-    })
-}
-
 // ── Finalize (actual apply) ─────────────────────────────────────────
 
 /// JSON output schema for the monorepo bump result.
@@ -674,7 +653,8 @@ fn finalize_monorepo_bump(
 /// Shown for a root manifest in which only dependency entries changed.
 const DEPENDENCIES_UPDATED: &str = "[workspace.dependencies] updated";
 
-/// Update version files for all packages and the root, returning modified paths and synced locks.
+/// Update version files for all packages and the root, and sync lock files.
+/// Returns the modified paths and the synced lock files to release.
 fn write_versions(
     workdir: &Path,
     config: &ProjectConfig,
@@ -686,7 +666,9 @@ fn write_versions(
     let pkg_configs: std::collections::HashMap<&str, &PackageConfig> =
         all_packages.iter().map(|p| (p.name.as_str(), p)).collect();
     let mut all_modified: Vec<PathBuf> = Vec::new();
-    let mut all_synced_locks: Vec<String> = Vec::new();
+    let mut lock_syncs = crate::ecosystem::LockSyncs::default();
+    // Directories with version files of the packages.
+    let mut package_dirs: Vec<PathBuf> = Vec::new();
 
     let mut versions = PackageVersions::default();
     for package in &all_packages {
@@ -704,7 +686,7 @@ fn write_versions(
             .map(|vfs| crate::config::resolve_custom_version_files(&pkg_dir, vfs))
             .unwrap_or_default();
         let bump_result =
-            crate::ecosystem::run_bump(&pkg_dir, &plan.new_version, &custom_files, &versions);
+            crate::ecosystem::write_versions(&pkg_dir, &plan.new_version, &custom_files, &versions);
 
         for r in &bump_result.update_results {
             if opts.format != OutputFormat::Json {
@@ -718,18 +700,21 @@ fn write_versions(
 
         all_modified.extend(bump_result.update_results.iter().map(|r| r.path.clone()));
         all_modified.extend(bump_result.modified_paths);
-        for lock in bump_result.synced_locks {
-            if !all_synced_locks.contains(&lock) {
-                all_synced_locks.push(lock);
-            }
-        }
+        let written = bump_result.update_results.iter();
+        package_dirs.extend(written.filter_map(|r| Some(r.path.parent()?.to_path_buf())));
+        package_dirs.push(pkg_dir);
+        lock_syncs.add(&plan.path, bump_result.lock_ecosystems);
     }
+
+    // The lock files in the root can also hold the versions of the packages.
+    let used = crate::ecosystem::root_ecosystems_used_in(workdir, &package_dirs);
+    lock_syncs.add("", used);
 
     if let Some(root) = root_plan {
         let custom_files: Vec<standard_version::CustomVersionFile> =
             crate::config::resolve_custom_version_files(workdir, &config.version_files);
         let bump_result =
-            crate::ecosystem::run_bump(workdir, &root.new_version, &custom_files, &versions);
+            crate::ecosystem::write_versions(workdir, &root.new_version, &custom_files, &versions);
         for r in &bump_result.update_results {
             if opts.format != OutputFormat::Json {
                 let rel = r.path.strip_prefix(workdir).unwrap_or(&r.path).display();
@@ -744,11 +729,7 @@ fn write_versions(
         }
         all_modified.extend(bump_result.update_results.iter().map(|r| r.path.clone()));
         all_modified.extend(bump_result.modified_paths);
-        for lock in bump_result.synced_locks {
-            if !all_synced_locks.contains(&lock) {
-                all_synced_locks.push(lock);
-            }
-        }
+        lock_syncs.add("", bump_result.lock_ecosystems);
     } else if let Some(path) = crate::ecosystem::write_package_dependencies(workdir, &versions) {
         if opts.format != OutputFormat::Json {
             ui::item("Cargo.toml", DEPENDENCIES_UPDATED);
@@ -756,7 +737,7 @@ fn write_versions(
         all_modified.push(path);
     }
 
-    (all_modified, all_synced_locks)
+    (all_modified, lock_syncs.run(workdir))
 }
 
 /// Generate per-package and root changelogs. Returns additional modified paths,
@@ -1018,9 +999,10 @@ fn print_plan_text(
                 .as_ref()
                 .and_then(|v| semver::Version::parse(v).ok())
                 .is_none_or(|v| v.major == 0);
-            let reason = match &plan.cascade_from {
-                Some(source) => format!("patch — dependency cascade from {source}"),
-                None => bump_reason(plan.bump_level, is_pre1).to_string(),
+            let reason = match (&plan.cascade_from, opts.release_as.as_deref()) {
+                (Some(source), _) => format!("patch — dependency cascade from {source}"),
+                (None, Some(level)) => format!("forced {}", level.to_ascii_lowercase()),
+                (None, None) => bump_reason(plan.bump_level, is_pre1).to_string(),
             };
             ui::info(&format!(
                 "{}: {} ({})",

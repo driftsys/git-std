@@ -427,19 +427,20 @@ changelog, commit, and tag.
 5. If no bump-worthy commits exist, print a message and exit `0` (not an error).
    To release anyway (e.g. for a docs-only change), force a bump level
    explicitly: `git std bump --release-as patch` (also accepts `minor`
-   or `major`).
+   or `major`). In monorepo mode, add `--package <name>`.
 6. Compute the new version string.
 7. Update all version files:
    a. Auto-detected built-in files (see §2.3.1).
    b. Custom files from `.git-std.toml`
    `[[version_files]]` (see §2.3.2).
    c. Report each file updated in the output.
-8. Sync ecosystem lock files. Only lock files that already
-   exist on disk are synced. Missing tools emit a warning
-   but never abort the bump. The version file name is
-   matched with `ends_with`, so custom `[[version_files]]`
-   entries pointing to subdirectory paths (e.g.
-   `crates/my-crate/Cargo.toml`) are detected correctly.
+8. Sync ecosystem lock files, after all version files are
+   written. Only lock files that already exist on disk are
+   synced. Missing tools emit a warning but never abort the
+   bump. When a custom `[[version_files]]` entry changes,
+   the lock files of all ecosystems in the root are synced.
+   The synced files are part of the release commit, except
+   untracked files that Git ignores.
 
    | Version file     | Lock file           | Sync command                          |
    | ---------------- | ------------------- | ------------------------------------- |
@@ -461,7 +462,8 @@ changelog, commit, and tag.
 10. Prepend the section to `CHANGELOG.md`.
 11. Create commit: `chore(release): <version>`.
     All updated version files and synced lock files are
-    included in the release commit. Commit the resulting index, also including
+    included in the release commit, except the ignored lock
+    files of step 8. Commit the resulting index, also including
     outputs explicitly staged by lifecycle hooks. Do not automatically stage
     extra hook outputs or substitute their unstaged contents.
 12. Create annotated tag: `<tag_prefix><version>`.
@@ -660,12 +662,18 @@ version bump.
    b. Walk commits between that tag and HEAD, filtered
    by the package path (`git log --first-parent -- {path}`).
    c. Parse conventional commits and determine bump
-   level (same rules as root bump).
+   level, always with the semver rules of section 2.3.
    d. Compute new version string.
+   With `--release-as`, a named package gets the given level, also
+   without such a commit. The package must have a release tag.
 3. If `scheme = "calver"` for a package (via per-package
    `scheme` override or global), use date-based versioning:
    any commit touching the package path triggers a new
    version. Same date period increments the patch counter.
+4. The root version follows the global `scheme`, for all commits
+   since the last root tag. With `calver`, any commit gives a new
+   version. With `patch`, any commit gives a new patch version, and
+   a breaking change stops the bump unless `--force` is given.
 
 **Which version a manifest gets:**
 
@@ -682,6 +690,12 @@ version bump.
 
 These rules do not hold for a package with `path = "."`, because it shares its
 manifest with the root.
+
+**Lock files:** they are synced after the version files of all packages and of
+the root are written. A lock file in the repository root is synced if a package
+with a new version uses its ecosystem, also when the root gets no new version. A
+lock file in a package directory is synced when that package gets a new version.
+See step 8 in §2.3 for the commands and for the files in the release commit.
 
 **Dependency cascade:**
 
@@ -722,9 +736,21 @@ named packages are bumped.
 | ------------------ | --------------------------------------------- |
 | `--package <name>` | Filter bump to specific packages (repeatable) |
 
-All existing bump flags (`--dry-run`, `--no-tag`,
-`--no-commit`, `--skip-changelog`, `--format json`, etc.)
-work in monorepo mode.
+The following options behave differently in monorepo mode. An
+unsupported option stops the bump with exit code 2, before any
+change. The table is for a bump without `--stable`. A bump with
+`--stable` accepts `--first-major-release`, but not `--expect-plan`.
+
+| Option                             | Monorepo mode                                                                                                                              |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--release-as patch\|minor\|major` | Needs `--package`. Sets the level of the named packages, not of the root. Not supported for packages with calver or without a release tag. |
+| `--release-as <version>`           | Not supported                                                                                                                              |
+| `--prerelease`                     | Not supported                                                                                                                              |
+| `--first-release`                  | Not supported                                                                                                                              |
+| `--first-major-release`            | Not supported                                                                                                                              |
+| `--expect-plan`                    | Not supported                                                                                                                              |
+| `--force`                          | Allows a breaking change in the root version with `scheme = "patch"`                                                                       |
+| `--push`                           | As in a single-package bump: steps 9 and 10 above                                                                                          |
 
 **Output (monorepo dry-run):**
 
@@ -868,7 +894,10 @@ using `standard-changelog`.
    `[changelog.sections]`. Falls back to defaults
    if absent.
 2. Parse commits in the requested range as conventional commits.
-3. Group commits by type → changelog section. Hidden types excluded.
+3. Group commits by type → changelog section. Hidden types excluded. The
+   sections have the order of the section mapping in `.git-std.toml`. A bump
+   uses the mapping of a package if it has its own. Types with the same section
+   title share one section, at the first of these types.
 4. Render as CommonMark with reference-style links.
 5. Print to stdout (default) or write to file when `-w` is given.
 

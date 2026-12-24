@@ -129,7 +129,8 @@ pub enum Command {
         prerelease: Option<String>,
         /// Force a specific version, or "patch"/"minor"/"major" to force that
         /// bump level even with no bump-worthy commits (e.g. a docs-only
-        /// release).
+        /// release). In a monorepo, a bump without --stable
+        /// accepts only a level, together with --package.
         #[arg(long)]
         release_as: Option<String>,
         /// Use current version for initial changelog (no bump).

@@ -41,7 +41,7 @@ git std bump               # auto-detect bump type
 git std bump --dry-run     # preview without writing
 git std bump --prerelease  # e.g. 2.0.0-rc.1
 git std bump --release-as 3.0.0  # force a specific version
-git std bump --release-as patch  # force a patch bump with no bump-worthy commits
+git std bump --release-as patch  # force a patch bump with no bump-worthy commits (monorepo: add -p <name>)
 ```
 
 ## Record a user-facing change committed as chore
@@ -70,7 +70,7 @@ instead.
 
 An empty commit describes a change that is already in the history. It is never
 used only to trigger a release. To release without a user-facing change, use
-`git std bump --release-as patch`.
+`git std bump --release-as patch`, with `-p <name>` in a monorepo.
 
 In a monorepo, package versions are computed from path-filtered commits, so an
 empty commit does not affect them. Only the root version sees it.

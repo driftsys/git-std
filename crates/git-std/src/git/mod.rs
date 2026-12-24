@@ -10,8 +10,8 @@ mod tag;
 
 pub use mutate::{
     CommitFlags, branch_exists, checkout_branch, commit_with_flags, create_annotated_tag,
-    create_branch, create_commit, create_signed_commit, create_signed_tag, is_working_tree_dirty,
-    push_follow_tags, stage_files, stage_tracked_modified, workdir,
+    create_branch, create_commit, create_signed_commit, create_signed_tag, is_ignored,
+    is_working_tree_dirty, push_follow_tags, stage_files, stage_tracked_modified, workdir,
 };
 pub use query::{
     commit_date, config_value, current_branch, detect_host, head_oid, range_has_commits,
