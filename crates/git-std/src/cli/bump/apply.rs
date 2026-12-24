@@ -8,7 +8,9 @@ use crate::ecosystem::PackageVersions;
 use crate::git;
 use crate::ui;
 
-use super::error::{lifecycle_failure, machine_or_human_error, plan_diverged};
+use super::error::{
+    lifecycle_failure, machine_or_human_error, plan_diverged, version_file_failure,
+};
 use super::lifecycle::run_lifecycle_hook;
 use super::push::{print_planned_push, push_release, push_target};
 use super::result::{BumpResultJson, UpdatedFileJson};
@@ -208,12 +210,15 @@ pub(super) fn finalize_bump(
     }
 
     // Update all detected version files and sync ecosystem lock files.
-    let bump_result = crate::ecosystem::write_versions(
+    let bump_result = match crate::ecosystem::write_versions(
         workdir,
         new_version,
         &custom_files,
         &PackageVersions::default(),
-    );
+    ) {
+        Ok(result) => result,
+        Err(failure) => return version_file_failure(opts, workdir, &failure),
+    };
     let version_results = bump_result.update_results;
     let extra_modified = bump_result.modified_paths;
     let synced_locks = crate::ecosystem::sync_locks(workdir, &bump_result.lock_ecosystems);

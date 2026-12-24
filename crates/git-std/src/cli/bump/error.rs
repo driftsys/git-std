@@ -1,5 +1,8 @@
+use std::path::Path;
+
 use crate::app::OutputFormat;
 use crate::contract::{Diagnostic, print_json_error, print_json_error_with_exit};
+use crate::ecosystem::VersionFileFailure;
 use crate::ui;
 
 use super::BumpOptions;
@@ -26,6 +29,15 @@ pub(super) fn machine_or_human_error(
 /// Report a failed Git operation and return the exit code.
 pub(super) fn git_failure(opts: &BumpOptions, message: impl Into<String>) -> i32 {
     machine_or_human_error(opts, "GITSTD-GIT-OPERATION", message, 2)
+}
+
+/// Report a version file that cannot be written, and return the exit code.
+pub(super) fn version_file_failure(
+    opts: &BumpOptions,
+    workdir: &Path,
+    failure: &VersionFileFailure,
+) -> i32 {
+    machine_or_human_error(opts, "GITSTD-IO-WRITE", failure.message(workdir), 2)
 }
 
 pub(super) fn plan_diverged(opts: &BumpOptions, expected: &str, actual: &str) -> i32 {

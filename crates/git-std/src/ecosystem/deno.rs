@@ -6,7 +6,7 @@ use std::path::Path;
 
 use standard_version::{DenoVersionFile, VersionFile};
 
-use super::{Ecosystem, SyncOutcome, WriteOutcome, native_write, try_sync};
+use super::{Ecosystem, SyncOutcome, VersionFileFailure, WriteOutcome, native_write, try_sync};
 
 pub struct Deno;
 
@@ -23,7 +23,11 @@ impl Ecosystem for Deno {
         &["deno.json", "deno.jsonc"]
     }
 
-    fn write_version(&self, root: &Path, new_version: &str) -> WriteOutcome {
+    fn write_version(
+        &self,
+        root: &Path,
+        new_version: &str,
+    ) -> Result<WriteOutcome, VersionFileFailure> {
         native_write(root, &DenoVersionFile, new_version)
     }
 

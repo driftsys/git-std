@@ -6,7 +6,9 @@ use std::path::Path;
 
 use standard_version::{PyprojectVersionFile, VersionFile};
 
-use super::{Ecosystem, SyncOutcome, WriteOutcome, cmd, native_write, try_sync};
+use super::{
+    Ecosystem, SyncOutcome, VersionFileFailure, WriteOutcome, cmd, native_write, try_sync,
+};
 use crate::ui;
 
 pub struct Python;
@@ -41,7 +43,11 @@ impl Ecosystem for Python {
         &["pyproject.toml"]
     }
 
-    fn write_version(&self, root: &Path, new_version: &str) -> WriteOutcome {
+    fn write_version(
+        &self,
+        root: &Path,
+        new_version: &str,
+    ) -> Result<WriteOutcome, VersionFileFailure> {
         match detect_pm(root) {
             Pm::Poetry => try_poetry_version(root, new_version),
             _ => native_write(root, &PyprojectVersionFile, new_version),
@@ -70,11 +76,11 @@ impl Ecosystem for Python {
     }
 }
 
-fn try_poetry_version(root: &Path, new_version: &str) -> WriteOutcome {
+fn try_poetry_version(root: &Path, new_version: &str) -> Result<WriteOutcome, VersionFileFailure> {
     match cmd::run_tool(root, "poetry", &["version", new_version]) {
-        Ok(status) if status.success() => WriteOutcome::CliModified {
+        Ok(status) if status.success() => Ok(WriteOutcome::CliModified {
             files: vec![root.join("pyproject.toml")],
-        },
+        }),
         _ => {
             ui::warning("poetry version not available \u{2014} using built-in version update");
             native_write(root, &PyprojectVersionFile, new_version)

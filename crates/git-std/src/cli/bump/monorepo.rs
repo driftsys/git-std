@@ -10,12 +10,12 @@ use crate::app::OutputFormat;
 use crate::config::deps::{self, DependencyGraph};
 use crate::config::{PackageConfig, ProjectConfig, Scheme};
 use crate::contract::ContractMetadata;
-use crate::ecosystem::PackageVersions;
+use crate::ecosystem::{PackageVersions, VersionFileFailure};
 use crate::git;
 use crate::ui;
 
 use super::BumpOptions;
-use super::error::{git_failure, lifecycle_failure, machine_or_human_error};
+use super::error::{git_failure, lifecycle_failure, machine_or_human_error, version_file_failure};
 use super::lifecycle::run_lifecycle_hook;
 use super::monorepo_options::package_without_level;
 use super::monorepo_root::{RootPlan, plan_root};
@@ -611,7 +611,10 @@ fn finalize_monorepo_bump(
     }
 
     let (all_modified, all_synced_locks) =
-        write_versions(workdir, config, opts, root_plan, package_plans);
+        match write_versions(workdir, config, opts, root_plan, package_plans) {
+            Ok(written) => written,
+            Err(failure) => return version_file_failure(opts, workdir, &failure),
+        };
 
     // The packages can get a new version when the root does not.
     let root_version: Vec<&str> = root_plan.iter().map(|r| r.new_version.as_str()).collect();
@@ -676,7 +679,7 @@ fn write_versions(
     opts: &BumpOptions,
     root_plan: &Option<RootPlan>,
     package_plans: &[PackageBumpPlan],
-) -> (Vec<PathBuf>, Vec<String>) {
+) -> Result<(Vec<PathBuf>, Vec<String>), VersionFileFailure> {
     let all_packages = config.resolved_packages(workdir);
     let pkg_configs: std::collections::HashMap<&str, &PackageConfig> =
         all_packages.iter().map(|p| (p.name.as_str(), p)).collect();
@@ -700,8 +703,12 @@ fn write_versions(
             .and_then(|pc| pc.version_files.as_ref())
             .map(|vfs| crate::config::resolve_custom_version_files(&pkg_dir, vfs))
             .unwrap_or_default();
-        let bump_result =
-            crate::ecosystem::write_versions(&pkg_dir, &plan.new_version, &custom_files, &versions);
+        let bump_result = crate::ecosystem::write_versions(
+            &pkg_dir,
+            &plan.new_version,
+            &custom_files,
+            &versions,
+        )?;
 
         for r in &bump_result.update_results {
             if opts.format != OutputFormat::Json {
@@ -729,7 +736,7 @@ fn write_versions(
         let custom_files: Vec<standard_version::CustomVersionFile> =
             crate::config::resolve_custom_version_files(workdir, &config.version_files);
         let bump_result =
-            crate::ecosystem::write_versions(workdir, &root.new_version, &custom_files, &versions);
+            crate::ecosystem::write_versions(workdir, &root.new_version, &custom_files, &versions)?;
         for r in &bump_result.update_results {
             if opts.format != OutputFormat::Json {
                 let rel = r.path.strip_prefix(workdir).unwrap_or(&r.path).display();
@@ -745,14 +752,14 @@ fn write_versions(
         all_modified.extend(bump_result.update_results.iter().map(|r| r.path.clone()));
         all_modified.extend(bump_result.modified_paths);
         lock_syncs.add("", bump_result.lock_ecosystems);
-    } else if let Some(path) = crate::ecosystem::write_package_dependencies(workdir, &versions) {
+    } else if let Some(path) = crate::ecosystem::write_package_dependencies(workdir, &versions)? {
         if opts.format != OutputFormat::Json {
             ui::item("Cargo.toml", DEPENDENCIES_UPDATED);
         }
         all_modified.push(path);
     }
 
-    (all_modified, lock_syncs.run(workdir))
+    Ok((all_modified, lock_syncs.run(workdir)))
 }
 
 /// Generate per-package and root changelogs. Returns additional modified paths,

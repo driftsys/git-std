@@ -490,9 +490,11 @@ changelog, commit, and tag.
 bump, such as uncommitted changes, or a lifecycle hook failed, `2` = any other
 error, such as an option that is not valid or a failed commit. With `--format
 json`, a failed lifecycle hook gives `2`. With `--stable`, most errors before
-the version bump of the original branch give `1`. A version file or lock file
-that cannot be updated gives only a warning. Failures have the same exit codes
-and diagnostic codes in monorepo mode.
+the version bump of the original branch give `1`. A version file or changelog
+that cannot be written stops the bump before the release commit and the tag.
+Files that were written before the failure stay changed. A lock file that cannot
+be updated gives only a warning. Failures have the same exit codes and
+diagnostic codes in monorepo mode.
 
 **Push:** with `--push`, the remote gets the branch and the tags, or nothing. If
 the remote rejects one of them, or does not support atomic pushes, the bump ends
@@ -742,8 +744,7 @@ named packages are bumped.
 10. Run the `post-bump` hook.
 
 If the commits or the next version of a package cannot be determined, the bump
-stops before any change. If a changelog cannot be written, the bump stops before
-the commit.
+stops before any change.
 
 **Flags:**
 

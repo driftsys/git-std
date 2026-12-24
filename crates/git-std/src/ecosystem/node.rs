@@ -6,7 +6,9 @@ use std::path::Path;
 
 use standard_version::{JsonVersionFile, VersionFile};
 
-use super::{Ecosystem, SyncOutcome, WriteOutcome, cmd, native_write, try_sync};
+use super::{
+    Ecosystem, SyncOutcome, VersionFileFailure, WriteOutcome, cmd, native_write, try_sync,
+};
 use crate::ui;
 
 pub struct Node;
@@ -41,7 +43,11 @@ impl Ecosystem for Node {
         &["package.json"]
     }
 
-    fn write_version(&self, root: &Path, new_version: &str) -> WriteOutcome {
+    fn write_version(
+        &self,
+        root: &Path,
+        new_version: &str,
+    ) -> Result<WriteOutcome, VersionFileFailure> {
         match detect_pm(root) {
             Pm::Npm => try_npm_version(root, new_version),
             Pm::Yarn => try_yarn_version(root, new_version),
@@ -84,15 +90,15 @@ impl Ecosystem for Node {
     }
 }
 
-fn try_npm_version(root: &Path, new_version: &str) -> WriteOutcome {
+fn try_npm_version(root: &Path, new_version: &str) -> Result<WriteOutcome, VersionFileFailure> {
     match cmd::run_tool(
         root,
         "npm",
         &["version", new_version, "--no-git-tag-version"],
     ) {
-        Ok(status) if status.success() => WriteOutcome::CliModified {
+        Ok(status) if status.success() => Ok(WriteOutcome::CliModified {
             files: vec![root.join("package.json")],
-        },
+        }),
         _ => {
             ui::warning("npm version not available \u{2014} using built-in version update");
             native_write(root, &JsonVersionFile, new_version)
@@ -100,7 +106,7 @@ fn try_npm_version(root: &Path, new_version: &str) -> WriteOutcome {
     }
 }
 
-fn try_yarn_version(root: &Path, new_version: &str) -> WriteOutcome {
+fn try_yarn_version(root: &Path, new_version: &str) -> Result<WriteOutcome, VersionFileFailure> {
     match cmd::run_tool(
         root,
         "yarn",
@@ -111,9 +117,9 @@ fn try_yarn_version(root: &Path, new_version: &str) -> WriteOutcome {
             "--no-git-tag-version",
         ],
     ) {
-        Ok(status) if status.success() => WriteOutcome::CliModified {
+        Ok(status) if status.success() => Ok(WriteOutcome::CliModified {
             files: vec![root.join("package.json")],
-        },
+        }),
         _ => {
             ui::warning("yarn version not available \u{2014} using built-in version update");
             native_write(root, &JsonVersionFile, new_version)

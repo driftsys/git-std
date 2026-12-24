@@ -11,7 +11,7 @@ use standard_version::{
     VersionFileError,
 };
 
-use super::{Ecosystem, SyncOutcome, WriteOutcome, native_write};
+use super::{Ecosystem, SyncOutcome, VersionFileFailure, WriteOutcome, native_write};
 
 pub struct Project;
 
@@ -30,7 +30,11 @@ impl Ecosystem for Project {
         &["project.toml", "project.json", "project.yaml"]
     }
 
-    fn write_version(&self, root: &Path, new_version: &str) -> WriteOutcome {
+    fn write_version(
+        &self,
+        root: &Path,
+        new_version: &str,
+    ) -> Result<WriteOutcome, VersionFileFailure> {
         let engines: [&dyn VersionFile; 3] = [
             &ProjectTomlVersionFile,
             &ProjectJsonVersionFile,
@@ -38,17 +42,17 @@ impl Ecosystem for Project {
         ];
         let mut all_results = Vec::new();
         for engine in engines {
-            if let WriteOutcome::Fallback { results } = native_write(root, engine, new_version) {
+            if let WriteOutcome::Fallback { results } = native_write(root, engine, new_version)? {
                 all_results.extend(results);
             }
         }
-        if all_results.is_empty() {
+        Ok(if all_results.is_empty() {
             WriteOutcome::NotDetected
         } else {
             WriteOutcome::Fallback {
                 results: all_results,
             }
-        }
+        })
     }
 
     fn sync_lock(&self, _root: &Path) -> Vec<SyncOutcome> {
