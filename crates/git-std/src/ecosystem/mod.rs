@@ -6,6 +6,7 @@
 
 pub mod cmd;
 mod deno;
+mod file_io;
 mod flutter;
 mod gradle;
 mod lock_sync;
@@ -17,6 +18,7 @@ mod python;
 mod rust;
 mod workspace_deps;
 
+pub use file_io::VersionFileFailure;
 pub(crate) use lock_sync::{LockSyncs, root_ecosystems_used_in, sync_locks};
 pub(crate) use packages::PackageVersions;
 pub(crate) use rust::preview_workspace_manifest;
@@ -50,7 +52,11 @@ pub trait Ecosystem {
     ///
     /// Implementations should try an ecosystem CLI tool first if one exists,
     /// then fall back to native string manipulation via [`native_write`].
-    fn write_version(&self, root: &Path, new_version: &str) -> WriteOutcome;
+    fn write_version(
+        &self,
+        root: &Path,
+        new_version: &str,
+    ) -> Result<WriteOutcome, VersionFileFailure>;
 
     /// Write the version of the manifest in `root`, and leave the manifests of
     /// `packages` in other directories alone.
@@ -59,7 +65,7 @@ pub trait Ecosystem {
         root: &Path,
         new_version: &str,
         _packages: &PackageVersions,
-    ) -> WriteOutcome {
+    ) -> Result<WriteOutcome, VersionFileFailure> {
         self.write_version(root, new_version)
     }
 
@@ -135,7 +141,11 @@ pub struct BumpResult {
 /// Write a version using a `standard_version::VersionFile` engine (string
 /// manipulation). This is the fallback path used when no ecosystem CLI tool
 /// is available.
-pub fn native_write(root: &Path, engine: &dyn VersionFile, new_version: &str) -> WriteOutcome {
+pub fn native_write(
+    root: &Path,
+    engine: &dyn VersionFile,
+    new_version: &str,
+) -> Result<WriteOutcome, VersionFileFailure> {
     let mut results = Vec::new();
 
     for filename in engine.filenames() {
@@ -174,10 +184,7 @@ pub fn native_write(root: &Path, engine: &dyn VersionFile, new_version: &str) ->
             .read_version(&updated)
             .unwrap_or_else(|| new_version.to_string());
 
-        if fs::write(&path, &updated).is_err() {
-            ui::warning(&format!("{}: failed to write file", path.display()));
-            continue;
-        }
+        file_io::write(&path, &updated)?;
 
         results.push(UpdateResult {
             path,
@@ -188,11 +195,11 @@ pub fn native_write(root: &Path, engine: &dyn VersionFile, new_version: &str) ->
         });
     }
 
-    if results.is_empty() {
+    Ok(if results.is_empty() {
         WriteOutcome::NotDetected
     } else {
         WriteOutcome::Fallback { results }
-    }
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -257,6 +264,8 @@ fn all_ecosystems() -> Vec<Box<dyn Ecosystem>> {
 /// Fallback ecosystems (e.g. `Plain`) are skipped when a specific ecosystem
 /// has already matched, preventing duplicate updates in mixed-ecosystem repos.
 ///
+/// Stops at the first version file that cannot be written.
+///
 /// `packages` lists the packages of a monorepo. The ecosystems do not write
 /// `new_version` into their manifests, unless `root` is the package itself.
 pub fn write_versions(
@@ -264,7 +273,7 @@ pub fn write_versions(
     new_version: &str,
     custom_files: &[CustomVersionFile],
     packages: &PackageVersions,
-) -> BumpResult {
+) -> Result<BumpResult, VersionFileFailure> {
     let ecosystems = all_ecosystems();
     let mut update_results: Vec<UpdateResult> = Vec::new();
     let mut modified_paths: Vec<PathBuf> = Vec::new();
@@ -280,7 +289,7 @@ pub fn write_versions(
         }
 
         // Write version.
-        let version_updated = match eco.write_root_version(root, new_version, packages) {
+        let version_updated = match eco.write_root_version(root, new_version, packages)? {
             WriteOutcome::CliModified { files } => {
                 modified_paths.extend(files);
                 true
@@ -317,7 +326,7 @@ pub fn write_versions(
         custom_files,
         &mut update_results,
         &mut modified_paths,
-    );
+    )?;
 
     // Custom files can belong to any detected ecosystem (e.g. the manifest of a
     // workspace member), so all of their lock files need a sync.
@@ -329,11 +338,11 @@ pub fn write_versions(
             .collect();
     }
 
-    BumpResult {
+    Ok(BumpResult {
         update_results,
         modified_paths,
         lock_ecosystems,
-    }
+    })
 }
 
 /// Emit dry-run lock sync messages. Only checks file existence — never
@@ -467,7 +476,7 @@ fn process_custom_files(
     custom_files: &[CustomVersionFile],
     results: &mut Vec<UpdateResult>,
     paths: &mut Vec<PathBuf>,
-) {
+) -> Result<(), VersionFileFailure> {
     for cf in custom_files {
         let engine = match RegexVersionFile::new(cf) {
             Ok(e) => e,
@@ -522,10 +531,7 @@ fn process_custom_files(
             .read_version(&updated)
             .unwrap_or_else(|| new_version.to_string());
 
-        if fs::write(&path, &updated).is_err() {
-            ui::warning(&format!("{}: failed to write file", path.display()));
-            continue;
-        }
+        file_io::write(&path, &updated)?;
 
         paths.push(path.clone());
         results.push(UpdateResult {
@@ -536,4 +542,5 @@ fn process_custom_files(
             extra: None,
         });
     }
+    Ok(())
 }

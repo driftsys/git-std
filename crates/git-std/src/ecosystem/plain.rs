@@ -7,7 +7,7 @@ use std::path::Path;
 
 use standard_version::{PlainVersionFile, VersionFile};
 
-use super::{Ecosystem, SyncOutcome, WriteOutcome, native_write};
+use super::{Ecosystem, SyncOutcome, VersionFileFailure, WriteOutcome, native_write};
 
 pub struct Plain;
 
@@ -24,7 +24,11 @@ impl Ecosystem for Plain {
         &["VERSION"]
     }
 
-    fn write_version(&self, root: &Path, new_version: &str) -> WriteOutcome {
+    fn write_version(
+        &self,
+        root: &Path,
+        new_version: &str,
+    ) -> Result<WriteOutcome, VersionFileFailure> {
         native_write(root, &PlainVersionFile, new_version)
     }
 

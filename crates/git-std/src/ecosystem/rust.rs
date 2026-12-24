@@ -5,7 +5,10 @@ use std::path::Path;
 use standard_version::{CargoVersionFile, UpdateResult, VersionFile};
 
 use super::workspace_deps::{dependency_version, update_workspace_deps};
-use super::{Ecosystem, PackageVersions, SyncOutcome, WriteOutcome, native_write, try_sync};
+use super::{
+    Ecosystem, PackageVersions, SyncOutcome, VersionFileFailure, WriteOutcome, file_io,
+    native_write, try_sync,
+};
 use crate::ui;
 
 pub struct Rust;
@@ -80,12 +83,12 @@ fn workspace_native_write(
     root: &Path,
     new_version: &str,
     packages: &PackageVersions,
-) -> WriteOutcome {
+) -> Result<WriteOutcome, VersionFileFailure> {
     let root_cargo = root.join("Cargo.toml");
 
     let root_content = match std::fs::read_to_string(&root_cargo) {
         Ok(c) => c,
-        Err(_) => return WriteOutcome::NotDetected,
+        Err(_) => return Ok(WriteOutcome::NotDetected),
     };
 
     // Parse to discover workspace members. Fall back to single-crate path on
@@ -116,7 +119,7 @@ fn workspace_native_write(
 
     // Update root manifest ([workspace.package] or [package] if present).
     if let WriteOutcome::Fallback { results: r } =
-        native_write(root, &CargoVersionFile, new_version)
+        native_write(root, &CargoVersionFile, new_version)?
     {
         results.extend(r);
     }
@@ -134,7 +137,7 @@ fn workspace_native_write(
                 has_packages = true;
                 continue;
             }
-            update_member_crate(&entry, new_version, &mut results);
+            update_member_crate(&entry, new_version, &mut results)?;
         }
     }
 
@@ -160,9 +163,8 @@ fn workspace_native_write(
         )
     };
     if let Some(updated) = update_workspace_deps(&root_content_after, &parsed, version_of) {
-        if std::fs::write(&root_cargo, &updated).is_err() {
-            ui::warning(&format!("{}: failed to write", root_cargo.display()));
-        } else if !results.iter().any(|result| result.path == root_cargo) {
+        file_io::write(&root_cargo, &updated)?;
+        if !results.iter().any(|result| result.path == root_cargo) {
             // Ensure the root manifest path is tracked even when another
             // workspace member was also updated and [workspace.package] has
             // no version field.
@@ -176,11 +178,11 @@ fn workspace_native_write(
         }
     }
 
-    if results.is_empty() && !has_packages {
+    Ok(if results.is_empty() && !has_packages {
         WriteOutcome::NotDetected
     } else {
         WriteOutcome::Fallback { results }
-    }
+    })
 }
 
 /// Preview the root Cargo manifest bytes produced by the workspace writer.
@@ -224,42 +226,43 @@ fn is_publish_false(content: &str) -> bool {
 /// Try to update a single member crate's `Cargo.toml`.
 ///
 /// Silently skips the file if it has no pinned `version` field (e.g. uses
-/// `version.workspace = true`). Emits a warning only on I/O errors.
-fn update_member_crate(path: &Path, new_version: &str, results: &mut Vec<UpdateResult>) {
+/// `version.workspace = true`). Emits a warning if it cannot read the file.
+fn update_member_crate(
+    path: &Path,
+    new_version: &str,
+    results: &mut Vec<UpdateResult>,
+) -> Result<(), VersionFileFailure> {
     let content = match std::fs::read_to_string(path) {
         Ok(c) => c,
         Err(e) => {
             ui::warning(&format!("{}: {e}", path.display()));
-            return;
+            return Ok(());
         }
     };
 
     // Skip crates with `publish = false` — they have their own release cycle
     // and must not be dragged along with the workspace version.
     if is_publish_false(&content) {
-        return;
+        return Ok(());
     }
 
     // read_version returns None when there is no pinned version field
     // (including version.workspace = true after the toml_helpers fix).
     let old_version = match CargoVersionFile.read_version(&content) {
         Some(v) => v,
-        None => return,
+        None => return Ok(()),
     };
 
     let updated = match CargoVersionFile.write_version(&content, new_version) {
         Ok(u) => u,
-        Err(_) => return,
+        Err(_) => return Ok(()),
     };
 
     let new_ver = CargoVersionFile
         .read_version(&updated)
         .unwrap_or_else(|| new_version.to_string());
 
-    if std::fs::write(path, &updated).is_err() {
-        ui::warning(&format!("{}: failed to write", path.display()));
-        return;
-    }
+    file_io::write(path, &updated)?;
 
     results.push(UpdateResult {
         path: path.to_path_buf(),
@@ -268,6 +271,7 @@ fn update_member_crate(path: &Path, new_version: &str, results: &mut Vec<UpdateR
         new_version: new_ver,
         extra: None,
     });
+    Ok(())
 }
 
 impl Ecosystem for Rust {
@@ -283,7 +287,11 @@ impl Ecosystem for Rust {
         &["Cargo.toml"]
     }
 
-    fn write_version(&self, root: &Path, new_version: &str) -> WriteOutcome {
+    fn write_version(
+        &self,
+        root: &Path,
+        new_version: &str,
+    ) -> Result<WriteOutcome, VersionFileFailure> {
         workspace_native_write(root, new_version, &PackageVersions::default())
     }
 
@@ -292,7 +300,7 @@ impl Ecosystem for Rust {
         root: &Path,
         new_version: &str,
         packages: &PackageVersions,
-    ) -> WriteOutcome {
+    ) -> Result<WriteOutcome, VersionFileFailure> {
         workspace_native_write(root, new_version, packages)
     }
 

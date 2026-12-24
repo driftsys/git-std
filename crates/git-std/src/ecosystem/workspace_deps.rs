@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use standard_version::{CargoVersionFile, UpdateResult, VersionFile};
 
-use super::PackageVersions;
+use super::{PackageVersions, VersionFileFailure, file_io};
 use crate::ui;
 
 /// Write the new versions of `packages` into the `[workspace.dependencies]`
@@ -15,17 +15,20 @@ use crate::ui;
 pub(crate) fn write_package_dependencies(
     root: &Path,
     packages: &PackageVersions,
-) -> Option<PathBuf> {
+) -> Result<Option<PathBuf>, VersionFileFailure> {
     let manifest = root.join("Cargo.toml");
-    let content = std::fs::read_to_string(&manifest).ok()?;
-    let parsed: toml::Value = toml::from_str(&content).ok()?;
+    let Ok(content) = std::fs::read_to_string(&manifest) else {
+        return Ok(None);
+    };
+    let Ok(parsed) = toml::from_str::<toml::Value>(&content) else {
+        return Ok(None);
+    };
     let version_of = |path: &str| dependency_version(&root.join(path), None, None, packages, &[]);
-    let updated = update_workspace_deps(&content, &parsed, version_of)?;
-    if std::fs::write(&manifest, &updated).is_err() {
-        ui::warning(&format!("{}: failed to write", manifest.display()));
-        return None;
-    }
-    Some(manifest)
+    let Some(updated) = update_workspace_deps(&content, &parsed, version_of) else {
+        return Ok(None);
+    };
+    file_io::write(&manifest, &updated)?;
+    Ok(Some(manifest))
 }
 
 /// The version that a dependency entry for the crate in `dir` needs, or `None`
