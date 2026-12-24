@@ -124,6 +124,40 @@ fn push_works_when_only_the_root_or_only_a_package_gets_a_new_version() {
 }
 
 #[test]
+fn push_updates_the_current_branch() {
+    for (config, tags) in MODES {
+        let Fixture { repo, remote, .. } = &fixture(config);
+        git(repo, &["checkout", "--quiet", "-b", "release"]);
+
+        let output = bump(repo, &["--push", "--yes"]);
+
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert_eq!(git(remote, &["tag"]), tags);
+        let branches = git(remote, &["branch", "--format", "%(refname:short)"]);
+        assert_eq!(branches, "release\n");
+        let head = git(repo, &["rev-parse", "HEAD"]);
+        assert_eq!(git(remote, &["rev-parse", "release"]), head);
+    }
+}
+
+#[test]
+fn push_keeps_the_commits_of_a_remote_branch_that_has_moved() {
+    for (config, _) in MODES {
+        let Fixture { repo, remote, .. } = &fixture(config);
+        let tree = git(remote, &["mktree"]);
+        let identity = ["-c", "user.name=Other", "-c", "user.email=other@test.com"];
+        let commit = ["commit-tree", tree.trim(), "-m", "feat: other"];
+        let other = git(remote, &[&identity[..], &commit].concat());
+        git(remote, &["update-ref", "refs/heads/main", other.trim()]);
+
+        let output = bump(repo, &["--push"]);
+
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert_eq!(git(remote, &["rev-parse", "main"]), other);
+    }
+}
+
+#[test]
 fn json_names_the_remote_of_the_push() {
     for (config, tags) in MODES {
         let Fixture { repo, remote, .. } = &fixture(config);
@@ -204,6 +238,7 @@ fn a_bump_without_push_prints_the_push_command() {
         let text = stderr(&bump(repo, &[]));
 
         assert!(text.contains("Push with: git push --follow-tags"), "{text}");
+        assert!(!text.contains("--push skipped"), "{text}");
         assert_eq!(git(remote, &["for-each-ref"]), "");
     }
 }
@@ -228,6 +263,7 @@ fn a_failed_push_is_an_error_and_keeps_the_release() {
             // The text after the remote is from Git.
             assert!(printed.contains("cannot push to missing: "), "{printed}");
             assert!(printed.contains("'missing'"), "{printed}");
+            assert!(!stderr(&output).contains("Pushed to"), "{output:?}");
             assert_eq!(git(repo, &["tag", "--points-at", "HEAD"]), tags);
             assert!(!repo.join(".git/tags-at-post-bump").exists());
         }

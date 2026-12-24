@@ -32,8 +32,8 @@ pub(super) fn print_planned_push(opts: &BumpOptions) {
     }
 }
 
-/// Push the release commit and its tags, if `--push` is given. Only print a
-/// warning if there is no [`push_target`].
+/// Push the release commit and its tags to the [`push_target`]. If `--push` is
+/// given but has no target, only print a warning.
 ///
 /// Returns the exit code of a reported error.
 pub(super) fn push_release(dir: &Path, opts: &BumpOptions) -> Result<(), i32> {
