@@ -168,6 +168,7 @@ pub enum Command {
         #[arg(short = 'p', long = "package")]
         packages: Vec<String>,
         /// Push commit and tags to remote after release. Optionally specify a remote name (default: origin).
+        /// The push is atomic: the remote gets all of them or nothing, and must support atomic pushes.
         /// Skipped (with a warning) when --no-commit or --no-tag is set.
         #[arg(long, num_args = 0..=1, default_missing_value = "origin", value_name = "REMOTE")]
         push: Option<String>,

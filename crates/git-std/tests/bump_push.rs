@@ -142,7 +142,7 @@ fn push_updates_the_current_branch() {
 
 #[test]
 fn push_keeps_the_commits_of_a_remote_branch_that_has_moved() {
-    for (config, _) in MODES {
+    for (config, tags) in MODES {
         let Fixture { repo, remote, .. } = &fixture(config);
         let tree = git(remote, &["mktree"]);
         let identity = ["-c", "user.name=Other", "-c", "user.email=other@test.com"];
@@ -153,7 +153,64 @@ fn push_keeps_the_commits_of_a_remote_branch_that_has_moved() {
         let output = bump(repo, &["--push"]);
 
         assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(stderr(&output).contains("cannot push to origin: "));
         assert_eq!(git(remote, &["rev-parse", "main"]), other);
+        assert_eq!(git(remote, &["tag"]), "");
+        assert_eq!(git(repo, &["tag", "--points-at", "HEAD"]), tags);
+    }
+}
+
+/// The `update` hook runs for each ref, so it can refuse only one of them.
+#[cfg(unix)]
+#[test]
+fn a_remote_that_refuses_the_branch_or_a_tag_gets_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+
+    for (config, tags) in MODES {
+        for refused in ["refs/heads/*", "refs/tags/v*"] {
+            let Fixture { repo, remote, .. } = &fixture(config);
+            let hook = remote.join("hooks/update");
+            std::fs::create_dir_all(remote.join("hooks")).unwrap();
+            let script = format!("#!/bin/sh\ncase $1 in {refused}) exit 1 ;; esac\n");
+            std::fs::write(&hook, script).unwrap();
+            std::fs::set_permissions(&hook, PermissionsExt::from_mode(0o755)).unwrap();
+
+            let output = bump(repo, &["--push"]);
+
+            assert_eq!(output.status.code(), Some(2), "{refused}: {output:?}");
+            assert!(stderr(&output).contains("cannot push to origin: "));
+            assert_eq!(git(remote, &["for-each-ref"]), "", "{refused}");
+            assert_eq!(git(repo, &["tag", "--points-at", "HEAD"]), tags);
+        }
+    }
+}
+
+#[test]
+fn push_sends_older_annotated_tags_too() {
+    let Fixture { repo, remote, .. } = &fixture("");
+    git(repo, &["tag", "-a", "-m", "old", "old", "HEAD~1"]);
+    git(repo, &["push", "--quiet", "origin", "main"]);
+
+    let output = bump(repo, &["--push"]);
+
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(git(remote, &["tag"]), "old\nv1.1.0\n");
+}
+
+#[test]
+fn a_remote_without_atomic_pushes_gets_nothing() {
+    for (config, tags) in MODES {
+        let Fixture { repo, remote, .. } = &fixture(config);
+        git(remote, &["config", "receive.advertiseAtomic", "false"]);
+
+        let output = bump(repo, &["--push"]);
+
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let text = stderr(&output);
+        assert!(text.contains("cannot push to origin: "), "{text}");
+        assert!(text.contains("--atomic"), "{text}");
+        assert_eq!(git(remote, &["for-each-ref"]), "");
+        assert_eq!(git(repo, &["tag", "--points-at", "HEAD"]), tags);
     }
 }
 
