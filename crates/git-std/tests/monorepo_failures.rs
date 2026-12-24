@@ -125,6 +125,7 @@ fn assert_refused(repo: &Path, args: &[&str], code: &str, message: &str) {
 }
 
 /// The bump fails after it changed files. `check` runs after each failure.
+#[cfg(unix)]
 fn assert_failure(repo: &Path, args: &[&str], code: &str, message: &str, check: impl Fn()) {
     let start = git(repo, &["rev-parse", "HEAD"]);
     let tags = git(repo, &["tag"]);
@@ -143,6 +144,7 @@ fn assert_failure(repo: &Path, args: &[&str], code: &str, message: &str, check: 
 }
 
 /// Neither a release commit nor a new tag exists.
+#[cfg(unix)]
 fn assert_not_released(repo: &Path) {
     assert_eq!(head(repo), "feat: add");
     assert_eq!(git(repo, &["tag"]), "a@1.0.0\nb@2.0.0\nv3.0.0\n");
@@ -241,11 +243,17 @@ fn a_tag_that_cannot_be_created() {
     }
 }
 
+/// The target of the link is in a directory that does not exist. So the file is
+/// missing for a reader, and cannot be created.
+#[cfg(unix)]
 #[test]
 fn a_changelog_that_cannot_be_written() {
     for (config, directory) in [(MODES[0], ""), (MODES[1], ""), (MODES[1], "crates/a/")] {
-        let blocked = format!("{directory}CHANGELOG.md/file");
-        let repo = repository(config, &[(&blocked, "")], "feat: add");
+        let repo = workspace(config, "feat: add");
+        let changelog = repo.path().join(directory).join("CHANGELOG.md");
+        std::os::unix::fs::symlink("missing/file", changelog).unwrap();
+        git(repo.path(), &["add", "."]);
+        git(repo.path(), &["commit", "--quiet", "--amend", "--no-edit"]);
         let message = format!("cannot write {directory}CHANGELOG.md");
 
         let check = || assert_not_released(repo.path());

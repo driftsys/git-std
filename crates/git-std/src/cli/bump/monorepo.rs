@@ -16,7 +16,9 @@ use crate::ui;
 
 use super::BumpOptions;
 use super::current_version::package_version;
-use super::error::{git_failure, lifecycle_failure, machine_or_human_error, version_file_failure};
+use super::error::{
+    git_failure, lifecycle_failure, machine_or_human_error, read_changelog, version_file_failure,
+};
 use super::lifecycle::run_lifecycle_hook;
 use super::monorepo_options::refused_level;
 use super::monorepo_root::{RootPlan, patch_level, plan_root};
@@ -439,6 +441,18 @@ pub(super) fn plan_monorepo_bump(
         return 0;
     }
 
+    // Find a changelog that cannot be read before the bump changes anything.
+    if !opts.skip_changelog {
+        let packages = package_plans.iter().map(|plan| workdir.join(&plan.path));
+        let root = root_plan.iter().map(|_| workdir.clone());
+        for changelog_dir in packages.chain(root) {
+            let path = changelog_dir.join("CHANGELOG.md");
+            if let Err(code) = read_changelog(opts, &workdir, &path) {
+                return code;
+            }
+        }
+    }
+
     if opts.dry_run {
         if opts.format == OutputFormat::Json {
             print_plan_json(&root_plan, &package_plans, opts);
@@ -840,7 +854,7 @@ fn write_changelogs(
             plan.prev_version.as_deref(),
             &pkg_cl_config,
         );
-        let existing = std::fs::read_to_string(&pkg_changelog_path).unwrap_or_default();
+        let existing = read_changelog(opts, workdir, &pkg_changelog_path)?;
         let output = standard_changelog::prepend_release(&existing, &release, &pkg_cl_config, host);
         write_changelog(workdir, &pkg_changelog_path, &output, opts)?;
         paths.push(pkg_changelog_path);
@@ -854,7 +868,7 @@ fn write_changelogs(
             root.prev_version.as_deref(),
             changelog_config,
         );
-        let existing = std::fs::read_to_string(&root_changelog_path).unwrap_or_default();
+        let existing = read_changelog(opts, workdir, &root_changelog_path)?;
         let output =
             standard_changelog::prepend_release(&existing, &release, changelog_config, host);
         write_changelog(workdir, &root_changelog_path, &output, opts)?;
