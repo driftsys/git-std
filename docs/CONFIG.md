@@ -171,8 +171,8 @@ patch.
 
 Maps commit types to changelog section headings. The changelog
 lists the sections in the order of this table in the file, or in
-the default order below. Commits with a type that is not listed
-here get no entry.
+the default order below. A table in the file replaces all the
+defaults: commits with a type that is not in it get no entry.
 
 | Key        | Default           |
 | ---------- | ----------------- |
