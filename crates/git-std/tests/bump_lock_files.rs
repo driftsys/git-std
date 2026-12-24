@@ -39,12 +39,13 @@ fn repository(files: &[(&str, &str)]) -> tempfile::TempDir {
     git(path, &["init", "--quiet"]);
     git(path, &["config", "user.name", "Test"]);
     git(path, &["config", "user.email", "test@test.com"]);
-    std::fs::create_dir(path.join("src")).unwrap();
     for (name, content) in [("Cargo.toml", MANIFEST), ("src/lib.rs", "")]
         .iter()
         .chain(files)
     {
-        std::fs::write(path.join(name), content).unwrap();
+        let file = path.join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, content).unwrap();
     }
     git(path, &["add", "."]);
     git(path, &["commit", "--quiet", "-m", "chore: initialize"]);
@@ -61,10 +62,21 @@ fn an_ignored_lock_file_is_synced_but_not_released() {
     let repo = repository(&[(".gitignore", "Cargo.lock\n"), ("Cargo.lock", LOCK)]);
     let path = repo.path();
 
-    let (stdout, _) = bump(path, &["--format", "json"]);
+    for arguments in [
+        &["--format", "json", "--dry-run"][..],
+        &["--format", "json"],
+    ] {
+        let (stdout, stderr) = bump(path, arguments);
+        let is_applied = arguments.len() == 2;
+        assert_eq!(stderr.contains("Cargo.lock"), is_applied, "{stderr}");
+        let result: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(
+            result["synced_locks"],
+            serde_json::json!([]),
+            "{arguments:?}"
+        );
+    }
 
-    let result: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(result["synced_locks"], serde_json::json!([]));
     let lock = std::fs::read_to_string(path.join("Cargo.lock")).unwrap();
     assert!(lock.contains("version = \"1.1.0\""), "{lock}");
     assert_eq!(git(path, &["ls-files", "Cargo.lock"]), "");
@@ -101,4 +113,68 @@ fn a_failed_sync_is_reported_once_with_custom_version_files() {
 
     let failures = printed.matches("Cargo.lock sync failed").count();
     assert_eq!(failures, 1, "{printed}");
+}
+
+/// Only the custom version file changes the member `x`, because Cargo does not
+/// publish it.
+#[test]
+fn a_custom_version_file_alone_syncs_the_lock_file() {
+    let x = MANIFEST.replace("one", "x") + "publish = false\n";
+    let lock = LOCK.replace("one", "x");
+    let repo = repository(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"x\"]\nresolver = \"2\"\n",
+        ),
+        ("Cargo.lock", &lock),
+        ("x/Cargo.toml", &x),
+        ("x/src/lib.rs", ""),
+        (
+            ".git-std.toml",
+            "[[version_files]]\npath = \"x/Cargo.toml\"\nregex = '(?m)^version = \"([^\"]+)\"'\n",
+        ),
+    ]);
+    let path = repo.path();
+
+    bump(path, &[]);
+
+    for file in ["x/Cargo.toml", "Cargo.lock"] {
+        let released = git(path, &["show", &format!("HEAD:{file}")]);
+        assert!(
+            released.contains("version = \"1.1.0\""),
+            "{file}: {released}"
+        );
+    }
+}
+
+/// The result of `uv` does not matter, because it is not always installed.
+#[test]
+fn a_custom_version_file_syncs_the_lock_files_of_all_ecosystems() {
+    let repo = repository(&[
+        ("Cargo.lock", LOCK),
+        ("pyproject.toml", "[tool.uv.workspace]\nmembers = [\"p\"]\n"),
+        ("uv.lock", "# placeholder\n"),
+        ("VERSION", "1.0.0\n"),
+        (".git-std.toml", CUSTOM_FILE),
+    ]);
+
+    let (_, printed) = bump(repo.path(), &[]);
+
+    assert_eq!(printed.matches("uv.lock ").count(), 1, "{printed}");
+}
+
+#[test]
+fn the_post_version_hook_sees_the_synced_lock_file() {
+    let repo = repository(&[
+        ("Cargo.lock", LOCK),
+        (
+            ".githooks/post-version.hooks",
+            "! cp Cargo.lock .git/seen.lock\n",
+        ),
+    ]);
+
+    bump(repo.path(), &[]);
+
+    let seen = std::fs::read_to_string(repo.path().join(".git/seen.lock")).unwrap();
+    assert!(seen.contains("version = \"1.1.0\""), "{seen}");
 }

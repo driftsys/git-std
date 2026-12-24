@@ -462,7 +462,8 @@ changelog, commit, and tag.
 10. Prepend the section to `CHANGELOG.md`.
 11. Create commit: `chore(release): <version>`.
     All updated version files and synced lock files are
-    included in the release commit. Commit the resulting index, also including
+    included in the release commit, except the ignored lock
+    files of step 8. Commit the resulting index, also including
     outputs explicitly staged by lifecycle hooks. Do not automatically stage
     extra hook outputs or substitute their unstaged contents.
 12. Create annotated tag: `<tag_prefix><version>`.

@@ -660,7 +660,8 @@ fn finalize_monorepo_bump(
 /// Shown for a root manifest in which only dependency entries changed.
 const DEPENDENCIES_UPDATED: &str = "[workspace.dependencies] updated";
 
-/// Update version files for all packages and the root, returning modified paths and synced locks.
+/// Update version files for all packages and the root, and sync lock files.
+/// Returns the modified paths and the synced lock files to release.
 fn write_versions(
     workdir: &Path,
     config: &ProjectConfig,

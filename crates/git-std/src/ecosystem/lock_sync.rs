@@ -2,6 +2,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use super::packages::canonical;
 use super::{SyncOutcome, all_ecosystems};
 use crate::{git, ui};
 
@@ -45,10 +46,15 @@ pub(crate) fn sync_locks(root: &Path, names: &[&str]) -> Vec<String> {
 /// Names of the ecosystems in the repository root that are also used in one of
 /// `directories`. The root itself does not count as such a directory.
 pub(crate) fn root_ecosystems_used_in(root: &Path, directories: &[PathBuf]) -> Vec<&'static str> {
+    let is_root = |dir: &Path| canonical(dir) == canonical(root);
     all_ecosystems()
         .iter()
         .filter(|eco| eco.detect(root))
-        .filter(|eco| directories.iter().any(|dir| dir != root && eco.detect(dir)))
+        .filter(|eco| {
+            directories
+                .iter()
+                .any(|dir| !is_root(dir) && eco.detect(dir))
+        })
         .map(|eco| eco.name())
         .collect()
 }

@@ -109,8 +109,8 @@ fn a_failed_sync_is_reported_once() {
     assert_eq!(result["synced_locks"], serde_json::json!([]));
 }
 
-/// The Cargo package `a` and the npm package `n` share the root, in which only
-/// the lock files hold versions.
+/// The Cargo package `a` and the npm package `n` share the root, which has a
+/// lock file for each of them.
 fn cargo_and_npm() -> Vec<(&'static str, &'static str)> {
     cargo(&[
         (
@@ -302,4 +302,69 @@ fn a_nested_manifest_of_a_package_syncs_the_root_lock_file() {
         versions(path, "Cargo.lock"),
         [a.as_str(), "version = \"2.0.0\""]
     );
+}
+
+/// A version file in the root does not make the package use all ecosystems of
+/// the root.
+#[test]
+fn a_package_version_file_in_the_root_does_not_sync_other_ecosystems() {
+    let config = "monorepo = true\n[[packages]]\nname = \"a\"\npath = \"crates/a\"\n\
+        scheme = \"calver\"\n[[packages.version_files]]\npath = \"../../A_VERSION\"\n\
+        regex = '(\\S+)'\n";
+    let mut files = cargo_and_npm();
+    files.extend([(".git-std.toml", config), ("A_VERSION", "1.0.0\n")]);
+    let repo = repository(&files, "chore: change", &["crates/a/change"]);
+    let path = repo.path();
+
+    let printed = bump(path, &[]);
+
+    assert_ne!(git(path, &["show", "HEAD:A_VERSION"]), "1.0.0\n");
+    assert!(!printed.contains("package-lock.json"), "{printed}");
+}
+
+const PYTHON_ROOT: &str = "[tool.uv.workspace]\nmembers = [\"svc/p\"]\n";
+
+/// The root gets a version too, but its Python manifest has none to write. The
+/// result of `uv` does not matter, because it is not always installed.
+#[test]
+fn a_package_syncs_the_root_lock_file_when_the_root_manifest_has_no_version() {
+    let files = [
+        (
+            ".git-std.toml",
+            "monorepo = true\n[[packages]]\nname = \"p\"\npath = \"svc/p\"\n",
+        ),
+        ("pyproject.toml", PYTHON_ROOT),
+        ("uv.lock", "# placeholder\n"),
+        (
+            "svc/p/pyproject.toml",
+            "[project]\nname = \"p\"\nversion = \"1.0.0\"\n",
+        ),
+    ];
+    let repo = repository(&files, "feat: add", &["svc/p/change"]);
+
+    let printed = bump(repo.path(), &[]);
+
+    assert_eq!(git(repo.path(), &["tag", "--list", "v3.1.0"]), "v3.1.0\n");
+    assert_eq!(printed.matches("uv.lock ").count(), 1, "{printed}");
+}
+
+/// The root and a Cargo package get a version, but no Python package does.
+#[test]
+fn a_root_version_does_not_sync_unused_ecosystems() {
+    for (package, manifest) in [("crates/a", CARGO_ROOT), (".", CARGO_A)] {
+        let config = format!("monorepo = true\n[[packages]]\nname = \"a\"\npath = \"{package}\"\n");
+        let files = cargo(&[
+            (".git-std.toml", config.as_str()),
+            ("Cargo.toml", manifest),
+            ("src/lib.rs", ""),
+            ("pyproject.toml", PYTHON_ROOT),
+            ("uv.lock", "# placeholder\n"),
+        ]);
+        let repo = repository(&files, "feat: add", &["crates/a/change"]);
+
+        let printed = bump(repo.path(), &[]);
+
+        assert!(printed.contains("Cargo.lock"), "{printed}");
+        assert!(!printed.contains("uv.lock"), "{package}: {printed}");
+    }
 }
