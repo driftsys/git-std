@@ -113,7 +113,7 @@ pub(super) fn build(root: &Path, options: &TagOptions, plan: &mut TagPlan) -> Re
         .map_err(|e| refuse(e.to_string()))?;
     let packages = config.resolved_packages(snapshot.path());
     for package in &packages {
-        snapshot::safe_path(&package.path)?;
+        snapshot::configured_path(&package.path)?;
     }
     require(
         config.monorepo || options.packages.is_empty(),
