@@ -8,6 +8,7 @@ mod mutate;
 mod query;
 mod tag;
 
+pub use cmd::GitError;
 pub use mutate::{
     CommitFlags, branch_exists, checkout_branch, commit_with_flags, create_annotated_tag,
     create_branch, create_commit, create_signed_commit, create_signed_tag, first_tag_on_remote,
@@ -19,5 +20,7 @@ pub use query::{
     repo_name_from_remote, resolve_rev, short_status, staged_diff, staged_files, tracked_files,
     walk_commits, walk_commits_for_path, walk_range,
 };
-pub use tag::{collect_tags, find_latest_calver_tag, find_latest_version_tag};
+pub use tag::{
+    collect_tags, find_latest_calver_tag, highest_version_tag, retain_releases, tags_in_history,
+};
 pub(crate) mod release_refs;

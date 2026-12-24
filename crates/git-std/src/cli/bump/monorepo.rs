@@ -17,7 +17,8 @@ use crate::ui;
 use super::BumpOptions;
 use super::current_version::package_version;
 use super::error::{
-    git_failure, lifecycle_failure, machine_or_human_error, read_changelog, version_file_failure,
+    git_failure, lifecycle_failure, machine_or_human_error, read_changelog, refuse_existing_tag,
+    version_file_failure,
 };
 use super::lifecycle::run_lifecycle_hook;
 use super::monorepo_options::refused_level;
@@ -367,12 +368,22 @@ pub(super) fn plan_monorepo_bump(
     let tag_template = &config.versioning.tag_template;
 
     // Collect all tags once to avoid O(n) git subprocess calls.
-    let all_tags = match git::collect_tags(&workdir) {
-        Ok(t) => t,
+    let tags =
+        git::collect_tags(&workdir).and_then(|tags| Ok((tags, git::tags_in_history(&workdir)?)));
+    let (mut all_tags, history) = match tags {
+        Ok(tags) => tags,
         Err(e) => {
             return git_failure(opts, format!("cannot read tags: {e}"));
         }
     };
+    for pkg in &all_packages {
+        if resolve_scheme(pkg, &config.scheme) != Scheme::Calver {
+            let prefix = build_tag_name(tag_template, &pkg.name, "");
+            git::retain_releases(&mut all_tags, &history, &prefix, || {
+                package_version(&workdir, pkg, config)
+            });
+        }
+    }
 
     // A level applies only to a package that has a release.
     let untagged = packages
@@ -384,7 +395,7 @@ pub(super) fn plan_monorepo_bump(
             "GITSTD-INVALID-ARGUMENT",
             format!(
                 "--release-as cannot be used for the first release of a package: \
-                 '{}' has no release tag",
+                 '{}' has no release tag on this branch",
                 pkg.name
             ),
             2,
@@ -439,6 +450,12 @@ pub(super) fn plan_monorepo_bump(
             print_skipped(NOTHING_TO_BUMP);
         }
         return 0;
+    }
+
+    let root_tag = root_plan.iter().map(|plan| plan.tag.as_str());
+    let package_tags = package_plans.iter().map(|plan| plan.tag_name.as_str());
+    if let Err(code) = refuse_existing_tag(dir, opts, root_tag.chain(package_tags)) {
+        return code;
     }
 
     // Find a changelog that cannot be read before the bump changes anything.

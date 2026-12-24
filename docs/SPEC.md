@@ -385,8 +385,15 @@ changelog, commit, and tag.
 
 **Algorithm:**
 
-1. Find the latest version tag matching `<tag_prefix><semver>` (default `v*`).
-   Without such a tag, the current version is the highest semver version in the
+1. Find the highest version tag matching `<tag_prefix><semver>` (default `v*`)
+   in the history of `HEAD`. So a stable branch continues its own versions. A tag
+   outside the history counts only if its version is not higher than the version
+   in the version files of step 7, for example after a squash merge of a tagged
+   release branch or in a shallow clone. If no tag counts and the version files
+   contain no version or `0.0.0`, the highest tag of the repository is used. With
+   calver, the newest tag of the repository is used.
+
+   If no tag is found, the current version is the highest semver version in the
    version files of step 7, or `0.0.0` if they contain none. With calver, the
    version files do not count.
 2. Collect all commits between that tag and `HEAD`, or all commits without a tag.
@@ -433,7 +440,12 @@ changelog, commit, and tag.
    To release anyway (e.g. for a docs-only change), force a bump level
    explicitly: `git std bump --release-as patch` (also accepts `minor`
    or `major`). In monorepo mode, add `--package <name>`.
-6. Compute the new version string.
+6. Compute the new version string. If its tag already exists,
+   for example on another branch, stop with exit code `2`
+   before any change, also with `--dry-run`. To continue after
+   that version, commit it in the version files first, or
+   choose another one with `--release-as`. This check is not
+   made with `--release-as` and `--no-tag` or `--no-commit`.
 7. Update all version files:
    a. Auto-detected built-in files (see §2.3.1).
    b. Custom files from `.git-std.toml`
@@ -718,7 +730,8 @@ version bump.
 1. Collect all tags once.
 2. For each package:
    a. Find the latest tag matching `tag_template` for
-   that package name.
+   that package name, with the rule of section 2.3 for
+   tags outside the history.
    b. Walk commits between that tag and HEAD, filtered
    by the package path (`git log --first-parent -- {path}`).
    c. Parse conventional commits and determine bump
@@ -1473,7 +1486,9 @@ git std version --format json    # all fields as JSON
 ```
 
 Output is always to stdout. No `v` prefix — the command outputs a version
-**value**, not a git tag name.
+**value**, not a git tag name. The version is the one of the latest release of
+the branch, with the rule of section 2.3 for tags outside the history. With
+calver, it is the one of the newest tag of the repository.
 
 #### Flags
 

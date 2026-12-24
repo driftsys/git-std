@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use crate::app::OutputFormat;
+use crate::cli::bump::latest_release;
 use crate::config::{self, ProjectConfig, Scheme, ScopesConfig};
 use crate::git;
 use crate::git::workdir;
@@ -219,7 +220,7 @@ fn build_project_info(root: &Path, cfg: &ProjectConfig) -> ProjectInfo {
     let branch = git::current_branch(root).unwrap_or_default();
     let on_stable_branch = STABLE_BRANCHES.contains(&branch.as_str());
 
-    let (tag_is_stable, tag_detail) = match git::find_latest_version_tag(root, &tag_prefix) {
+    let (tag_is_stable, tag_detail) = match latest_release(root, cfg) {
         Ok(Some((_, ver))) => {
             let stable = ver.pre.is_empty();
             let detail = if stable {

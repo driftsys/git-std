@@ -3,7 +3,7 @@ use std::path::Path;
 use crate::app::OutputFormat;
 use crate::contract::{Diagnostic, print_json_error, print_json_error_with_exit};
 use crate::ecosystem::VersionFileFailure;
-use crate::ui;
+use crate::{git, ui};
 
 use super::BumpOptions;
 
@@ -29,6 +29,32 @@ pub(super) fn machine_or_human_error(
 /// Report a failed Git operation and return the exit code.
 pub(super) fn git_failure(opts: &BumpOptions, message: impl Into<String>) -> i32 {
     machine_or_human_error(opts, "GITSTD-GIT-OPERATION", message, 2)
+}
+
+/// Report a version whose tag exists already, for example on another branch, and
+/// return the exit code. Not with `--release-as` if the bump creates no tag.
+pub(super) fn refuse_existing_tag<'a>(
+    dir: &Path,
+    opts: &BumpOptions,
+    names: impl IntoIterator<Item = &'a str>,
+) -> Result<(), i32> {
+    if opts.release_as.is_some() && (opts.no_tag || opts.no_commit) {
+        return Ok(());
+    }
+    let tags = git::collect_tags(dir).map_err(|error| git_failure(opts, error.to_string()))?;
+    for name in names {
+        if tags.iter().any(|(_, tag)| tag == name) {
+            let advice = if opts.stable.is_some() {
+                ""
+            } else {
+                " (to continue after it, commit this version in the version files first)"
+            };
+            let message =
+                format!("tag '{name}' already exists, so this version is already released{advice}");
+            return Err(machine_or_human_error(opts, "GITSTD-BUMP-PLAN", message, 2));
+        }
+    }
+    Ok(())
 }
 
 /// The content of the changelog in `path`, which is empty if the file does not

@@ -15,6 +15,8 @@ mod stable_config;
 mod version_facts;
 mod version_files;
 
+pub(in crate::cli) use current_version::latest_release;
+
 use std::io::IsTerminal;
 
 use crate::app::OutputFormat;

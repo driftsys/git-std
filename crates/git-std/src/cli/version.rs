@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use crate::app::OutputFormat;
+use crate::cli::bump::latest_release;
 use crate::config::{ProjectConfig, Scheme};
 use crate::contract::{ContractMetadata, Diagnostic, print_json_error};
 use crate::git;
@@ -41,12 +42,14 @@ pub fn run(config: &ProjectConfig, opts: &VersionOptions) -> i32 {
 // ---------------------------------------------------------------------------
 
 fn run_semver(config: &ProjectConfig, opts: &VersionOptions, dir: &Path) -> i32 {
-    let tag_prefix = &config.versioning.tag_prefix;
-
-    let current = match git::find_latest_version_tag(dir, tag_prefix) {
+    let current = match latest_release(dir, config) {
         Ok(Some((oid, ver))) => (oid, ver),
         Ok(None) => {
-            return print_error(opts, "GITSTD-VERSION-NO-TAG", "no version tag found");
+            return print_error(
+                opts,
+                "GITSTD-VERSION-NO-TAG",
+                "no version tag found for this branch",
+            );
         }
         Err(e) => {
             return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string());

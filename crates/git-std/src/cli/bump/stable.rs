@@ -5,8 +5,8 @@ use crate::git;
 use crate::ui;
 
 use super::apply::finalize_bump;
-use super::current_version::project_version;
-use super::error::read_changelog;
+use super::current_version::{latest_release, project_version};
+use super::error::{read_changelog, refuse_existing_tag};
 use super::stable_config::with_patch_scheme;
 use super::{BumpOptions, FinalizeContext};
 
@@ -23,7 +23,7 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
 
     let tag_prefix = &config.versioning.tag_prefix;
 
-    let current_version = match git::find_latest_version_tag(dir, tag_prefix) {
+    let current_version = match latest_release(dir, config) {
         Ok(Some((oid, ver))) => Some((oid, ver)),
         Ok(None) => None,
         Err(e) => {
@@ -88,7 +88,11 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
         }
     };
 
-    // The later bump of the original branch needs this file.
+    // The later bump of the original branch needs this version and this file.
+    let tag_name = format!("{tag_prefix}{new_version}");
+    if let Err(code) = refuse_existing_tag(dir, opts, [tag_name.as_str()]) {
+        return code;
+    }
     if !opts.skip_changelog
         && let Err(code) = read_changelog(opts, &workdir, &workdir.join("CHANGELOG.md"))
     {
