@@ -906,13 +906,15 @@ using `standard-changelog`.
 **Behaviour:**
 
 1. Read section mapping from `.git-std.toml`
-   `[changelog.sections]`. Falls back to defaults
-   if absent.
+   `[changelog.sections]`. A package can have its own in
+   `[packages.changelog.sections]`. Falls back to defaults
+   if both are absent.
 2. Parse commits in the requested range as conventional commits.
 3. Group commits by type → changelog section. Hidden types excluded. The
-   sections have the order of the section mapping in `.git-std.toml`. A bump
-   uses the mapping of a package if it has its own. Types with the same section
-   title share one section, at the first of these types.
+   sections have the order of the section mapping in `.git-std.toml`. Types with
+   the same section title share one section, at the first of these types. In
+   monorepo mode, the changelog of a package uses the settings in its
+   `[packages.changelog]`, and the root settings for those that it does not set.
 4. Render as CommonMark with reference-style links.
 5. Print to stdout (default) or write to file when `-w` is given.
 

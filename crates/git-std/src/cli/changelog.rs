@@ -38,7 +38,7 @@ pub fn run(
             ui::error("--package requires monorepo = true");
             return 1;
         }
-        return run_package_changelog(dir, project_config, config, &host, opts, pkg_name);
+        return run_package_changelog(dir, project_config, &host, opts, pkg_name);
     }
 
     // Full mode in monorepo generates root + all per-package changelogs.
@@ -382,11 +382,11 @@ fn one_tag_per_commit(tags: Vec<(String, String)>, tag_prefix: &str) -> Vec<(Str
 
 // ── Per-package changelog ──────────────────────────────────────────
 
-/// Generate changelog for a single package using path-filtered commits.
+/// Generate changelog for a single package using path-filtered commits and the
+/// changelog settings of the package.
 fn run_package_changelog(
     dir: &std::path::Path,
     project_config: &ProjectConfig,
-    config: &ChangelogConfig,
     host: &RepoHost,
     opts: &ChangelogOptions,
     pkg_name: &str,
@@ -407,6 +407,7 @@ fn run_package_changelog(
             return 1;
         }
     };
+    let config = &project_config.to_package_changelog_config(pkg.changelog.as_ref());
 
     let head_oid = match git::head_oid(dir) {
         Ok(oid) => oid,
@@ -520,7 +521,7 @@ fn run_full_monorepo(
             tag_template: opts.tag_template.clone(),
             tag_prefix: opts.tag_prefix.clone(),
         };
-        let code = run_package_changelog(dir, project_config, config, host, &pkg_opts, &pkg.name);
+        let code = run_package_changelog(dir, project_config, host, &pkg_opts, &pkg.name);
         if code != 0 {
             return code;
         }
