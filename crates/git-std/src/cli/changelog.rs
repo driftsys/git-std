@@ -440,7 +440,8 @@ fn run_package_changelog(
         .map(|(oid, name)| (oid.clone(), name.clone()));
 
     let tag_oid = latest_tag.as_ref().map(|(oid, _)| oid.as_str());
-    let commits = match git::walk_commits_for_path(dir, &head_oid, tag_oid, &[&pkg.path]) {
+    // The path of the package is relative to the root of the work tree.
+    let commits = match git::walk_commits_for_path(&workdir, &head_oid, tag_oid, &[&pkg.path]) {
         Ok(c) => c,
         Err(e) => {
             ui::error(&format!("cannot walk commits: {e}"));

@@ -136,7 +136,7 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
         return 1;
     }
 
-    if let Err(e) = git::stage_files(dir, &[".git-std.toml"]) {
+    if let Err(e) = git::stage_files(&workdir, &[".git-std.toml"]) {
         ui::error(&format!("cannot stage files: {e}"));
         return 1;
     }

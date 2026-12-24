@@ -568,6 +568,7 @@ fn check_validates_commit_with_trailers() {
     Command::cargo_bin("git-std")
         .unwrap()
         .args(["lint", msg])
+        .current_dir(std::env::temp_dir())
         .assert()
         .success();
 }
