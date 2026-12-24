@@ -1,6 +1,7 @@
 //! Mutable git operations implemented via `git` CLI subprocess calls.
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use super::cmd::{GitError, git, git_ok, git_success};
 
@@ -143,8 +144,52 @@ pub fn checkout_branch(dir: &Path, name: &str) -> Result<(), GitError> {
 
 /// Push the current branch and its tags to the given remote with `--follow-tags`.
 /// The remote accepts all of them or none.
+///
+/// `--follow-tags` leaves out a tag that the remote already has, without an
+/// error: see [`first_tag_on_remote`]. The tags are not refspecs of the push,
+/// because Git would also use these refspecs for submodules.
 pub fn push_follow_tags(dir: &Path, remote: &str) -> Result<(), GitError> {
     git_ok(dir, &["push", "--atomic", "--follow-tags", remote, "HEAD"])
+}
+
+/// The first of `tags` that a push to `remote` would leave out or reject, because
+/// a push URL already has it on another object.
+///
+/// A dry run of the push gives the answer, so that Git uses the same URLs,
+/// settings and access rights as in the push.
+pub fn first_tag_on_remote<'a>(
+    dir: &Path,
+    remote: &str,
+    tags: &[&'a str],
+) -> Result<Option<&'a str>, GitError> {
+    let refspecs: Vec<String> = tags
+        .iter()
+        .map(|tag| format!("refs/tags/{tag}:refs/tags/{tag}"))
+        .collect();
+    let output = Command::new("git")
+        .current_dir(dir)
+        .args(["push", "--dry-run", "--porcelain", "--no-verify"])
+        .args(["--no-follow-tags", "--recurse-submodules=no", remote])
+        .args(&refspecs)
+        .output()
+        .map_err(|e| GitError {
+            message: format!("failed to run git: {e}"),
+        })?;
+    // One line for each ref: a flag, the refspec and a summary.
+    let report = String::from_utf8_lossy(&output.stdout);
+    let is_rejected = |refspec: &str| {
+        let start = format!("!\t{refspec}\t");
+        report.lines().any(|line| line.starts_with(&start))
+    };
+    let mut names = tags.iter().zip(&refspecs);
+    if let Some((tag, _)) = names.find(|(_, refspec)| is_rejected(refspec)) {
+        return Ok(Some(tag));
+    }
+    if !output.status.success() {
+        let message = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(GitError { message });
+    }
+    Ok(None)
 }
 
 #[cfg(test)]

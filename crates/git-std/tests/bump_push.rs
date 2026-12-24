@@ -1,91 +1,9 @@
 //! `git std bump --push`, with one package and in monorepo mode.
 
-use std::path::{Path, PathBuf};
-use std::process::Output;
+mod bump_push_support;
 
+use bump_push_support::{Fixture, MODES, bump, fixture, git, stderr};
 use serde_json::Value;
-
-/// Make Git ignore the configuration of the user and of the system.
-const NO_USER_CONFIG: [(&str, &str); 2] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
-];
-
-/// The configuration of each mode, and the tags that a bump creates.
-const MODES: [(&str, &str); 2] = [
-    ("", "v1.1.0\n"),
-    (
-        "monorepo = true\n[[packages]]\nname = \"a\"\npath = \"a\"\n",
-        "a@1.1.0\nv1.1.0\n",
-    ),
-];
-
-fn git(path: &Path, args: &[&str]) -> String {
-    let output = std::process::Command::new("git")
-        .args(args)
-        .envs(NO_USER_CONFIG)
-        .current_dir(path)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "git {args:?}: {output:?}");
-    String::from_utf8(output.stdout).unwrap()
-}
-
-struct Fixture {
-    _dir: tempfile::TempDir,
-    repo: PathBuf,
-    remote: PathBuf,
-}
-
-/// A repository at version 1.0.0 with one new commit, and a bare repository as
-/// the remotes `origin` and `other`. The `post-bump` hook writes the tags of the
-/// remote to a file.
-fn fixture(config: &str) -> Fixture {
-    let dir = tempfile::tempdir().unwrap();
-    let (repo, remote) = (dir.path().join("repo"), dir.path().join("remote.git"));
-    std::fs::create_dir_all(repo.join("a")).unwrap();
-    std::fs::create_dir(repo.join(".githooks")).unwrap();
-    std::fs::create_dir(&remote).unwrap();
-    git(&remote, &["init", "--quiet", "--bare"]);
-    git(&repo, &["init", "--quiet", "--initial-branch=main"]);
-    git(&repo, &["config", "user.name", "Test"]);
-    git(&repo, &["config", "user.email", "test@test.com"]);
-    git(&repo, &["config", "core.excludesFile", "/dev/null"]);
-    for name in ["origin", "other"] {
-        git(&repo, &["remote", "add", name, "../remote.git"]);
-    }
-    std::fs::write(repo.join(".git-std.toml"), config).unwrap();
-    std::fs::write(repo.join("a/file"), "old\n").unwrap();
-    let hook = "git ls-remote --tags --refs origin > .git/tags-at-post-bump\n";
-    std::fs::write(repo.join(".githooks/post-bump.hooks"), hook).unwrap();
-    git(&repo, &["add", "."]);
-    git(&repo, &["commit", "--quiet", "-m", "chore: initialize"]);
-    git(&repo, &["tag", "v1.0.0"]);
-    git(&repo, &["tag", "a@1.0.0"]);
-    std::fs::write(repo.join("a/file"), "new\n").unwrap();
-    git(&repo, &["commit", "--quiet", "--all", "-m", "feat: add"]);
-    Fixture {
-        _dir: dir,
-        repo,
-        remote,
-    }
-}
-
-fn bump(repo: &Path, args: &[&str]) -> Output {
-    assert_cmd::Command::cargo_bin("git-std")
-        .unwrap()
-        .arg("bump")
-        .args(args)
-        .envs(NO_USER_CONFIG)
-        .env_remove("GIT_STD_SKIP_HOOKS")
-        .current_dir(repo)
-        .output()
-        .unwrap()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
-}
 
 #[test]
 fn push_sends_the_release_commit_and_its_tags_before_post_bump() {
@@ -167,7 +85,11 @@ fn a_remote_that_refuses_the_branch_or_a_tag_gets_nothing() {
     use std::os::unix::fs::PermissionsExt;
 
     for (config, tags) in MODES {
-        for refused in ["refs/heads/*", "refs/tags/v*"] {
+        let mut patterns = vec!["refs/heads/*", "refs/tags/v*"];
+        if tags.contains("a@") {
+            patterns.push("refs/tags/a@*");
+        }
+        for refused in patterns {
             let Fixture { repo, remote, .. } = &fixture(config);
             let hook = remote.join("hooks/update");
             std::fs::create_dir_all(remote.join("hooks")).unwrap();
@@ -178,17 +100,23 @@ fn a_remote_that_refuses_the_branch_or_a_tag_gets_nothing() {
             let output = bump(repo, &["--push"]);
 
             assert_eq!(output.status.code(), Some(2), "{refused}: {output:?}");
-            assert!(stderr(&output).contains("cannot push to origin: "));
+            let text = stderr(&output);
+            assert!(text.contains("cannot push to origin: "), "{text}");
             assert_eq!(git(remote, &["for-each-ref"]), "", "{refused}");
             assert_eq!(git(repo, &["tag", "--points-at", "HEAD"]), tags);
         }
     }
 }
 
+/// The remote already has the commit of `old`, but not the tag. The tag `other`
+/// is not in the history of the branch, so it is not sent.
 #[test]
 fn push_sends_older_annotated_tags_too() {
     let Fixture { repo, remote, .. } = &fixture("");
     git(repo, &["tag", "-a", "-m", "old", "old", "HEAD~1"]);
+    let tree = git(repo, &["rev-parse", "HEAD^{tree}"]);
+    let other = git(repo, &["commit-tree", tree.trim(), "-m", "feat: other"]);
+    git(repo, &["tag", "-a", "-m", "other", "other", other.trim()]);
     git(repo, &["push", "--quiet", "origin", "main"]);
 
     let output = bump(repo, &["--push"]);
@@ -325,4 +253,35 @@ fn a_failed_push_is_an_error_and_keeps_the_release() {
             assert!(!repo.join(".git/tags-at-post-bump").exists());
         }
     }
+}
+
+/// Git then runs the push in the submodule too, which has no release tag.
+#[test]
+fn a_submodule_is_pushed_on_demand() {
+    let Fixture { _dir, repo, remote } = &fixture("");
+    let sub_remote = _dir.path().join("sub.git");
+    let local = ["-c", "protocol.file.allow=always"];
+    git(repo, &["push", "--quiet", "origin", "main"]);
+    let source = ["clone", "--quiet", "--bare", "../remote.git", "../sub.git"];
+    git(repo, &[&local[..], &source].concat());
+    git(&sub_remote, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+    let add = ["submodule", "--quiet", "add", "../sub.git", "sub"];
+    git(repo, &[&local[..], &add].concat());
+    let sub = repo.join("sub");
+    git(&sub, &["config", "user.name", "Test"]);
+    git(&sub, &["config", "user.email", "test@test.com"]);
+    git(
+        &sub,
+        &["commit", "--quiet", "--allow-empty", "-m", "feat: sub"],
+    );
+    git(repo, &["add", "."]);
+    git(repo, &["commit", "--quiet", "-m", "feat: add sub"]);
+    git(repo, &["config", "push.recurseSubmodules", "on-demand"]);
+
+    let output = bump(repo, &["--push"]);
+
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(git(remote, &["tag"]), "v1.1.0\n");
+    let head = git(&sub, &["rev-parse", "HEAD"]);
+    assert_eq!(git(&sub_remote, &["rev-parse", "main"]), head);
 }

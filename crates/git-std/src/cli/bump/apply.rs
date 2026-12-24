@@ -349,7 +349,7 @@ pub(super) fn finalize_bump(
         }
     }
 
-    if let Err(code) = push_release(dir, opts) {
+    if let Err(code) = push_release(dir, opts, &[&format!("{tag_prefix}{new_version}")]) {
         return code;
     }
 

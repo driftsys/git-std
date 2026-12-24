@@ -498,8 +498,9 @@ diagnostic codes in monorepo mode.
 
 **Push:** with `--push`, the remote gets the branch and the tags, or nothing. If
 the remote rejects one of them, or does not support atomic pushes, the bump ends
-with exit code `2`. The local release commit and tags stay. This also holds in
-monorepo mode.
+with exit code `2`. If the remote already has one of the release tags on another
+object, the bump ends with exit code `2` before the push. The local release
+commit and tags stay. This also holds in monorepo mode.
 
 **Output:**
 
