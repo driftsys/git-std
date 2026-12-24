@@ -11,6 +11,7 @@ mod plan;
 mod push;
 mod result;
 mod stable;
+mod stable_config;
 mod version_facts;
 mod version_files;
 

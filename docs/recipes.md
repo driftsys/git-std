@@ -122,7 +122,8 @@ git std bump --stable
 
 This creates a `stable/v2.3` branch where only patch bumps
 are allowed. Breaking changes are rejected unless `--force`
-is used.
+is used. In a monorepo, a package with `scheme = "calver"`
+keeps its date-based versions.
 
 ```bash
 # On stable/v2.3 — cherry-pick a fix, then:

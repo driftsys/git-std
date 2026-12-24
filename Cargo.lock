@@ -568,6 +568,7 @@ dependencies = [
  "standard-version",
  "tempfile",
  "toml",
+ "toml_edit",
  "yaml-rust2",
  "yansi",
 ]

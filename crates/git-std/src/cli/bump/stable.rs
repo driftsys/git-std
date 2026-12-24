@@ -7,6 +7,7 @@ use crate::ui;
 use super::apply::finalize_bump;
 use super::current_version::project_version;
 use super::error::read_changelog;
+use super::stable_config::with_patch_scheme;
 use super::{BumpOptions, FinalizeContext};
 
 /// Run the bump subcommand in stable-branch mode.
@@ -95,17 +96,23 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
     }
 
     let config_path = workdir.join(".git-std.toml");
-    let config_content = if config_path.exists() {
-        let existing = match std::fs::read_to_string(&config_path) {
+    let existing = if config_path.exists() {
+        match std::fs::read_to_string(&config_path) {
             Ok(content) => content,
             Err(e) => {
                 ui::error(&format!("cannot read .git-std.toml: {e}"));
                 return 1;
             }
-        };
-        update_scheme_in_config(&existing, "patch")
+        }
     } else {
-        "[versioning]\nscheme = \"patch\"\n".to_string()
+        String::new()
+    };
+    let config_content = match with_patch_scheme(&existing) {
+        Ok(content) => content,
+        Err(e) => {
+            ui::error(&format!("cannot parse .git-std.toml: {e}"));
+            return 1;
+        }
     };
 
     if opts.dry_run {
@@ -162,7 +169,12 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
         cur_ver.major, cur_ver.minor
     );
 
-    if let Err(e) = git::create_commit(dir, &stabilize_msg) {
+    let flags = git::CommitFlags {
+        // The configuration can have the patch scheme already.
+        allow_empty: true,
+        ..Default::default()
+    };
+    if let Err(e) = git::commit_with_flags(dir, &stabilize_msg, &flags) {
         ui::error(&format!("cannot create commit: {e}"));
         return 1;
     }
@@ -222,67 +234,4 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
     ui::blank();
 
     0
-}
-
-/// Update or add `scheme = "patch"` in a `.git-std.toml` config string.
-pub(super) fn update_scheme_in_config(existing: &str, scheme: &str) -> String {
-    let mut result = String::new();
-    let mut found_scheme = false;
-    let mut in_versioning = false;
-    let mut has_versioning = false;
-
-    for line in existing.lines() {
-        let trimmed = line.trim();
-
-        if trimmed.starts_with('[') {
-            if trimmed == "[versioning]" {
-                has_versioning = true;
-                in_versioning = true;
-            } else {
-                in_versioning = false;
-            }
-        }
-
-        if is_scheme_key(trimmed) && !in_versioning {
-            result.push_str(&format!("scheme = \"{scheme}\"\n"));
-            found_scheme = true;
-            continue;
-        }
-
-        if in_versioning && is_scheme_key(trimmed) {
-            result.push_str(&format!("scheme = \"{scheme}\"\n"));
-            found_scheme = true;
-            continue;
-        }
-
-        result.push_str(line);
-        result.push('\n');
-    }
-
-    if !found_scheme {
-        if has_versioning {
-            let mut new_result = String::new();
-            for line in result.lines() {
-                new_result.push_str(line);
-                new_result.push('\n');
-                if line.trim() == "[versioning]" {
-                    new_result.push_str(&format!("scheme = \"{scheme}\"\n"));
-                }
-            }
-            return new_result;
-        }
-        result.insert_str(0, &format!("scheme = \"{scheme}\"\n"));
-    }
-
-    result
-}
-
-/// Check if a trimmed TOML line is exactly the `scheme` key (not `scheme_other`, etc.).
-fn is_scheme_key(trimmed: &str) -> bool {
-    if let Some(rest) = trimmed.strip_prefix("scheme") {
-        let rest = rest.trim_start();
-        rest.starts_with('=')
-    } else {
-        false
-    }
 }
