@@ -153,6 +153,13 @@ fn the_version_file_of_a_repository_with_one_package() {
 }
 
 #[test]
+fn a_plain_version_file_next_to_a_manifest() {
+    let config = (".git-std.toml", "monorepo = false\n");
+    let files = [config, ("Cargo.toml", CARGO_A), ("VERSION", "1.0.0\n")];
+    assert_stops(&files, "VERSION");
+}
+
+#[test]
 fn a_custom_version_file() {
     let config = "[[version_files]]\npath = \"app.txt\"\nregex = 'app (\\S+)'\n";
     let files = [(".git-std.toml", config), ("app.txt", "app 1.0.0\n")];

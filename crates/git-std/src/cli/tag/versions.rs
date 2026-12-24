@@ -134,10 +134,13 @@ pub(super) fn check(
 ) -> Result<String> {
     let custom = check_custom(root, expected, configs, None)?;
     let structural = super::manifests::validate(root, expected, is_monorepo)?;
+    let is_plain_configured = crate::ecosystem::is_plain_file_configured(&custom);
     let observed: Vec<_> = standard_version::detect_version_files(root, &custom)
         .map_err(|e| refuse(e.to_string()))?
         .into_iter()
         .filter(|file| !structural.paths.contains(&file.path))
+        // `check_custom` checked a configured file with its own pattern.
+        .filter(|file| !is_plain_configured || file.path != root.join("VERSION"))
         .collect();
     for file in &observed {
         let version = if file.name == "pubspec.yaml" {
