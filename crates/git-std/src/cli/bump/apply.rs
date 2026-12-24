@@ -10,6 +10,7 @@ use crate::ui;
 
 use super::error::{lifecycle_failure, machine_or_human_error, plan_diverged};
 use super::lifecycle::run_lifecycle_hook;
+use super::push::{print_planned_push, push_release, push_target};
 use super::result::{BumpResultJson, UpdatedFileJson};
 use super::version_facts::collect_version_facts;
 use super::{BumpOptions, FinalizeContext};
@@ -129,11 +130,7 @@ pub(super) fn finalize_bump(
                 } else {
                     None
                 },
-                pushed_to: if !opts.no_commit && !opts.no_tag {
-                    opts.push.clone()
-                } else {
-                    None
-                },
+                pushed_to: push_target(opts).map(String::from),
                 version_observations: facts.observations,
                 version_mismatches: facts.mismatches,
                 commit_oid: None,
@@ -174,15 +171,7 @@ pub(super) fn finalize_bump(
             ui::info(&format!("Would tag:    {tag_prefix}{new_version}"));
         }
 
-        if let Some(remote) = &opts.push {
-            if !opts.no_commit && !opts.no_tag {
-                ui::info(&format!("Would push to {remote}"));
-            } else {
-                ui::warning(&format!(
-                    "Would skip push to {remote}: incompatible with --no-commit or --no-tag"
-                ));
-            }
-        }
+        print_planned_push(opts);
 
         ui::blank();
         return 0;
@@ -355,22 +344,8 @@ pub(super) fn finalize_bump(
         }
     }
 
-    // Push commit and tags to remote.
-    // Skipped (with a warning) when --no-commit or --no-tag is set, because
-    // --follow-tags degenerates to a plain branch push when there is no tag.
-    if let Some(remote) = &opts.push {
-        if opts.no_commit || opts.no_tag {
-            ui::warning("--push skipped: incompatible with --no-commit or --no-tag");
-        } else if let Err(e) = git::push_follow_tags(dir, remote) {
-            return machine_or_human_error(
-                opts,
-                "GITSTD-GIT-OPERATION",
-                format!("cannot push to {remote}: {e}"),
-                2,
-            );
-        } else if opts.format != OutputFormat::Json {
-            ui::info(&format!("Pushed to {remote}"));
-        }
+    if let Err(code) = push_release(dir, opts) {
+        return code;
     }
 
     // post-bump hook: runs after commit+tag are created (and after push if --push).
@@ -415,11 +390,7 @@ pub(super) fn finalize_bump(
             synced_locks: synced_locks.clone(),
             changelog: has_changelog,
             commit: commit_msg,
-            pushed_to: if !opts.no_commit && !opts.no_tag {
-                opts.push.clone()
-            } else {
-                None
-            },
+            pushed_to: push_target(opts).map(String::from),
             version_observations: facts.observations,
             version_mismatches: facts.mismatches,
             commit_oid: (!opts.no_commit).then(|| git::head_oid(dir).ok()).flatten(),

@@ -7,6 +7,7 @@ pub(crate) mod monorepo;
 mod monorepo_options;
 mod monorepo_root;
 mod plan;
+mod push;
 mod result;
 mod stable;
 mod version_facts;

@@ -21,6 +21,7 @@ use super::lifecycle::run_lifecycle_hook;
 use super::monorepo_options::package_without_level;
 use super::monorepo_root::{RootPlan, plan_root};
 use super::plan::parse_release_level;
+use super::push::{print_planned_push, push_release, push_target};
 
 /// A per-package bump plan entry.
 pub(crate) struct PackageBumpPlan {
@@ -71,6 +72,8 @@ struct MonorepoPlanJson {
     #[serde(skip_serializing_if = "Option::is_none")]
     root_tag: Option<String>,
     packages: Vec<PackagePlanJson>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pushed_to: Option<String>,
     dry_run: bool,
 }
 
@@ -414,13 +417,13 @@ pub(super) fn plan_monorepo_bump(
 
     if opts.dry_run {
         if opts.format == OutputFormat::Json {
-            print_plan_json(&root_plan, &package_plans);
+            print_plan_json(&root_plan, &package_plans, opts);
         } else {
             print_plan_text(
                 &root_plan,
                 &package_plans,
                 &config.versioning.tag_prefix,
-                opts.release_as.as_deref(),
+                opts,
             );
         }
         return 0;
@@ -567,6 +570,8 @@ struct MonorepoBumpResultJson {
     changelog: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     commit: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pushed_to: Option<String>,
     dry_run: bool,
 }
 
@@ -574,7 +579,7 @@ struct MonorepoBumpResultJson {
 /// create a single commit, and apply multiple tags.
 ///
 /// Each lifecycle hook runs once for the whole bump, at the same point as in a
-/// single-package bump, except that there is no push before `post-bump`.
+/// single-package bump.
 fn finalize_monorepo_bump(
     dir: &Path,
     workdir: &Path,
@@ -628,6 +633,10 @@ fn finalize_monorepo_bump(
         &all_modified,
         &all_synced_locks,
     ) {
+        return code;
+    }
+
+    if let Err(code) = push_release(dir, opts) {
         return code;
     }
 
@@ -890,7 +899,7 @@ fn commit_and_tag(
     Ok(())
 }
 
-/// Emit the final result as JSON or a push hint.
+/// Emit the final result as JSON, or a push hint if `--push` is not given.
 fn emit_result(
     opts: &BumpOptions,
     root_plan: &Option<RootPlan>,
@@ -929,6 +938,7 @@ fn emit_result(
             synced_locks: all_synced_locks,
             changelog: !opts.skip_changelog,
             commit: commit_msg,
+            pushed_to: push_target(opts).map(String::from),
             dry_run: false,
         };
         println!(
@@ -937,7 +947,9 @@ fn emit_result(
         );
     } else {
         ui::blank();
-        ui::info("Push with: git push --follow-tags");
+        if opts.push.is_none() {
+            ui::info("Push with: git push --follow-tags");
+        }
         ui::blank();
     }
 }
@@ -961,7 +973,7 @@ fn print_plan_text(
     root_plan: &Option<RootPlan>,
     package_plans: &[PackageBumpPlan],
     tag_prefix: &str,
-    forced_level: Option<&str>,
+    opts: &BumpOptions,
 ) {
     ui::blank();
 
@@ -987,7 +999,7 @@ fn print_plan_text(
                 .as_ref()
                 .and_then(|v| semver::Version::parse(v).ok())
                 .is_none_or(|v| v.major == 0);
-            let reason = match (&plan.cascade_from, forced_level) {
+            let reason = match (&plan.cascade_from, opts.release_as.as_deref()) {
                 (Some(source), _) => format!("patch — dependency cascade from {source}"),
                 (None, Some(level)) => format!("forced {}", level.to_ascii_lowercase()),
                 (None, None) => bump_reason(plan.bump_level, is_pre1).to_string(),
@@ -1007,11 +1019,20 @@ fn print_plan_text(
         }
     }
 
+    if opts.push.is_some() {
+        ui::blank();
+        print_planned_push(opts);
+    }
+
     ui::blank();
 }
 
 /// Print the monorepo bump plan as JSON.
-fn print_plan_json(root_plan: &Option<RootPlan>, package_plans: &[PackageBumpPlan]) {
+fn print_plan_json(
+    root_plan: &Option<RootPlan>,
+    package_plans: &[PackageBumpPlan],
+    opts: &BumpOptions,
+) {
     let result = MonorepoPlanJson {
         metadata: ContractMetadata::current(),
         status: "planned",
@@ -1031,6 +1052,7 @@ fn print_plan_json(root_plan: &Option<RootPlan>, package_plans: &[PackageBumpPla
                 cascade_from: p.cascade_from.clone(),
             })
             .collect(),
+        pushed_to: push_target(opts).map(String::from),
         dry_run: true,
     };
     println!(

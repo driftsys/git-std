@@ -726,8 +726,9 @@ named packages are bumped.
    (without `v{root}` if the root gets no new version).
 8. Multiple tags: root `v{version}` + per-package tags
    from `tag_template` (default `{name}@{version}`).
-9. Run the `post-bump` hook. Monorepo mode does not push, also
-   with `--push`: the commit and the tags are only local.
+9. With `--push`, push the commit and its tags. Skipped with a
+   warning if `--no-commit` or `--no-tag` is given.
+10. Run the `post-bump` hook.
 
 **Flags:**
 
@@ -749,7 +750,7 @@ change. The table is for a bump without `--stable`. A bump with
 | `--first-major-release`            | Not supported                                                                                                                              |
 | `--expect-plan`                    | Not supported                                                                                                                              |
 | `--force`                          | Allows a breaking change in the root version with `scheme = "patch"`                                                                       |
-| `--push`                           | Ignored                                                                                                                                    |
+| `--push`                           | As in a single-package bump: steps 9 and 10 above                                                                                          |
 
 **Output (monorepo dry-run):**
 
