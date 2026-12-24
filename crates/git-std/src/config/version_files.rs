@@ -54,10 +54,10 @@ pub(crate) fn expand_braces(pattern: &str) -> Vec<String> {
 ///
 /// Handles brace alternation (`{a,b}`) via [`expand_braces`] before
 /// delegating to [`glob::glob`], since that crate doesn't support it
-/// natively. Invalid glob syntax emits a warning here rather than being
+/// natively. Invalid glob syntax is passed to `warn` rather than being
 /// treated as a silent zero-match; the `bool` return lets the caller avoid
 /// piling a redundant "no files matched" warning on top of it.
-fn expand_file_glob(root: &Path, pattern: &str) -> (Vec<PathBuf>, bool) {
+fn expand_file_glob(root: &Path, pattern: &str, warn: fn(&str)) -> (Vec<PathBuf>, bool) {
     let mut results = Vec::new();
     let mut had_error = false;
     for sub_pattern in expand_braces(pattern) {
@@ -76,7 +76,7 @@ fn expand_file_glob(root: &Path, pattern: &str) -> (Vec<PathBuf>, bool) {
             }
             Err(e) => {
                 had_error = true;
-                ui::warning(&format!(
+                warn(&format!(
                     "invalid version_files glob pattern: {pattern}: {e}"
                 ));
             }
@@ -100,12 +100,29 @@ pub(crate) fn resolve_custom_version_files(
     root: &Path,
     configs: &[VersionFileConfig],
 ) -> Vec<standard_version::CustomVersionFile> {
+    resolve(root, configs, ui::warning)
+}
+
+/// Like [`resolve_custom_version_files`], but without warnings, for files that
+/// the bump does not write.
+pub(crate) fn find_custom_version_files(
+    root: &Path,
+    configs: &[VersionFileConfig],
+) -> Vec<standard_version::CustomVersionFile> {
+    resolve(root, configs, |_| {})
+}
+
+fn resolve(
+    root: &Path,
+    configs: &[VersionFileConfig],
+    warn: fn(&str),
+) -> Vec<standard_version::CustomVersionFile> {
     let mut resolved = Vec::new();
     for config in configs {
         if is_glob(&config.path) {
-            let (matches, had_error) = expand_file_glob(root, &config.path);
+            let (matches, had_error) = expand_file_glob(root, &config.path, warn);
             if matches.is_empty() && !had_error {
-                ui::warning(&format!(
+                warn(&format!(
                     "no files matched version_files glob: {}",
                     config.path
                 ));
@@ -176,7 +193,7 @@ mod tests {
         write_file(dir.path(), "skills/alpha/SKILL.md", "version: 0.1.0");
         write_file(dir.path(), "skills/beta/SKILL.md", "version: 0.2.0");
 
-        let (matches, had_error) = expand_file_glob(dir.path(), "skills/*/SKILL.md");
+        let (matches, had_error) = expand_file_glob(dir.path(), "skills/*/SKILL.md", ui::warning);
         assert_eq!(
             matches,
             vec![
@@ -190,7 +207,7 @@ mod tests {
     #[test]
     fn expand_file_glob_matches_none() {
         let dir = tempfile::tempdir().unwrap();
-        let (matches, had_error) = expand_file_glob(dir.path(), "skills/*/SKILL.md");
+        let (matches, had_error) = expand_file_glob(dir.path(), "skills/*/SKILL.md", ui::warning);
         assert!(matches.is_empty());
         assert!(!had_error);
     }
@@ -199,7 +216,7 @@ mod tests {
     fn expand_file_glob_invalid_pattern_returns_empty_and_flags_error() {
         let dir = tempfile::tempdir().unwrap();
         // An unterminated `[` character class is invalid glob syntax.
-        let (matches, had_error) = expand_file_glob(dir.path(), "skills/[/SKILL.md");
+        let (matches, had_error) = expand_file_glob(dir.path(), "skills/[/SKILL.md", ui::warning);
         assert!(matches.is_empty());
         assert!(
             had_error,
@@ -213,7 +230,7 @@ mod tests {
         write_file(dir.path(), "skills/a/SKILL.md", "version: 0.1.0");
         write_file(dir.path(), "skills/nested/b/SKILL.md", "version: 0.2.0");
 
-        let (matches, had_error) = expand_file_glob(dir.path(), "skills/**/SKILL.md");
+        let (matches, had_error) = expand_file_glob(dir.path(), "skills/**/SKILL.md", ui::warning);
         assert_eq!(
             matches,
             vec![
@@ -232,7 +249,7 @@ mod tests {
 
         // "skills/*" matches both the "alpha.md" file and the "beta"
         // directory; only the file should be returned.
-        let (matches, had_error) = expand_file_glob(dir.path(), "skills/*");
+        let (matches, had_error) = expand_file_glob(dir.path(), "skills/*", ui::warning);
         assert_eq!(matches, vec![PathBuf::from("skills/alpha.md")]);
         assert!(!had_error);
     }
@@ -268,7 +285,8 @@ mod tests {
         write_file(dir.path(), "skills/alpha/SKILL.txt", "version: 0.1.0");
         write_file(dir.path(), "skills/alpha/SKILL.json", "version: 0.1.0");
 
-        let (matches, had_error) = expand_file_glob(dir.path(), "skills/alpha/SKILL.{md,txt}");
+        let (matches, had_error) =
+            expand_file_glob(dir.path(), "skills/alpha/SKILL.{md,txt}", ui::warning);
         assert_eq!(
             matches,
             vec![

@@ -687,8 +687,6 @@ fn write_versions(
     package_plans: &[PackageBumpPlan],
 ) -> Result<(Vec<PathBuf>, Vec<String>), VersionFileFailure> {
     let all_packages = config.resolved_packages(workdir);
-    let pkg_configs: std::collections::HashMap<&str, &PackageConfig> =
-        all_packages.iter().map(|p| (p.name.as_str(), p)).collect();
     let mut all_modified: Vec<PathBuf> = Vec::new();
     let mut lock_syncs = crate::ecosystem::LockSyncs::default();
     // Directories with version files of the packages.
@@ -700,6 +698,20 @@ fn write_versions(
         let new_version = plan.map(|p| p.new_version.as_str());
         versions.insert(&workdir.join(&package.path), new_version);
     }
+    let mut custom_files = std::collections::HashMap::new();
+    for package in &all_packages {
+        let plan = package_plans.iter().find(|p| p.name == package.name);
+        let new_version = plan.map(|p| p.new_version.as_str());
+        let dir = workdir.join(&package.path);
+        let files = package.version_files.as_deref().unwrap_or_default();
+        let files = if plan.is_some() {
+            crate::config::resolve_custom_version_files(&dir, files)
+        } else {
+            crate::config::find_custom_version_files(&dir, files)
+        };
+        versions.insert_crates(&dir, &files, new_version);
+        custom_files.insert(package.name.as_str(), files);
+    }
 
     let all_dirs: Vec<PathBuf> = all_packages.iter().map(|p| workdir.join(&p.path)).collect();
     let crates = crate::ecosystem::CrateVersions::read(workdir, &all_dirs);
@@ -707,15 +719,11 @@ fn write_versions(
     for plan in package_plans {
         let pkg_dir = workdir.join(&plan.path);
 
-        let custom_files: Vec<standard_version::CustomVersionFile> = pkg_configs
-            .get(plan.name.as_str())
-            .and_then(|pc| pc.version_files.as_ref())
-            .map(|vfs| crate::config::resolve_custom_version_files(&pkg_dir, vfs))
-            .unwrap_or_default();
+        let custom_files = custom_files.get(plan.name.as_str());
         let bump_result = crate::ecosystem::write_versions(
             &pkg_dir,
             &plan.new_version,
-            &custom_files,
+            custom_files.map_or(&[], Vec::as_slice),
             &versions,
         )?;
 
