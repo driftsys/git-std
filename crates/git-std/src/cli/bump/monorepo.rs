@@ -918,7 +918,7 @@ fn commit_and_tag(
     Ok(())
 }
 
-/// Emit the final result as JSON or a push hint.
+/// Emit the final result as JSON, or a push hint if `--push` is not given.
 fn emit_result(
     opts: &BumpOptions,
     root_plan: &Option<RootPlan>,

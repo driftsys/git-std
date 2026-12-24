@@ -107,6 +107,23 @@ fn push_sends_the_release_commit_and_its_tags_before_post_bump() {
 }
 
 #[test]
+fn push_works_when_only_the_root_or_only_a_package_gets_a_new_version() {
+    let (config, _) = MODES[1];
+    // A tag on the last commit leaves no new commit for its owner.
+    for (released, tags) in [("v1.0.0", "a@1.1.0\n"), ("a@1.0.0", "v1.1.0\n")] {
+        let Fixture { repo, remote, .. } = &fixture(config);
+        git(repo, &["tag", "--force", released]);
+
+        let output = bump(repo, &["--push"]);
+
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert_eq!(git(remote, &["tag"]), tags);
+        let head = git(repo, &["rev-parse", "HEAD"]);
+        assert_eq!(git(remote, &["rev-parse", "main"]), head);
+    }
+}
+
+#[test]
 fn json_names_the_remote_of_the_push() {
     for (config, tags) in MODES {
         let Fixture { repo, remote, .. } = &fixture(config);
@@ -119,6 +136,8 @@ fn json_names_the_remote_of_the_push() {
 
             let result: Value = serde_json::from_slice(&output.stdout).unwrap();
             assert_eq!(result["pushed_to"], "other", "{result}");
+            let text = stderr(&output);
+            assert!(!text.contains("Pushed to"), "{text}");
             assert_eq!(git(remote, &["tag"]), tags);
         }
     }
@@ -128,14 +147,22 @@ fn json_names_the_remote_of_the_push() {
 fn a_dry_run_states_the_push() {
     for (config, _) in MODES {
         let Fixture { repo, remote, .. } = &fixture(config);
+        let dry_run = |args: &[&str]| {
+            let output = bump(repo, &[&["--dry-run"], args].concat());
+            assert_eq!(output.status.code(), Some(0), "{output:?}");
+            output
+        };
 
-        let text = stderr(&bump(repo, &["--dry-run", "--push"]));
+        let text = stderr(&dry_run(&["--push"]));
         assert!(text.contains("Would push to origin"), "{text}");
         for option in ["--no-tag", "--no-commit"] {
-            let text = stderr(&bump(repo, &["--dry-run", "--push", option]));
+            let text = stderr(&dry_run(&["--push", option]));
             assert!(text.contains("Would skip push to origin"), "{text}");
+            let plan = dry_run(&["--push", option, "--format", "json"]);
+            let plan: Value = serde_json::from_slice(&plan.stdout).unwrap();
+            assert_eq!(plan.get("pushed_to"), None, "{plan}");
         }
-        let text = stderr(&bump(repo, &["--dry-run"]));
+        let text = stderr(&dry_run(&[]));
         assert!(!text.contains("push"), "{text}");
 
         assert_eq!(git(remote, &["for-each-ref"]), "");
@@ -144,18 +171,27 @@ fn a_dry_run_states_the_push() {
 
 #[test]
 fn a_bump_without_a_commit_or_tags_does_not_push() {
+    let warning = "--push skipped: incompatible with --no-commit or --no-tag";
     for (config, _) in MODES {
         for option in ["--no-tag", "--no-commit"] {
-            let Fixture { repo, remote, .. } = &fixture(config);
+            for format in ["text", "json"] {
+                let Fixture { repo, remote, .. } = &fixture(config);
 
-            let output = bump(repo, &["--push", option, "--format", "json"]);
+                let output = bump(repo, &["--push", option, "--format", format]);
 
-            assert_eq!(output.status.code(), Some(0), "{output:?}");
-            let text = stderr(&output);
-            assert!(text.contains("--push skipped"), "{text}");
-            let result: Value = serde_json::from_slice(&output.stdout).unwrap();
-            assert_eq!(result.get("pushed_to"), None, "{result}");
-            assert_eq!(git(remote, &["for-each-ref"]), "");
+                assert_eq!(output.status.code(), Some(0), "{output:?}");
+                let text = stderr(&output);
+                assert!(text.contains(warning), "{text}");
+                assert!(!text.contains("Push with"), "{text}");
+                if format == "json" {
+                    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+                    assert_eq!(result.get("pushed_to"), None, "{result}");
+                }
+                assert_eq!(git(remote, &["for-each-ref"]), "");
+                // The hook runs if there is a release commit.
+                let hook_ran = repo.join(".git/tags-at-post-bump").exists();
+                assert_eq!(hook_ran, option == "--no-tag");
+            }
         }
     }
 }
@@ -183,11 +219,15 @@ fn a_failed_push_is_an_error_and_keeps_the_release() {
             assert_eq!(output.status.code(), Some(2), "{output:?}");
             let printed = if format == "json" {
                 let error: Value = serde_json::from_slice(&output.stdout).unwrap();
-                error.to_string()
+                let error = error.to_string();
+                assert!(error.contains("GITSTD-GIT-OPERATION"), "{error}");
+                error
             } else {
                 stderr(&output)
             };
-            assert!(printed.contains("cannot push to missing"), "{printed}");
+            // The text after the remote is from Git.
+            assert!(printed.contains("cannot push to missing: "), "{printed}");
+            assert!(printed.contains("'missing'"), "{printed}");
             assert_eq!(git(repo, &["tag", "--points-at", "HEAD"]), tags);
             assert!(!repo.join(".git/tags-at-post-bump").exists());
         }
