@@ -434,12 +434,13 @@ changelog, commit, and tag.
    b. Custom files from `.git-std.toml`
    `[[version_files]]` (see §2.3.2).
    c. Report each file updated in the output.
-8. Sync ecosystem lock files. Only lock files that already
-   exist on disk are synced. Missing tools emit a warning
-   but never abort the bump. The version file name is
-   matched with `ends_with`, so custom `[[version_files]]`
-   entries pointing to subdirectory paths (e.g.
-   `crates/my-crate/Cargo.toml`) are detected correctly.
+8. Sync ecosystem lock files, after all version files are
+   written. Only lock files that already exist on disk are
+   synced. Missing tools emit a warning but never abort the
+   bump. When a custom `[[version_files]]` entry changes,
+   the lock files of all ecosystems in the root are synced.
+   The synced files are part of the release commit, except
+   untracked files that Git ignores.
 
    | Version file     | Lock file           | Sync command                          |
    | ---------------- | ------------------- | ------------------------------------- |
@@ -683,11 +684,11 @@ version bump.
 These rules do not hold for a package with `path = "."`, because it shares its
 manifest with the root.
 
-**Lock files:** after all version files are written, a lock file in the
-repository root is synced if a package with a new version uses its ecosystem,
-also when the root gets no new version. A lock file in a package directory is
-synced when that package gets a new version. All synced files are part of the
-release commit. See step 8 in §2.3 for the commands.
+**Lock files:** they are synced after the version files of all packages and of
+the root are written. A lock file in the repository root is synced if a package
+with a new version uses its ecosystem, also when the root gets no new version. A
+lock file in a package directory is synced when that package gets a new version.
+See step 8 in §2.3 for the commands and for the files in the release commit.
 
 **Dependency cascade:**
 

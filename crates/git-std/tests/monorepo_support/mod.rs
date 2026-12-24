@@ -86,6 +86,14 @@ pub fn bump(repo: &Path, args: &[&str]) -> String {
     String::from_utf8(bump_output(repo, args).stderr).unwrap()
 }
 
+/// Make npm ignore the configuration of the user and stay offline.
+const NPM: [(&str, &str); 4] = [
+    ("NPM_CONFIG_USERCONFIG", "/dev/null"),
+    ("NPM_CONFIG_GLOBALCONFIG", "/dev/null/none"),
+    ("NPM_CONFIG_UPDATE_NOTIFIER", "false"),
+    ("NPM_CONFIG_OFFLINE", "true"),
+];
+
 /// Bump, check that it succeeds, and return the output.
 pub fn bump_output(repo: &Path, args: &[&str]) -> std::process::Output {
     let output = Command::cargo_bin("git-std")
@@ -93,6 +101,7 @@ pub fn bump_output(repo: &Path, args: &[&str]) -> std::process::Output {
         .arg("bump")
         .args(args)
         .envs(NO_USER_CONFIG)
+        .envs(NPM)
         .env("CARGO_NET_OFFLINE", "true")
         .current_dir(repo)
         .output()

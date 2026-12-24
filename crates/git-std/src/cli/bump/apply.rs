@@ -215,7 +215,7 @@ pub(super) fn finalize_bump(
     }
 
     // Update all detected version files and sync ecosystem lock files.
-    let bump_result = crate::ecosystem::run_bump(
+    let bump_result = crate::ecosystem::write_versions(
         workdir,
         new_version,
         &custom_files,
@@ -223,7 +223,7 @@ pub(super) fn finalize_bump(
     );
     let version_results = bump_result.update_results;
     let extra_modified = bump_result.modified_paths;
-    let synced_locks = bump_result.synced_locks;
+    let synced_locks = crate::ecosystem::sync_locks(workdir, &bump_result.lock_ecosystems);
 
     if let Err(code) = run_lifecycle_hook("post-version", &[new_version], opts.format) {
         return lifecycle_failure(opts, "post-version", code);

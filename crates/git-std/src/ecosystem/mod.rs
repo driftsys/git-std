@@ -17,8 +17,7 @@ mod python;
 mod rust;
 mod workspace_deps;
 
-use lock_sync::sync_ecosystem;
-pub(crate) use lock_sync::sync_workspace_locks;
+pub(crate) use lock_sync::{LockSyncs, root_ecosystems_used_in, sync_locks};
 pub(crate) use packages::PackageVersions;
 pub(crate) use rust::preview_workspace_manifest;
 pub(crate) use workspace_deps::write_package_dependencies;
@@ -125,10 +124,8 @@ pub struct BumpResult {
     pub update_results: Vec<UpdateResult>,
     /// All file paths modified during version writing (for staging).
     pub modified_paths: Vec<PathBuf>,
-    /// Lock file names that were successfully synced (for staging).
-    pub synced_locks: Vec<String>,
-    /// Names of the ecosystems for which a lock sync was tried.
-    pub lock_syncs_tried: Vec<&'static str>,
+    /// Names of the ecosystems whose lock files now need a sync.
+    pub lock_ecosystems: Vec<&'static str>,
 }
 
 // ---------------------------------------------------------------------------
@@ -248,19 +245,21 @@ fn all_ecosystems() -> Vec<Box<dyn Ecosystem>> {
 // Orchestrator
 // ---------------------------------------------------------------------------
 
-/// Run all ecosystem operations for a version bump.
+/// Write the new version of a version bump.
 ///
 /// 1. Detect which ecosystems are present.
 /// 2. Write versions (CLI-first, fallback to string manipulation).
-/// 3. Sync lock files (always delegated to ecosystem tool).
-/// 4. Process custom `[[version_files]]` via regex engine.
+/// 3. Process custom `[[version_files]]` via regex engine.
+///
+/// The caller syncs the lock files with [`sync_locks`] or [`LockSyncs`], after
+/// all versions are written.
 ///
 /// Fallback ecosystems (e.g. `Plain`) are skipped when a specific ecosystem
 /// has already matched, preventing duplicate updates in mixed-ecosystem repos.
 ///
 /// `packages` lists the packages of a monorepo. The ecosystems do not write
 /// `new_version` into their manifests, unless `root` is the package itself.
-pub fn run_bump(
+pub fn write_versions(
     root: &Path,
     new_version: &str,
     custom_files: &[CustomVersionFile],
@@ -269,8 +268,7 @@ pub fn run_bump(
     let ecosystems = all_ecosystems();
     let mut update_results: Vec<UpdateResult> = Vec::new();
     let mut modified_paths: Vec<PathBuf> = Vec::new();
-    let mut synced_locks: Vec<String> = Vec::new();
-    let mut lock_syncs_tried: Vec<&'static str> = Vec::new();
+    let mut lock_ecosystems: Vec<&'static str> = Vec::new();
     let mut any_specific_updated = false;
 
     for eco in &ecosystems {
@@ -307,8 +305,7 @@ pub fn run_bump(
             continue;
         }
 
-        lock_syncs_tried.push(eco.name());
-        sync_ecosystem(eco.as_ref(), root, &mut synced_locks);
+        lock_ecosystems.push(eco.name());
     }
 
     let custom_count_before = update_results.len();
@@ -322,34 +319,20 @@ pub fn run_bump(
         &mut modified_paths,
     );
 
-    let custom_updated = update_results.len() > custom_count_before;
-
-    // If custom files were updated but the ecosystem loop didn't trigger a
-    // lock sync (e.g. the root Cargo.toml is a workspace manifest with no
-    // [package] section), sync lock files now for any detected ecosystem.
-    if custom_updated {
-        for eco in &ecosystems {
-            if !eco.detect(root) {
-                continue;
-            }
-            // Skip ecosystems already synced above.
-            if eco
-                .lock_files()
-                .iter()
-                .any(|lf| synced_locks.contains(&lf.to_string()))
-            {
-                continue;
-            }
-            lock_syncs_tried.push(eco.name());
-            sync_ecosystem(eco.as_ref(), root, &mut synced_locks);
-        }
+    // Custom files can belong to any detected ecosystem (e.g. the manifest of a
+    // workspace member), so all of their lock files need a sync.
+    if update_results.len() > custom_count_before {
+        lock_ecosystems = ecosystems
+            .iter()
+            .filter(|eco| eco.detect(root))
+            .map(|eco| eco.name())
+            .collect();
     }
 
     BumpResult {
         update_results,
         modified_paths,
-        synced_locks,
-        lock_syncs_tried,
+        lock_ecosystems,
     }
 }
 
@@ -372,11 +355,11 @@ pub fn dry_run_lock_sync(root: &Path) {
 /// Detect version files through the ecosystem layer (read-only).
 ///
 /// Uses each ecosystem's `detect()` gate and `version_file_engine()` to
-/// find version files, mirroring the detection that [`run_bump`] would
+/// find version files, mirroring the detection that [`write_versions`] would
 /// perform. Custom `[[version_files]]` are appended via the regex engine.
 ///
 /// Fallback ecosystems are skipped when a specific ecosystem detected files,
-/// consistent with the write-path behaviour in [`run_bump`].
+/// consistent with the write-path behaviour in [`write_versions`].
 pub fn dry_run_version_files(root: &Path, custom_files: &[CustomVersionFile]) -> Vec<DetectedFile> {
     let ecosystems = all_ecosystems();
     let mut results: Vec<DetectedFile> = Vec::new();
