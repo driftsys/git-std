@@ -351,6 +351,23 @@ pub(super) fn plan_monorepo_bump(
         }
     };
 
+    // The first version of a package is always 0.1.0.
+    let untagged = packages
+        .iter()
+        .find(|pkg| find_latest_package_tag(&all_tags, tag_template, &pkg.name).is_none());
+    if let (Some(_), Some(pkg)) = (&opts.release_as, untagged) {
+        return machine_or_human_error(
+            opts,
+            "GITSTD-INVALID-ARGUMENT",
+            format!(
+                "--release-as cannot be used for the first release of a package: \
+                 '{}' has no release tag",
+                pkg.name
+            ),
+            2,
+        );
+    }
+
     // Plan per-package bumps.
     let mut package_plans: Vec<PackageBumpPlan> = Vec::new();
     for pkg in &packages {
@@ -398,7 +415,12 @@ pub(super) fn plan_monorepo_bump(
         if opts.format == OutputFormat::Json {
             print_plan_json(&root_plan, &package_plans);
         } else {
-            print_plan_text(&root_plan, &package_plans, &config.versioning.tag_prefix);
+            print_plan_text(
+                &root_plan,
+                &package_plans,
+                &config.versioning.tag_prefix,
+                opts.release_as.as_deref(),
+            );
         }
         return 0;
     }
@@ -936,6 +958,7 @@ fn print_plan_text(
     root_plan: &Option<RootPlan>,
     package_plans: &[PackageBumpPlan],
     tag_prefix: &str,
+    forced_level: Option<&str>,
 ) {
     ui::blank();
 
@@ -961,9 +984,10 @@ fn print_plan_text(
                 .as_ref()
                 .and_then(|v| semver::Version::parse(v).ok())
                 .is_none_or(|v| v.major == 0);
-            let reason = match &plan.cascade_from {
-                Some(source) => format!("patch — dependency cascade from {source}"),
-                None => bump_reason(plan.bump_level, is_pre1).to_string(),
+            let reason = match (&plan.cascade_from, forced_level) {
+                (Some(source), _) => format!("patch — dependency cascade from {source}"),
+                (None, Some(level)) => format!("forced {}", level.to_ascii_lowercase()),
+                (None, None) => bump_reason(plan.bump_level, is_pre1).to_string(),
             };
             ui::info(&format!(
                 "{}: {} ({})",

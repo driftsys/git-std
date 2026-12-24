@@ -41,7 +41,7 @@ git std bump               # auto-detect bump type
 git std bump --dry-run     # preview without writing
 git std bump --prerelease  # e.g. 2.0.0-rc.1
 git std bump --release-as 3.0.0  # force a specific version
-git std bump --release-as patch  # force a patch bump with no bump-worthy commits
+git std bump --release-as patch  # force a patch bump with no bump-worthy commits (monorepo: add -p <name>)
 ```
 
 ## Record a user-facing change committed as chore

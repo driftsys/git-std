@@ -32,6 +32,7 @@ fn monorepo(scheme: &str, root_tag: &str, packages: &str, commit: &str) -> tempf
     git(path, &["init", "--quiet", "--initial-branch=main"]);
     git(path, &["config", "user.name", "Test"]);
     git(path, &["config", "user.email", "test@test.com"]);
+    git(path, &["config", "core.excludesFile", "/dev/null"]);
     let config = format!("scheme = \"{scheme}\"\nmonorepo = true\n{packages}");
     std::fs::write(path.join(".git-std.toml"), config).unwrap();
     for name in ["a", "b"] {
@@ -60,7 +61,7 @@ fn bump(path: &Path, args: &[&str]) -> std::process::Output {
 }
 
 /// Bump, check that it fails with `code` and `message` as text and as JSON, and
-/// that it changes nothing.
+/// that it changes nothing. Exit code 1 is for a refused breaking change.
 fn assert_refused(path: &Path, args: &[&str], code: i32, message: &str) {
     let before = (git(path, &["tag"]), git(path, &["rev-parse", "HEAD"]));
     for format in ["text", "json"] {
@@ -70,7 +71,13 @@ fn assert_refused(path: &Path, args: &[&str], code: i32, message: &str) {
             assert_eq!(output.status.code(), Some(code), "{args:?}: {output:?}");
             let printed = if format == "json" {
                 let error: Value = serde_json::from_slice(&output.stdout).unwrap();
-                error.to_string()
+                let error = error.to_string();
+                let error_code = match code {
+                    1 => "GITSTD-BUMP-POLICY",
+                    _ => "GITSTD-INVALID-ARGUMENT",
+                };
+                assert!(error.contains(error_code), "{args:?}: {error}");
+                error
             } else {
                 String::from_utf8(output.stderr).unwrap()
             };
@@ -98,17 +105,30 @@ fn planned(path: &Path, args: &[&str]) -> (Option<String>, Vec<String>) {
 #[test]
 fn unsupported_options_stop_the_bump() {
     let repo = monorepo("semver", "v3.0.0", PACKAGES, "feat: add");
-    for (args, option) in [
-        (&["--prerelease"][..], "--prerelease"),
-        (&["--prerelease=beta"], "--prerelease"),
-        (&["--first-release"], "--first-release"),
-        (&["--first-major-release"], "--first-major-release"),
-        (&["--release-as", "4.0.0"], "--release-as"),
-        (&["--release-as", "4.0.0", "-p", "a"], "--release-as"),
-        (&["--release-as", "major"], "--package"),
+    let only_a_level = "--release-as supports only patch, minor or major";
+    for (args, message) in [
+        (&["--prerelease"][..], "--prerelease is not"),
+        (&["--prerelease=beta"], "--prerelease is not"),
+        (&["--first-release"], "--first-release is not"),
+        (&["--first-major-release"], "--first-major-release is not"),
+        (&["--release-as", "4.0.0"], only_a_level),
     ] {
-        assert_refused(repo.path(), args, 2, option);
+        assert_refused(repo.path(), args, 2, message);
+        assert_refused(repo.path(), &[args, &["-p", "a"]].concat(), 2, message);
     }
+    let needs_package = "--release-as needs --package";
+    assert_refused(repo.path(), &["--release-as", "major"], 2, needs_package);
+}
+
+#[test]
+fn an_unsupported_option_is_reported_before_uncommitted_changes() {
+    let repo = monorepo("semver", "v3.0.0", PACKAGES, "feat: add");
+    std::fs::write(repo.path().join("b/file"), "uncommitted\n").unwrap();
+
+    let output = bump(repo.path(), &["--prerelease"]);
+
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert!(text.contains("--prerelease is not"), "{text}");
 }
 
 #[test]
@@ -134,13 +154,54 @@ fn release_as_a_level_does_not_need_a_commit_with_a_version_bump() {
 }
 
 #[test]
+fn release_as_a_level_is_refused_for_a_package_without_a_tag() {
+    let repo = monorepo("semver", "v3.0.0", PACKAGES, "feat: add");
+    git(repo.path(), &["tag", "--delete", "b@1.0.0"]);
+
+    let args = ["--release-as", "major", "-p", "a", "-p", "b"];
+
+    assert_refused(repo.path(), &args, 2, "'b' has no release tag");
+}
+
+#[test]
+fn a_forced_level_is_applied_and_named_as_the_reason() {
+    let repo = monorepo("semver", "v3.0.0", PACKAGES, "docs: explain");
+    let path = repo.path();
+    let args = ["--release-as", "Major", "-p", "a"];
+
+    let plan = bump(path, &[&args[..], &["--dry-run"]].concat());
+    let applied = bump(path, &args);
+
+    let text = String::from_utf8(plan.stderr).unwrap();
+    assert!(text.contains("(forced major)"), "{text}");
+    assert_eq!(applied.status.code(), Some(0), "{applied:?}");
+    let tags = git(path, &["tag", "--points-at", "HEAD"]);
+    assert_eq!(tags, "a@2.0.0\n");
+    let changelog = std::fs::read_to_string(path.join("a/CHANGELOG.md")).unwrap();
+    assert!(changelog.contains("2.0.0"), "{changelog}");
+}
+
+#[test]
 fn release_as_a_level_is_refused_for_a_calver_package() {
     let packages = format!("{PACKAGES}scheme = \"calver\"\n");
     let repo = monorepo("semver", "v3.0.0", &packages, "feat: add");
 
     let args = ["--release-as", "major", "-p", "a", "-p", "b"];
 
-    assert_refused(repo.path(), &args, 2, "calver");
+    assert_refused(repo.path(), &args, 2, "not supported for 'b'");
+    // A calver package that is not named has no effect.
+    let plan = planned(repo.path(), &["--release-as", "major", "-p", "a"]);
+    assert_eq!(plan.1, ["a 2.0.0"]);
+}
+
+#[test]
+fn release_as_a_level_works_for_a_semver_package_when_the_global_scheme_is_calver() {
+    let packages = format!("{PACKAGES}scheme = \"semver\"\n");
+    let repo = monorepo("calver", "v2020.1.7", &packages, "feat: add");
+
+    let plan = planned(repo.path(), &["--release-as", "minor", "-p", "b"]);
+
+    assert_eq!(plan.1, ["b 1.1.0"]);
 }
 
 #[test]
@@ -168,7 +229,7 @@ fn stable_accepts_the_confirmation_of_a_first_major_release() {
 #[test]
 fn the_root_version_follows_the_calver_scheme() {
     // Any commit gives a new version, as for a package.
-    for commit in ["fix: repair", "chore: tidy"] {
+    for commit in ["fix: repair", "chore: tidy", "update things"] {
         let repo = monorepo("calver", "v2020.1.7", PACKAGES, commit);
         let path = repo.path();
 
@@ -176,6 +237,7 @@ fn the_root_version_follows_the_calver_scheme() {
 
         assert_eq!(output.status.code(), Some(0), "{output:?}");
         let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(result["root_previous_version"], "2020.1.7");
         let version = result["root_version"].as_str().unwrap();
         let (year, rest) = version.split_once('.').unwrap();
         assert!(year.parse::<u32>().unwrap() >= 2026, "{version}");
@@ -195,6 +257,38 @@ fn the_root_gets_no_calver_version_without_a_new_commit() {
 
     assert_eq!(root, None);
     assert_eq!(packages.len(), 1, "{packages:?}");
+}
+
+#[test]
+fn the_root_version_follows_the_calver_format_and_the_tag_prefix() {
+    let versioning = "[versioning]\ncalver_format = \"YY.0M.PATCH\"\ntag_prefix = \"rel-\"\n";
+    let packages = format!("{versioning}{PACKAGES}");
+    let repo = monorepo("calver", "rel-20.01.7", &packages, "fix: repair");
+    let path = repo.path();
+
+    let output = bump(path, &["--dry-run", "--format", "json"]);
+
+    let plan: Value = serde_json::from_slice(&output.stdout).unwrap();
+    // This version is not valid semver, because of the leading zero.
+    assert_eq!(plan["root_previous_version"], "20.01.7");
+    let version = plan["root_version"].as_str().unwrap();
+    let parts: Vec<&str> = version.split('.').collect();
+    assert_eq!((parts[0].len(), parts[1].len(), parts[2]), (2, 2, "0"));
+    assert_eq!(plan["root_tag"], format!("rel-{version}"));
+}
+
+#[test]
+fn the_root_changelog_lists_the_commits_since_the_last_root_tag() {
+    for (scheme, tag) in [("semver", "v3.0.0"), ("calver", "v2020.1.7")] {
+        let repo = monorepo(scheme, tag, PACKAGES, "feat: add");
+
+        let output = bump(repo.path(), &["--format", "json"]);
+
+        let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(result["root_previous_version"], tag[1..], "{scheme}");
+        let changelog = std::fs::read_to_string(repo.path().join("CHANGELOG.md")).unwrap();
+        assert!(changelog.contains("- add"), "{scheme}: {changelog}");
+    }
 }
 
 #[test]
@@ -219,9 +313,18 @@ fn a_second_calver_release_in_the_same_period_increments_the_patch() {
 
 #[test]
 fn the_root_version_follows_the_patch_scheme() {
-    let repo = monorepo("patch", "v3.0.0", PACKAGES, "feat: add");
+    // Any commit gives a new version, as in a repository with one package.
+    for commit in ["feat: add", "chore: tidy", "update things"] {
+        let repo = monorepo("patch", "v3.0.0", PACKAGES, commit);
 
-    assert_eq!(planned(repo.path(), &[]).0.unwrap(), "3.0.1");
+        assert_eq!(planned(repo.path(), &[]).0.unwrap(), "3.0.1", "{commit}");
+    }
+
+    let repo = monorepo("patch", "v3.0.0", PACKAGES, "feat: add");
+    git(repo.path(), &["tag", "v3.0.1"]);
+
+    // The package `a` gets a new version, but the root has no new commit.
+    assert_eq!(planned(repo.path(), &[]).0, None);
 }
 
 #[test]
@@ -229,5 +332,6 @@ fn a_breaking_change_needs_force_with_the_patch_scheme() {
     let repo = monorepo("patch", "v3.0.0", PACKAGES, "feat!: replace");
 
     assert_refused(repo.path(), &[], 1, "--force");
+    assert_refused(repo.path(), &["-p", "b"], 1, "--force");
     assert_eq!(planned(repo.path(), &["--force"]).0.unwrap(), "3.0.1");
 }

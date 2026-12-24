@@ -92,15 +92,14 @@ fn next_semver(
             1,
         ));
     }
+    let level = if is_patch_only {
+        // Any commit gives a new version, as in a repository with one package.
+        (!raw_commits.is_empty()).then_some(standard_version::BumpLevel::Patch)
+    } else {
+        standard_version::determine_bump(&parsed)
+    };
     let current = prev_version
         .and_then(|version| semver::Version::parse(version).ok())
         .unwrap_or_else(|| semver::Version::new(0, 0, 0));
-    Ok(standard_version::determine_bump(&parsed).map(|level| {
-        let level = if is_patch_only {
-            standard_version::BumpLevel::Patch
-        } else {
-            level
-        };
-        standard_version::apply_bump(&current, level).to_string()
-    }))
+    Ok(level.map(|level| standard_version::apply_bump(&current, level).to_string()))
 }
