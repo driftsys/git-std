@@ -867,7 +867,9 @@ using `standard-changelog`.
    `[changelog.sections]`. Falls back to defaults
    if absent.
 2. Parse commits in the requested range as conventional commits.
-3. Group commits by type → changelog section. Hidden types excluded.
+3. Group commits by type → changelog section. Hidden types excluded. The
+   sections have the order of `[changelog.sections]` in `.git-std.toml`. Types
+   with the same section title share one section, at the first of these types.
 4. Render as CommonMark with reference-style links.
 5. Print to stdout (default) or write to file when `-w` is given.
 
