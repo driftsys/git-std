@@ -15,6 +15,7 @@ use crate::git;
 use crate::ui;
 
 use super::BumpOptions;
+use super::current_version::package_version;
 use super::error::{git_failure, lifecycle_failure, machine_or_human_error, version_file_failure};
 use super::lifecycle::run_lifecycle_hook;
 use super::monorepo_options::refused_level;
@@ -31,6 +32,8 @@ pub(crate) struct PackageBumpPlan {
     pub path: String,
     /// Previous version string, if a tag was found.
     pub prev_version: Option<String>,
+    /// The version before the bump, also if there is no release tag.
+    pub current_version: Option<String>,
     /// Computed next version string.
     pub new_version: String,
     /// Determined bump level.
@@ -163,6 +166,17 @@ fn bump_reason(level: standard_version::BumpLevel, is_pre1: bool) -> &'static st
     }
 }
 
+/// The version after `current`. The first version of a package without a version
+/// is 0.1.0.
+fn next_semver(
+    current: Option<&semver::Version>,
+    level: standard_version::BumpLevel,
+) -> semver::Version {
+    current.map_or(semver::Version::new(0, 1, 0), |version| {
+        standard_version::apply_bump(version, level)
+    })
+}
+
 /// Plan a single package bump. Returns `None` if nothing gives a new version, or
 /// the exit code of a reported error.
 fn plan_package(
@@ -211,22 +225,18 @@ fn plan_package(
     let cur_ver = latest_tag
         .as_ref()
         .map(|(_, v)| v.clone())
-        .unwrap_or_else(|| semver::Version::new(0, 1, 0));
-
-    let new_version = if latest_tag.is_none() {
-        // First release: default to 0.1.0.
-        semver::Version::new(0, 1, 0)
-    } else {
-        standard_version::apply_bump(&cur_ver, bump_level)
-    };
+        .or_else(|| package_version(dir, pkg, config));
+    let new_version = next_semver(cur_ver.as_ref(), bump_level);
 
     let prev_version = latest_tag.as_ref().map(|(_, v)| v.to_string());
+    let current_version = cur_ver.map(|version| version.to_string());
     let tag_name = build_tag_name(tag_template, &pkg.name, &new_version.to_string());
 
     Ok(Some(PackageBumpPlan {
         name: pkg.name.clone(),
         path: pkg.path.clone(),
         prev_version,
+        current_version,
         new_version: new_version.to_string(),
         bump_level,
         raw_commits,
@@ -273,6 +283,7 @@ fn plan_package_calver(
     Ok(Some(PackageBumpPlan {
         name: pkg.name.clone(),
         path: pkg.path.clone(),
+        current_version: prev_version.clone(),
         prev_version,
         new_version,
         bump_level: standard_version::BumpLevel::Patch,
@@ -361,7 +372,7 @@ pub(super) fn plan_monorepo_bump(
         }
     };
 
-    // The first version of a semver package is always 0.1.0.
+    // A level applies only to a package that has a release.
     let untagged = packages
         .iter()
         .find(|pkg| find_latest_package_tag(&all_tags, tag_template, &pkg.name).is_none());
@@ -400,10 +411,10 @@ pub(super) fn plan_monorepo_bump(
         let dep_graph = deps::resolve_dependency_graph(&workdir, &all_packages);
         if !dep_graph.is_empty()
             && let Err(code) = apply_cascade(
+                &workdir,
                 &mut package_plans,
                 &all_packages,
                 &dep_graph,
-                tag_template,
                 &all_tags,
                 config,
                 opts,
@@ -449,14 +460,15 @@ pub(super) fn plan_monorepo_bump(
 /// least a patch bump. Iterates until stable (transitive cascade).
 /// Returns the exit code of a reported error.
 fn apply_cascade(
+    workdir: &Path,
     plans: &mut Vec<PackageBumpPlan>,
     all_packages: &[PackageConfig],
     dep_graph: &DependencyGraph,
-    tag_template: &str,
     tags: &[(String, String)],
     config: &ProjectConfig,
     opts: &BumpOptions,
 ) -> Result<(), i32> {
+    let tag_template = &config.versioning.tag_template;
     let pkg_by_name: std::collections::HashMap<&str, &PackageConfig> =
         all_packages.iter().map(|p| (p.name.as_str(), p)).collect();
 
@@ -474,8 +486,15 @@ fn apply_cascade(
                     continue;
                 };
 
-                let cascade_plan =
-                    create_cascade_plan(pkg, tag_template, &plan.name, tags, config, opts)?;
+                let cascade_plan = create_cascade_plan(
+                    workdir,
+                    pkg,
+                    tag_template,
+                    &plan.name,
+                    tags,
+                    config,
+                    opts,
+                )?;
                 new_cascades.push(cascade_plan);
             }
         }
@@ -495,6 +514,7 @@ fn apply_cascade(
 
 /// Create a cascade patch bump for a dependent package.
 fn create_cascade_plan(
+    workdir: &Path,
     pkg: &PackageConfig,
     tag_template: &str,
     cascade_source: &str,
@@ -513,21 +533,18 @@ fn create_cascade_plan(
     let cur_ver = latest_tag
         .as_ref()
         .map(|(_, v)| v.clone())
-        .unwrap_or_else(|| semver::Version::new(0, 1, 0));
-
-    let new_version = if latest_tag.is_none() {
-        semver::Version::new(0, 1, 0)
-    } else {
-        standard_version::apply_bump(&cur_ver, standard_version::BumpLevel::Patch)
-    };
+        .or_else(|| package_version(workdir, pkg, config));
+    let new_version = next_semver(cur_ver.as_ref(), standard_version::BumpLevel::Patch);
 
     let prev_version = latest_tag.as_ref().map(|(_, v)| v.to_string());
+    let current_version = cur_ver.map(|version| version.to_string());
     let tag_name = build_tag_name(tag_template, &pkg.name, &new_version.to_string());
 
     Ok(PackageBumpPlan {
         name: pkg.name.clone(),
         path: pkg.path.clone(),
         prev_version,
+        current_version,
         new_version: new_version.to_string(),
         bump_level: standard_version::BumpLevel::Patch,
         raw_commits: Vec::new(),
@@ -561,6 +578,7 @@ fn create_cascade_plan_calver(
     Ok(PackageBumpPlan {
         name: pkg.name.clone(),
         path: pkg.path.clone(),
+        current_version: prev_version.clone(),
         prev_version,
         new_version,
         bump_level: standard_version::BumpLevel::Patch,
@@ -1023,7 +1041,7 @@ fn print_plan_text(
     ui::blank();
 
     if let Some(root) = root_plan {
-        let prev = root.prev_version.as_deref().unwrap_or("none");
+        let prev = root.current_version.as_deref().unwrap_or("none");
         ui::heading(
             "Root: ",
             &format!(
@@ -1038,9 +1056,9 @@ fn print_plan_text(
         ui::blank();
         ui::heading("Packages:", "");
         for plan in package_plans {
-            let prev = plan.prev_version.as_deref().unwrap_or("none");
+            let prev = plan.current_version.as_deref().unwrap_or("none");
             let is_pre1 = plan
-                .prev_version
+                .current_version
                 .as_ref()
                 .and_then(|v| semver::Version::parse(v).ok())
                 .is_none_or(|v| v.major == 0);

@@ -54,7 +54,8 @@ registry entries and lint codes.
 ## Bump plans
 
 Single-version mode (`monorepo = false`) treats the version selected from the
-tag lineage as canonical. `version_observations` reports readable manifests,
+tag lineage as canonical, or the new version if there is no release tag.
+`version_observations` reports readable manifests,
 including inherited and pinned Cargo workspace members.
 `version_mismatches` makes disagreement explicit; it does not silently choose a
 different release per manifest.

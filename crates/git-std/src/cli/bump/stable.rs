@@ -5,6 +5,7 @@ use crate::git;
 use crate::ui;
 
 use super::apply::finalize_bump;
+use super::current_version::project_version;
 use super::{BumpOptions, FinalizeContext};
 
 /// Run the bump subcommand in stable-branch mode.
@@ -32,6 +33,7 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
     let cur_ver = current_version
         .as_ref()
         .map(|(_, v)| v.clone())
+        .or_else(|| project_version(dir, config))
         .unwrap_or_else(|| semver::Version::new(0, 0, 0));
 
     let stable_branch_name = match &opts.stable {

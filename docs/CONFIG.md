@@ -97,8 +97,10 @@ Default types: `feat`, `fix`, `docs`, `style`, `refactor`,
   `--prerelease`.
 - **`patch`** — always increments patch only, never touches
   major/minor. Breaking changes rejected unless `--force` is
-  used. The first release of a package in a monorepo does not
-  need `--force`. Intended for maintenance/LTS branches.
+  used. Without a release tag, `--first-release` keeps the
+  version in the version files. The first release of a package
+  in a monorepo does not need `--force`. Intended for
+  maintenance/LTS branches.
 
 **Scopes behavior:**
 

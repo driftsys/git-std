@@ -386,7 +386,12 @@ changelog, commit, and tag.
 **Algorithm:**
 
 1. Find the latest version tag matching `<tag_prefix><semver>` (default `v*`).
-2. Collect all commits between that tag and `HEAD`.
+   Without such a tag, the current version is the highest semver version in the
+   version files of step 7, or `0.0.0` if they contain none. With calver, the
+   version files do not count.
+2. Collect all commits between that tag and `HEAD`, or all commits without a tag.
+   Then an old breaking change counts too. To avoid this, tag the commit of the
+   current version first.
 3. Parse each commit as a conventional commit.
    Non-conforming commits are ignored (not an error).
 4. Apply bump rules inferred from `scheme`. The highest
@@ -821,9 +826,12 @@ $ git std bump --dry-run
     cli@0.1.5
 ```
 
-**First release:** when no tag and no version file exist
-for a package, the first semver release defaults to
-`0.1.0`. Calver packages use the current date.
+**First release:** a package without a release tag starts from the version in
+its version files, as in a single-package bump (step 1 above). A crate that
+inherits its version starts from the one of its workspace. A package without a
+version gets `0.1.0`. The version of a package in a subdirectory does not count
+for the root, unless the root lists the file in `[[version_files]]`. Calver
+packages use the current date.
 
 #### 2.3.4 Lifecycle Hooks
 

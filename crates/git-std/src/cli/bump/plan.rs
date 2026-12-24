@@ -6,6 +6,7 @@ use crate::git;
 use crate::ui;
 
 use super::apply::finalize_bump;
+use super::current_version::project_version;
 use super::detect::today_calver_date;
 use super::error::machine_or_human_error;
 use super::{BumpOptions, FinalizeContext};
@@ -57,12 +58,14 @@ pub(super) fn run_patch(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
         }
     };
 
+    let is_first_release =
+        opts.first_release && opts.release_as.is_none() && current_version.is_none();
     let has_breaking = raw_commits
         .iter()
         .filter_map(|(_, msg)| standard_commit::parse(msg).ok())
         .any(|c| c.is_breaking);
 
-    if has_breaking && !opts.force {
+    if has_breaking && !opts.force && !is_first_release {
         return machine_or_human_error(
             opts,
             "GITSTD-BUMP-POLICY",
@@ -85,14 +88,20 @@ pub(super) fn run_patch(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
     let cur_ver = current_version
         .as_ref()
         .map(|(_, v)| v.clone())
+        .or_else(|| project_version(dir, config))
         .unwrap_or_else(|| semver::Version::new(0, 0, 0));
 
-    let new_version = semver::Version::new(cur_ver.major, cur_ver.minor, cur_ver.patch + 1);
+    let (new_version, reason) = if is_first_release {
+        (cur_ver.clone(), "first release")
+    } else {
+        let next = semver::Version::new(cur_ver.major, cur_ver.minor, cur_ver.patch + 1);
+        (next, "patch")
+    };
 
     if opts.format != OutputFormat::Json {
         ui::blank();
         ui::info(&format!(
-            "{} (patch)",
+            "{} ({reason})",
             format!("{cur_ver} \u{2192} {new_version}").bold(),
         ));
     }
@@ -247,6 +256,7 @@ pub(super) fn run_semver(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
     let cur_ver = current_version
         .as_ref()
         .map(|(_, v)| v.clone())
+        .or_else(|| project_version(dir, config))
         .unwrap_or_else(|| semver::Version::new(0, 0, 0));
 
     let cur_ver_str = current_version

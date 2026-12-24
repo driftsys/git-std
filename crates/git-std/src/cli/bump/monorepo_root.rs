@@ -6,11 +6,15 @@ use crate::config::{ProjectConfig, Scheme};
 use crate::git;
 
 use super::BumpOptions;
+use super::current_version::root_version;
 use super::error::machine_or_human_error;
 
 /// The version bump of the root.
 pub(super) struct RootPlan {
+    /// The version of the last release tag.
     pub(super) prev_version: Option<String>,
+    /// The version before the bump, also if there is no release tag.
+    pub(super) current_version: Option<String>,
     pub(super) new_version: String,
     pub(super) tag: String,
     pub(super) raw_commits: Vec<(String, String)>,
@@ -39,14 +43,21 @@ pub(super) fn plan_root(
     let raw_commits = git::walk_commits(dir, &head_oid, tag_oid.as_deref())
         .map_err(|error| git_error(opts, error))?;
 
+    let current_version = if is_calver {
+        prev_version.clone()
+    } else {
+        let from_files = || root_version(dir, config).map(|version| version.to_string());
+        prev_version.clone().or_else(from_files)
+    };
     let new_version = if is_calver {
         next_calver(config, opts, prev_version.as_deref(), &raw_commits)?
     } else {
-        next_semver(config, opts, prev_version.as_deref(), &raw_commits)?
+        next_semver(config, opts, current_version.as_deref(), &raw_commits)?
     };
     Ok(new_version.map(|new_version| RootPlan {
         tag: format!("{tag_prefix}{new_version}"),
         prev_version,
+        current_version,
         new_version,
         raw_commits,
     }))
@@ -76,7 +87,7 @@ fn next_calver(
 fn next_semver(
     config: &ProjectConfig,
     opts: &BumpOptions,
-    prev_version: Option<&str>,
+    current_version: Option<&str>,
     raw_commits: &[(String, String)],
 ) -> Result<Option<String>, i32> {
     let parsed: Vec<_> = raw_commits
@@ -88,7 +99,7 @@ fn next_semver(
     } else {
         standard_version::determine_bump(&parsed)
     };
-    let current = prev_version
+    let current = current_version
         .and_then(|version| semver::Version::parse(version).ok())
         .unwrap_or_else(|| semver::Version::new(0, 0, 0));
     Ok(level.map(|level| standard_version::apply_bump(&current, level).to_string()))

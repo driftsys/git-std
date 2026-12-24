@@ -61,6 +61,11 @@ impl CrateVersions {
         crates
     }
 
+    /// The version of the crate in `dir` before the bump, if it has one.
+    pub(crate) fn version_in(&self, dir: &Path) -> Option<&str> {
+        self.by_dir.get(&canonical(dir))?.as_deref()
+    }
+
     /// Write the new version of each crate that changed into the dependencies
     /// of the other crates. Returns the changed manifests, relative to the root.
     pub(crate) fn update_dependencies(&self) -> Result<Vec<PathBuf>, VersionFileFailure> {
