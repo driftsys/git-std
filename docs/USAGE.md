@@ -102,7 +102,8 @@ The check overrides hidden-untracked and submodule-ignore settings, but Git inde
 flags such as `assume-unchanged` can still hide tracked edits. Clear those flags
 before relying on the clean-state check.
 
-Git-std stages its managed version files, synced lock files, and changelog.
+Git-std stages its managed version files, synced lock files, and changelog. It
+does not stage an untracked lock file that Git ignores.
 Lifecycle hooks must explicitly stage extra release outputs with `git add` or
 `git rm`. The release commit includes the resulting index, including hook-staged
 additions, modifications, and deletions. Unstaged extra outputs are left out.

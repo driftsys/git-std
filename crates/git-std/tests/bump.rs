@@ -507,18 +507,7 @@ fn bump_missing_tool_lock_file_warns_and_continues() {
 
     // Build a minimal PATH that contains git (needed for bump internals)
     // but excludes ecosystem tools like uv, npm, etc.
-    let git_dir = std::process::Command::new("which")
-        .arg("git")
-        .output()
-        .map(|o| {
-            let p = String::from_utf8_lossy(&o.stdout).trim().to_string();
-            std::path::PathBuf::from(p)
-                .parent()
-                .unwrap()
-                .to_string_lossy()
-                .to_string()
-        })
-        .unwrap();
+    let git_dir = git(dir.path(), &["--exec-path"]);
 
     // Bump must still succeed.
     Command::cargo_bin("git-std")
@@ -527,7 +516,8 @@ fn bump_missing_tool_lock_file_warns_and_continues() {
         .current_dir(dir.path())
         .env("PATH", &git_dir)
         .assert()
-        .success();
+        .success()
+        .stderr(predicate::str::contains("uv.lock not synced").count(1));
 
     // Cargo.toml was updated — version bump happened.
     let cargo = std::fs::read_to_string(dir.path().join("Cargo.toml")).unwrap();

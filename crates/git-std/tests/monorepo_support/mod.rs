@@ -83,17 +83,31 @@ pub fn cargo<'a>(replaced: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
 
 /// Bump, check that it succeeds, and return what it printed for the user.
 pub fn bump(repo: &Path, args: &[&str]) -> String {
+    String::from_utf8(bump_output(repo, args).stderr).unwrap()
+}
+
+/// Make npm ignore the configuration of the user and stay offline.
+const NPM: [(&str, &str); 4] = [
+    ("NPM_CONFIG_USERCONFIG", "/dev/null"),
+    ("NPM_CONFIG_GLOBALCONFIG", "/dev/null/none"),
+    ("NPM_CONFIG_UPDATE_NOTIFIER", "false"),
+    ("NPM_CONFIG_OFFLINE", "true"),
+];
+
+/// Bump, check that it succeeds, and return the output.
+pub fn bump_output(repo: &Path, args: &[&str]) -> std::process::Output {
     let output = Command::cargo_bin("git-std")
         .unwrap()
         .arg("bump")
         .args(args)
         .envs(NO_USER_CONFIG)
+        .envs(NPM)
         .env("CARGO_NET_OFFLINE", "true")
         .current_dir(repo)
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(0), "{output:?}");
-    String::from_utf8(output.stderr).unwrap()
+    output
 }
 
 /// The lines with a version in a file of the release commit.

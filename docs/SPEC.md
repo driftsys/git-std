@@ -434,12 +434,13 @@ changelog, commit, and tag.
    b. Custom files from `.git-std.toml`
    `[[version_files]]` (see §2.3.2).
    c. Report each file updated in the output.
-8. Sync ecosystem lock files. Only lock files that already
-   exist on disk are synced. Missing tools emit a warning
-   but never abort the bump. The version file name is
-   matched with `ends_with`, so custom `[[version_files]]`
-   entries pointing to subdirectory paths (e.g.
-   `crates/my-crate/Cargo.toml`) are detected correctly.
+8. Sync ecosystem lock files, after all version files are
+   written. Only lock files that already exist on disk are
+   synced. Missing tools emit a warning but never abort the
+   bump. When a custom `[[version_files]]` entry changes,
+   the lock files of all ecosystems in the root are synced.
+   The synced files are part of the release commit, except
+   untracked files that Git ignores.
 
    | Version file     | Lock file           | Sync command                          |
    | ---------------- | ------------------- | ------------------------------------- |
@@ -461,7 +462,8 @@ changelog, commit, and tag.
 10. Prepend the section to `CHANGELOG.md`.
 11. Create commit: `chore(release): <version>`.
     All updated version files and synced lock files are
-    included in the release commit. Commit the resulting index, also including
+    included in the release commit, except the ignored lock
+    files of step 8. Commit the resulting index, also including
     outputs explicitly staged by lifecycle hooks. Do not automatically stage
     extra hook outputs or substitute their unstaged contents.
 12. Create annotated tag: `<tag_prefix><version>`.
@@ -682,6 +684,12 @@ version bump.
 
 These rules do not hold for a package with `path = "."`, because it shares its
 manifest with the root.
+
+**Lock files:** they are synced after the version files of all packages and of
+the root are written. A lock file in the repository root is synced if a package
+with a new version uses its ecosystem, also when the root gets no new version. A
+lock file in a package directory is synced when that package gets a new version.
+See step 8 in §2.3 for the commands and for the files in the release commit.
 
 **Dependency cascade:**
 

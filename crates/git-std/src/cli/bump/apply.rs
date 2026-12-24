@@ -118,7 +118,11 @@ pub(super) fn finalize_bump(
                         new_version: new_version.clone(),
                     })
                     .collect(),
-                synced_locks: lock_files.clone(),
+                synced_locks: lock_files
+                    .iter()
+                    .filter(|lock| !git::is_ignored(workdir, lock))
+                    .cloned()
+                    .collect(),
                 changelog: has_changelog,
                 commit: if !opts.no_commit {
                     Some(format!("chore(release): {new_version}"))
@@ -215,7 +219,7 @@ pub(super) fn finalize_bump(
     }
 
     // Update all detected version files and sync ecosystem lock files.
-    let bump_result = crate::ecosystem::run_bump(
+    let bump_result = crate::ecosystem::write_versions(
         workdir,
         new_version,
         &custom_files,
@@ -223,7 +227,7 @@ pub(super) fn finalize_bump(
     );
     let version_results = bump_result.update_results;
     let extra_modified = bump_result.modified_paths;
-    let synced_locks = bump_result.synced_locks;
+    let synced_locks = crate::ecosystem::sync_locks(workdir, &bump_result.lock_ecosystems);
 
     if let Err(code) = run_lifecycle_hook("post-version", &[new_version], opts.format) {
         return lifecycle_failure(opts, "post-version", code);
@@ -293,7 +297,7 @@ pub(super) fn finalize_bump(
         if has_changelog {
             paths_to_stage.push("CHANGELOG.md");
         }
-        // Stage all successfully synced lock files.
+        // Stage the synced lock files, without those that Git ignores.
         for lock in &synced_locks {
             paths_to_stage.push(lock.as_str());
         }

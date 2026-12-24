@@ -1,0 +1,99 @@
+//! Lock-file synchronisation after version files changed.
+
+use std::path::{Component, Path, PathBuf};
+
+use super::packages::canonical;
+use super::{SyncOutcome, all_ecosystems};
+use crate::{git, ui};
+
+/// Sync the lock files in `root` that belong to the ecosystems in `names`, and
+/// report the results.
+///
+/// Returns the names of the synced files for the release commit. A file that
+/// Git ignores is synced, but not returned.
+pub(crate) fn sync_locks(root: &Path, names: &[&str]) -> Vec<String> {
+    let mut released = Vec::new();
+    for eco in all_ecosystems() {
+        if !names.contains(&eco.name()) {
+            continue;
+        }
+        for outcome in eco.sync_lock(root) {
+            match outcome {
+                SyncOutcome::Synced { lock_file } => {
+                    ui::item("Synced:", &lock_file);
+                    if !git::is_ignored(root, &lock_file) {
+                        released.push(lock_file);
+                    }
+                }
+                SyncOutcome::ToolMissing {
+                    lock_file, hint, ..
+                } => {
+                    ui::warning(&format!("{lock_file} not synced \u{2014} run '{hint}'"));
+                }
+                SyncOutcome::Failed {
+                    lock_file,
+                    exit_code,
+                } => {
+                    ui::warning(&format!("{lock_file} sync failed (exit {exit_code})"));
+                }
+                SyncOutcome::NoLockFile => {}
+            }
+        }
+    }
+    released
+}
+
+/// Names of the ecosystems in the repository root that are also used in one of
+/// `directories`. The root itself does not count as such a directory.
+pub(crate) fn root_ecosystems_used_in(root: &Path, directories: &[PathBuf]) -> Vec<&'static str> {
+    let is_root = |dir: &Path| canonical(dir) == canonical(root);
+    all_ecosystems()
+        .iter()
+        .filter(|eco| eco.detect(root))
+        .filter(|eco| {
+            directories
+                .iter()
+                .any(|dir| !is_root(dir) && eco.detect(dir))
+        })
+        .map(|eco| eco.name())
+        .collect()
+}
+
+/// The lock-file syncs of a monorepo bump, at most one for each ecosystem in a
+/// directory.
+#[derive(Default)]
+pub(crate) struct LockSyncs {
+    directories: Vec<(String, Vec<&'static str>)>,
+}
+
+impl LockSyncs {
+    /// Add `ecosystems` in `directory`, a path relative to the repository root.
+    pub(crate) fn add(&mut self, directory: &str, ecosystems: Vec<&'static str>) {
+        let directory = Path::new(directory)
+            .components()
+            .filter(|part| *part != Component::CurDir)
+            .map(|part| part.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
+        match self.directories.iter_mut().find(|(d, _)| *d == directory) {
+            Some((_, names)) => names.extend(ecosystems),
+            None => self.directories.push((directory, ecosystems)),
+        }
+    }
+
+    /// Run the syncs. Returns the paths of the synced files for the release
+    /// commit, relative to the repository root.
+    pub(crate) fn run(&self, repository: &Path) -> Vec<String> {
+        let mut released = Vec::new();
+        for (directory, names) in &self.directories {
+            for lock in sync_locks(&repository.join(directory), names) {
+                released.push(if directory.is_empty() {
+                    lock
+                } else {
+                    format!("{directory}/{lock}")
+                });
+            }
+        }
+        released
+    }
+}

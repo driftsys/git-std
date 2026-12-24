@@ -660,7 +660,8 @@ fn finalize_monorepo_bump(
 /// Shown for a root manifest in which only dependency entries changed.
 const DEPENDENCIES_UPDATED: &str = "[workspace.dependencies] updated";
 
-/// Update version files for all packages and the root, returning modified paths and synced locks.
+/// Update version files for all packages and the root, and sync lock files.
+/// Returns the modified paths and the synced lock files to release.
 fn write_versions(
     workdir: &Path,
     config: &ProjectConfig,
@@ -672,7 +673,9 @@ fn write_versions(
     let pkg_configs: std::collections::HashMap<&str, &PackageConfig> =
         all_packages.iter().map(|p| (p.name.as_str(), p)).collect();
     let mut all_modified: Vec<PathBuf> = Vec::new();
-    let mut all_synced_locks: Vec<String> = Vec::new();
+    let mut lock_syncs = crate::ecosystem::LockSyncs::default();
+    // Directories with version files of the packages.
+    let mut package_dirs: Vec<PathBuf> = Vec::new();
 
     let mut versions = PackageVersions::default();
     for package in &all_packages {
@@ -690,7 +693,7 @@ fn write_versions(
             .map(|vfs| crate::config::resolve_custom_version_files(&pkg_dir, vfs))
             .unwrap_or_default();
         let bump_result =
-            crate::ecosystem::run_bump(&pkg_dir, &plan.new_version, &custom_files, &versions);
+            crate::ecosystem::write_versions(&pkg_dir, &plan.new_version, &custom_files, &versions);
 
         for r in &bump_result.update_results {
             if opts.format != OutputFormat::Json {
@@ -704,18 +707,21 @@ fn write_versions(
 
         all_modified.extend(bump_result.update_results.iter().map(|r| r.path.clone()));
         all_modified.extend(bump_result.modified_paths);
-        for lock in bump_result.synced_locks {
-            if !all_synced_locks.contains(&lock) {
-                all_synced_locks.push(lock);
-            }
-        }
+        let written = bump_result.update_results.iter();
+        package_dirs.extend(written.filter_map(|r| Some(r.path.parent()?.to_path_buf())));
+        package_dirs.push(pkg_dir);
+        lock_syncs.add(&plan.path, bump_result.lock_ecosystems);
     }
+
+    // The lock files in the root can also hold the versions of the packages.
+    let used = crate::ecosystem::root_ecosystems_used_in(workdir, &package_dirs);
+    lock_syncs.add("", used);
 
     if let Some(root) = root_plan {
         let custom_files: Vec<standard_version::CustomVersionFile> =
             crate::config::resolve_custom_version_files(workdir, &config.version_files);
         let bump_result =
-            crate::ecosystem::run_bump(workdir, &root.new_version, &custom_files, &versions);
+            crate::ecosystem::write_versions(workdir, &root.new_version, &custom_files, &versions);
         for r in &bump_result.update_results {
             if opts.format != OutputFormat::Json {
                 let rel = r.path.strip_prefix(workdir).unwrap_or(&r.path).display();
@@ -730,11 +736,7 @@ fn write_versions(
         }
         all_modified.extend(bump_result.update_results.iter().map(|r| r.path.clone()));
         all_modified.extend(bump_result.modified_paths);
-        for lock in bump_result.synced_locks {
-            if !all_synced_locks.contains(&lock) {
-                all_synced_locks.push(lock);
-            }
-        }
+        lock_syncs.add("", bump_result.lock_ecosystems);
     } else if let Some(path) = crate::ecosystem::write_package_dependencies(workdir, &versions) {
         if opts.format != OutputFormat::Json {
             ui::item("Cargo.toml", DEPENDENCIES_UPDATED);
@@ -742,7 +744,7 @@ fn write_versions(
         all_modified.push(path);
     }
 
-    (all_modified, all_synced_locks)
+    (all_modified, lock_syncs.run(workdir))
 }
 
 /// Generate per-package and root changelogs. Returns additional modified paths,

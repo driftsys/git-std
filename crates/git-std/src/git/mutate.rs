@@ -26,6 +26,12 @@ pub fn stage_files(dir: &Path, paths: &[&str]) -> Result<(), GitError> {
     git_ok(dir, &args)
 }
 
+/// Whether Git ignores the untracked file `path`. A tracked file is never
+/// ignored.
+pub fn is_ignored(dir: &Path, path: &str) -> bool {
+    git_success(dir, &["check-ignore", "--quiet", "--", path]).unwrap_or(false)
+}
+
 /// Stage all tracked modified files (`git add -u`).
 pub fn stage_tracked_modified(dir: &Path) -> Result<(), GitError> {
     git_ok(dir, &["add", "-u"])

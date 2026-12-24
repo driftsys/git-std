@@ -35,6 +35,6 @@ impl PackageVersions {
 }
 
 /// Make different spellings of the same directory equal.
-fn canonical(dir: &Path) -> PathBuf {
+pub(super) fn canonical(dir: &Path) -> PathBuf {
     dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf())
 }
