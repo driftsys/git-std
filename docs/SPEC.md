@@ -1856,7 +1856,8 @@ Only regular tracked configuration, manifest, discovery and custom version files
 are materialized in an owned temporary directory. Paths must remain inside that
 snapshot, including workspace-member paths and every brace-expanded custom
 source alternative. Symlink sources, case collisions,
-external paths and LFS pointer versions are refused. Snapshot inspection runs no
+external paths and LFS pointer versions are refused. A configured path can start
+with `./`. Snapshot inspection runs no
 hooks, filters, submodules or build tools. Malformed configuration is refused;
 unknown keys are warnings for compatibility with the existing configuration
 loader. These guarantees do not constrain side effects of the user's ordinary
@@ -1873,7 +1874,8 @@ validated together.
 Tags are annotated with their corresponding version. Existing annotated tags
 must directly identify the target commit, carry the expected tag name and have
 the exact version annotation after removing a recognized signature block and
-one terminal newline. Matching objects are preserved. Lightweight tags,
+one terminal newline. For a package tag, the annotation `<name> <version>` of a
+monorepo bump is accepted too. Matching objects are preserved. Lightweight tags,
 conflicting targets or annotations, and unsigned tags for a signing request
 are refused. Explicit unsigned creation overrides `tag.gpgSign`; `--sign`
 requests signed creation. Signature presence and verified trust are separate:

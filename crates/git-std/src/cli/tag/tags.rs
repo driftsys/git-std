@@ -35,8 +35,9 @@ pub(super) fn validate(
     .filter_map(|m| annotation.find(m))
     .min();
     let payload = signature.map_or(annotation, |i| &annotation[..i]);
+    let payload = payload.strip_suffix('\n').unwrap_or(payload);
     require(
-        payload.strip_suffix('\n').unwrap_or(payload) == tag.version,
+        payload == tag.version || Some(payload) == tag.bump_annotation.as_deref(),
         format!("tag annotation conflict: {}", tag.name),
     )?;
     require(

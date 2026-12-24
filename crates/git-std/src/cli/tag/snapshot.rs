@@ -27,15 +27,22 @@ pub(super) const MANIFESTS: &[&str] = &[
     "VERSION",
 ];
 
+/// Refuse a path that is not below the directory that it is relative to.
 pub(super) fn safe_path(path: &str) -> Result<()> {
+    let relative = without_leading_dot(path);
     require(
-        !path.is_empty()
+        !relative.is_empty()
             && !path.contains('\\')
-            && Path::new(path)
+            && Path::new(relative)
                 .components()
                 .all(|c| matches!(c, Component::Normal(_))),
         format!("unsafe release source path: {path}"),
     )
+}
+
+/// Paths in a configuration can start with `./`, but paths in a Git tree do not.
+fn without_leading_dot(path: &str) -> &str {
+    path.strip_prefix("./").unwrap_or(path)
 }
 
 pub(super) fn inspect(
@@ -126,10 +133,11 @@ fn patterns(
         safe_path(&config.path)?;
         for expanded in crate::config::expand_braces(&config.path) {
             safe_path(&expanded)?;
+            let expanded = without_leading_dot(&expanded);
             let path = if prefix.is_empty() {
-                expanded
+                expanded.to_string()
             } else {
-                format!("{prefix}/{expanded}")
+                format!("{}/{expanded}", without_leading_dot(prefix))
             };
             patterns.push(
                 glob::Pattern::new(&path)

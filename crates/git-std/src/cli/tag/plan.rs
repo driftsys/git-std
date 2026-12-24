@@ -171,6 +171,7 @@ pub(super) fn build(root: &Path, options: &TagOptions, plan: &mut TagPlan) -> Re
         }
         plan.tags.push(PlannedTag {
             name,
+            bump_annotation: package.map(|package| format!("{package} {version}")),
             version,
             version_basis: basis,
             oid: None,
