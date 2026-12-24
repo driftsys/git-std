@@ -83,18 +83,8 @@ fn next_semver(
         .iter()
         .filter_map(|(_, message)| standard_commit::parse(message).ok())
         .collect();
-    let is_patch_only = config.scheme == Scheme::Patch;
-    if is_patch_only && !opts.force && parsed.iter().any(|commit| commit.is_breaking) {
-        return Err(machine_or_human_error(
-            opts,
-            "GITSTD-BUMP-POLICY",
-            "breaking change not allowed with scheme = \"patch\" (use --force to override)",
-            1,
-        ));
-    }
-    let level = if is_patch_only {
-        // Any commit gives a new version, as in a repository with one package.
-        (!raw_commits.is_empty()).then_some(standard_version::BumpLevel::Patch)
+    let level = if config.scheme == Scheme::Patch {
+        patch_level(opts, None, raw_commits, &parsed)?
     } else {
         standard_version::determine_bump(&parsed)
     };
@@ -102,4 +92,30 @@ fn next_semver(
         .and_then(|version| semver::Version::parse(version).ok())
         .unwrap_or_else(|| semver::Version::new(0, 0, 0));
     Ok(level.map(|level| standard_version::apply_bump(&current, level).to_string()))
+}
+
+/// The level with `scheme = "patch"`, for the root or for `package`.
+///
+/// Any commit gives a new version, as in a repository with one package. A
+/// breaking change is an error unless `--force` is given.
+pub(super) fn patch_level(
+    opts: &BumpOptions,
+    package: Option<&str>,
+    raw_commits: &[(String, String)],
+    parsed: &[standard_commit::ConventionalCommit],
+) -> Result<Option<standard_version::BumpLevel>, i32> {
+    if !opts.force && parsed.iter().any(|commit| commit.is_breaking) {
+        let of_package = package.map(|name| format!(" for '{name}'"));
+        let message = format!(
+            "breaking change not allowed{} with scheme = \"patch\" (use --force to override)",
+            of_package.unwrap_or_default()
+        );
+        return Err(machine_or_human_error(
+            opts,
+            "GITSTD-BUMP-POLICY",
+            message,
+            1,
+        ));
+    }
+    Ok((!raw_commits.is_empty()).then_some(standard_version::BumpLevel::Patch))
 }
