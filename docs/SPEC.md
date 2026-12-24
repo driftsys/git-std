@@ -497,7 +497,11 @@ error, such as an option that is not valid or a failed commit. With `--format
 json`, a failed lifecycle hook gives `2`. With `--stable`, most errors before
 the version bump of the original branch give `1`. A version file or changelog
 that cannot be written stops the bump before the release commit and the tag.
-Files that were written before the failure stay changed. A lock file that cannot
+Files that were written before the failure stay changed. If the bump must update
+a changelog that it cannot read, it stops before it changes any file, also with
+`--dry-run`. With `--stable`, this applies to `.git-std.toml` too. If a
+`pre-bump` or `post-version` hook makes the changelog unreadable, the bump stops
+before the release commit. A lock file that cannot
 be updated gives only a warning. Failures have the same exit codes and
 diagnostic codes in monorepo mode.
 
@@ -1002,6 +1006,13 @@ custom file. Without `--full` or `--range`, generates an
 incremental changelog (unreleased commits since the last
 tag) and prepends to the output file. `--range` and `--full`
 are mutually exclusive.
+
+If the command must add a section to a file that it cannot read, for example
+because it is not valid UTF-8, it ends with exit code `1` and changes no file.
+With `--full`, the old content is not used, so the file is replaced. In a
+monorepo, `--full` replaces only the changelog of the root. The changelogs of the
+packages get a section with the unreleased changes. All of them must be readable,
+also those of packages without such changes.
 
 ### 2.5 `git std hook`
 

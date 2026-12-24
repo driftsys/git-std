@@ -11,7 +11,7 @@ use crate::git;
 use crate::ui;
 
 use super::error::{
-    lifecycle_failure, machine_or_human_error, plan_diverged, version_file_failure,
+    lifecycle_failure, machine_or_human_error, plan_diverged, read_changelog, version_file_failure,
 };
 use super::lifecycle::run_lifecycle_hook;
 use super::push::{print_planned_push, push_release, push_target};
@@ -75,7 +75,10 @@ pub(super) fn finalize_bump(
     let version_files = VersionFiles::plan(workdir, &custom_files, new_version);
     let detected = &version_files.detected;
     let lock_files = version_files.lock_files(workdir);
-    let changelog_after = planned_changelog(dir, workdir, config, opts, ctx);
+    let changelog_after = match planned_changelog(dir, workdir, config, opts, ctx) {
+        Ok(content) => content,
+        Err(code) => return code,
+    };
     let has_changelog = changelog_after.is_some();
     let canonical = ctx.prev_version.unwrap_or(new_version);
     let facts = collect_version_facts(workdir, canonical, detected);
@@ -251,6 +254,10 @@ pub(super) fn finalize_bump(
     // Generate/update changelog.
     if let Some(output) = &changelog_after {
         let changelog_path = workdir.join("CHANGELOG.md");
+        // A hook can make the file unreadable after the first check.
+        if let Err(code) = read_changelog(opts, workdir, &changelog_path) {
+            return code;
+        }
         if let Err(e) = std::fs::write(&changelog_path, output) {
             return machine_or_human_error(
                 opts,
@@ -463,9 +470,9 @@ fn planned_changelog(
     config: &ProjectConfig,
     opts: &BumpOptions,
     ctx: &FinalizeContext<'_>,
-) -> Option<String> {
+) -> Result<Option<String>, i32> {
     if opts.skip_changelog {
-        return None;
+        return Ok(None);
     }
     let changelog_config = config.to_changelog_config();
     let release = build_version_release(
@@ -474,11 +481,11 @@ fn planned_changelog(
         ctx.prev_version,
         &changelog_config,
     );
-    let existing = std::fs::read_to_string(workdir.join("CHANGELOG.md")).unwrap_or_default();
-    Some(standard_changelog::prepend_release(
+    let existing = read_changelog(opts, workdir, &workdir.join("CHANGELOG.md"))?;
+    Ok(Some(standard_changelog::prepend_release(
         &existing,
         &release,
         &changelog_config,
         &git::detect_host(dir),
-    ))
+    )))
 }

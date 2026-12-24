@@ -6,6 +6,7 @@ use crate::ui;
 
 use super::apply::finalize_bump;
 use super::current_version::project_version;
+use super::error::read_changelog;
 use super::{BumpOptions, FinalizeContext};
 
 /// Run the bump subcommand in stable-branch mode.
@@ -78,6 +79,35 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
         return 1;
     }
 
+    let workdir = match git::workdir(dir) {
+        Ok(w) => w,
+        Err(_) => {
+            ui::error("bare repository not supported");
+            return 1;
+        }
+    };
+
+    // The later bump of the original branch needs this file.
+    if !opts.skip_changelog
+        && let Err(code) = read_changelog(opts, &workdir, &workdir.join("CHANGELOG.md"))
+    {
+        return code;
+    }
+
+    let config_path = workdir.join(".git-std.toml");
+    let config_content = if config_path.exists() {
+        let existing = match std::fs::read_to_string(&config_path) {
+            Ok(content) => content,
+            Err(e) => {
+                ui::error(&format!("cannot read .git-std.toml: {e}"));
+                return 1;
+            }
+        };
+        update_scheme_in_config(&existing, "patch")
+    } else {
+        "[versioning]\nscheme = \"patch\"\n".to_string()
+    };
+
     if opts.dry_run {
         ui::blank();
         ui::info("Would create stable branch:");
@@ -116,22 +146,6 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
         ui::error(&format!("cannot checkout branch: {e}"));
         return 1;
     }
-
-    let workdir = match git::workdir(dir) {
-        Ok(w) => w,
-        Err(_) => {
-            ui::error("bare repository not supported");
-            return 1;
-        }
-    };
-
-    let config_path = workdir.join(".git-std.toml");
-    let config_content = if config_path.exists() {
-        let existing = std::fs::read_to_string(&config_path).unwrap_or_default();
-        update_scheme_in_config(&existing, "patch")
-    } else {
-        "[versioning]\nscheme = \"patch\"\n".to_string()
-    };
 
     if let Err(e) = std::fs::write(&config_path, &config_content) {
         ui::error(&format!("cannot write .git-std.toml: {e}"));

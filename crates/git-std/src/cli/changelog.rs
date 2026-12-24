@@ -41,7 +41,7 @@ pub fn run(
         return run_package_changelog(dir, project_config, &host, opts, pkg_name);
     }
 
-    // Full mode in monorepo generates root + all per-package changelogs.
+    // Full mode in monorepo also updates the changelogs of the packages.
     if opts.full && opts.monorepo {
         return run_full_monorepo(dir, project_config, config, &host, opts);
     }
@@ -106,9 +106,28 @@ fn run_incremental(
     }
 
     let path = opts.write.as_deref().unwrap();
-    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let Some(existing) = existing_or_error(std::path::Path::new(path), path) else {
+        return 1;
+    };
     let output = standard_changelog::prepend_release(&existing, &release, config, host);
     write_output(&output, opts)
+}
+
+/// The content of the changelog in `path`, which is empty if the file does not
+/// exist. Any other failure is an error, because the caller would replace a file
+/// that it has not read.
+pub(crate) fn existing_changelog(path: &std::path::Path) -> std::io::Result<String> {
+    match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        content => content,
+    }
+}
+
+/// Like [`existing_changelog`], but reports an error with the `name` of the file.
+fn existing_or_error(path: &std::path::Path, name: &str) -> Option<String> {
+    existing_changelog(path)
+        .map_err(|e| ui::error(&format!("cannot read {name}: {e}")))
+        .ok()
 }
 
 /// Write output to stdout or file.
@@ -289,7 +308,9 @@ fn run_range(
     }
 
     let path = opts.write.as_deref().unwrap();
-    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let Some(existing) = existing_or_error(std::path::Path::new(path), path) else {
+        return 1;
+    };
     let output = standard_changelog::prepend_release(&existing, &release, config, host);
     write_output(&output, opts)
 }
@@ -477,7 +498,10 @@ fn run_package_changelog(
 
     let filename = opts.write.as_deref().unwrap();
     let output_path = workdir.join(&pkg.path).join(filename);
-    let existing = std::fs::read_to_string(&output_path).unwrap_or_default();
+    let name = output_path.strip_prefix(&workdir).unwrap_or(&output_path);
+    let Some(existing) = existing_or_error(&output_path, &name.display().to_string()) else {
+        return 1;
+    };
     let output = standard_changelog::prepend_release(&existing, &release, config, host);
 
     if let Err(e) = std::fs::write(&output_path, &output) {
@@ -488,7 +512,8 @@ fn run_package_changelog(
     0
 }
 
-/// Full monorepo changelog: regenerate root + all per-package changelogs.
+/// Full monorepo changelog: regenerate the root changelog and add the unreleased
+/// changes to the changelog of each package.
 fn run_full_monorepo(
     dir: &std::path::Path,
     project_config: &ProjectConfig,
@@ -496,12 +521,6 @@ fn run_full_monorepo(
     host: &RepoHost,
     opts: &ChangelogOptions,
 ) -> i32 {
-    // Root changelog (all commits).
-    let code = run_full(dir, config, host, opts);
-    if code != 0 {
-        return code;
-    }
-
     let workdir = match git::workdir(dir) {
         Ok(w) => w,
         Err(_) => {
@@ -511,6 +530,24 @@ fn run_full_monorepo(
     };
 
     let packages = project_config.resolved_packages(&workdir);
+    if opts.write.is_some() {
+        // The changelogs of the packages are not replaced. Find one that cannot be
+        // read before the first one is written.
+        for pkg in &packages {
+            let path = std::path::Path::new(&pkg.path).join("CHANGELOG.md");
+            let name = path.display().to_string();
+            if existing_or_error(&workdir.join(&path), &name).is_none() {
+                return 1;
+            }
+        }
+    }
+
+    // Root changelog (all commits).
+    let code = run_full(dir, config, host, opts);
+    if code != 0 {
+        return code;
+    }
+
     for pkg in &packages {
         let pkg_opts = ChangelogOptions {
             full: false,

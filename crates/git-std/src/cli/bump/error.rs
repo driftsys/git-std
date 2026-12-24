@@ -31,6 +31,24 @@ pub(super) fn git_failure(opts: &BumpOptions, message: impl Into<String>) -> i32
     machine_or_human_error(opts, "GITSTD-GIT-OPERATION", message, 2)
 }
 
+/// The content of the changelog in `path`, which is empty if the file does not
+/// exist. Reports any other failure and returns the exit code.
+pub(super) fn read_changelog(
+    opts: &BumpOptions,
+    workdir: &Path,
+    path: &Path,
+) -> Result<String, i32> {
+    crate::cli::changelog::existing_changelog(path).map_err(|e| {
+        let name = path.strip_prefix(workdir).unwrap_or(path).display();
+        machine_or_human_error(
+            opts,
+            "GITSTD-IO-READ",
+            format!("cannot read {name}: {e}"),
+            2,
+        )
+    })
+}
+
 /// Report a version file that cannot be written, and return the exit code.
 pub(super) fn version_file_failure(
     opts: &BumpOptions,
