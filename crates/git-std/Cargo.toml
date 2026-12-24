@@ -31,7 +31,8 @@ standard-commit.workspace = true
 standard-githooks.workspace = true
 standard-version.workspace = true
 tempfile = "3"
-toml = "1.1"
+# `preserve_order` keeps the order of `[changelog.sections]`.
+toml = { version = "1.1", features = ["preserve_order"] }
 yansi = "1"
 
 [target.'cfg(unix)'.dependencies]
