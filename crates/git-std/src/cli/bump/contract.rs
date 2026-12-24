@@ -2,12 +2,12 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use standard_version::VersionFile;
 
 use crate::config::ProjectConfig;
 use crate::git;
 
 use super::BumpOptions;
+use super::version_files::VersionFiles;
 
 mod tool_resolution;
 
@@ -116,7 +116,7 @@ pub fn build_contract(
     config: &ProjectConfig,
     opts: &BumpOptions,
     new_version: &str,
-    detected: &[standard_version::DetectedFile],
+    version_files: &VersionFiles,
     lock_files: &[String],
     changelog_after: Option<&[u8]>,
 ) -> Result<BumpContract, String> {
@@ -126,7 +126,7 @@ pub fn build_contract(
     let remotes = command_stdout(root, &["remote", "--verbose"]);
     let config_bytes = serde_json::to_vec(config).map_err(|error| error.to_string())?;
     let options = normalized_options(opts, new_version);
-    let mut files = relevant_inputs(root, detected, lock_files);
+    let mut files = relevant_inputs(root, version_files, lock_files);
     files.sort_by(|left, right| left.path.cmp(&right.path));
 
     let inputs = BumpInputs {
@@ -150,7 +150,7 @@ pub fn build_contract(
         config,
         opts,
         new_version,
-        detected,
+        version_files,
         lock_files,
         changelog_after,
     );
@@ -202,10 +202,19 @@ fn hooks_are_skipped() -> bool {
 
 fn relevant_inputs(
     root: &Path,
-    detected: &[standard_version::DetectedFile],
+    version_files: &VersionFiles,
     lock_files: &[String],
 ) -> Vec<InputDigest> {
-    let mut paths: Vec<PathBuf> = detected.iter().map(|file| file.path.clone()).collect();
+    let mut paths: Vec<PathBuf> = version_files
+        .detected
+        .iter()
+        .map(|file| file.path.clone())
+        .collect();
+    paths.extend(
+        version_files
+            .only_dependencies()
+            .map(|(manifest, _)| root.join(manifest)),
+    );
     paths.extend(lock_files.iter().map(|file| root.join(file)));
     paths.push(root.join(".git-std.toml"));
     for hook in ["pre-bump", "post-version", "post-changelog", "post-bump"] {
@@ -231,11 +240,12 @@ fn planned_effects(
     config: &ProjectConfig,
     opts: &BumpOptions,
     new_version: &str,
-    detected: &[standard_version::DetectedFile],
+    version_files: &VersionFiles,
     lock_files: &[String],
     changelog_after: Option<&[u8]>,
 ) -> Vec<PlannedEffect> {
-    let mut effects: Vec<PlannedEffect> = detected
+    let mut effects: Vec<PlannedEffect> = version_files
+        .detected
         .iter()
         .map(|file| {
             let target = file
@@ -249,9 +259,8 @@ fn planned_effects(
             let after_sha256 = if uses_external_tool {
                 None
             } else {
-                before
-                    .as_deref()
-                    .and_then(|content| preview_version_file(&target, content, new_version))
+                version_files
+                    .new_content(&target)
                     .map(|content| sha256(content.as_bytes()))
             };
             let is_exact = !uses_external_tool && after_sha256.is_some();
@@ -276,6 +285,17 @@ fn planned_effects(
             }
         })
         .collect();
+    for (manifest, content) in version_files.only_dependencies() {
+        let before = std::fs::read(root.join(manifest)).ok();
+        effects.push(PlannedEffect {
+            kind: "version_file",
+            target: manifest.clone(),
+            fidelity: Fidelity::Exact,
+            before_sha256: before.map(|bytes| sha256(&bytes)),
+            after_sha256: Some(sha256(content.as_bytes())),
+            reason: None,
+        });
+    }
 
     effects.extend(lock_files.iter().map(|file| {
         PlannedEffect {
@@ -380,27 +400,6 @@ fn planned_effects(
         });
     }
     effects
-}
-
-fn preview_version_file(target: &str, bytes: &[u8], new_version: &str) -> Option<String> {
-    let content = std::str::from_utf8(bytes).ok()?;
-    if target == "Cargo.toml" {
-        return crate::ecosystem::preview_workspace_manifest(content, new_version);
-    }
-    let engine: Box<dyn VersionFile> = match target {
-        _ if target.ends_with("/Cargo.toml") => Box::new(standard_version::CargoVersionFile),
-        "deno.json" | "deno.jsonc" => Box::new(standard_version::DenoVersionFile),
-        "gradle.properties" => Box::new(standard_version::GradleVersionFile),
-        "package.json" => Box::new(standard_version::JsonVersionFile),
-        "project.json" => Box::new(standard_version::ProjectJsonVersionFile),
-        "project.toml" => Box::new(standard_version::ProjectTomlVersionFile),
-        "project.yaml" => Box::new(standard_version::ProjectYamlVersionFile),
-        "pubspec.yaml" => Box::new(standard_version::PubspecVersionFile),
-        "pyproject.toml" => Box::new(standard_version::PyprojectVersionFile),
-        "VERSION" => Box::new(standard_version::PlainVersionFile),
-        _ => return None,
-    };
-    engine.write_version(content, new_version).ok()
 }
 
 fn tool_resolutions() -> Vec<ToolResolution> {

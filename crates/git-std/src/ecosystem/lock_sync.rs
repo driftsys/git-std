@@ -1,5 +1,6 @@
 //! Lock-file synchronisation after version files changed.
 
+use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
 use super::packages::canonical;
@@ -11,7 +12,7 @@ use crate::{git, ui};
 ///
 /// Returns the names of the synced files for the release commit. A file that
 /// Git ignores is synced, but not returned.
-pub(crate) fn sync_locks(root: &Path, names: &[&str]) -> Vec<String> {
+fn sync_locks(root: &Path, names: &[&str]) -> Vec<String> {
     let mut released = Vec::new();
     for eco in all_ecosystems() {
         if !names.contains(&eco.name()) {
@@ -59,7 +60,31 @@ pub(crate) fn root_ecosystems_used_in(root: &Path, directories: &[PathBuf]) -> V
         .collect()
 }
 
-/// The lock-file syncs of a monorepo bump, at most one for each ecosystem in a
+/// The `Cargo.lock` files in the directories of `manifests` and above them,
+/// without the one in `root`. All paths are relative to `root`.
+pub(crate) fn nested_lock_files<'a>(
+    root: &Path,
+    manifests: impl IntoIterator<Item = &'a PathBuf>,
+) -> BTreeSet<String> {
+    manifests
+        .into_iter()
+        .flat_map(|manifest| manifest.ancestors().skip(1))
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .filter(|dir| root.join(dir).join("Cargo.lock").exists())
+        .map(|dir| format!("{}/Cargo.lock", with_slashes(dir)))
+        .collect()
+}
+
+/// `path` with `/` between its components on each platform, without `.`.
+fn with_slashes(path: &Path) -> String {
+    path.components()
+        .filter(|part| *part != Component::CurDir)
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// The lock-file syncs of a bump, at most one for each ecosystem in a
 /// directory.
 #[derive(Default)]
 pub(crate) struct LockSyncs {
@@ -69,15 +94,18 @@ pub(crate) struct LockSyncs {
 impl LockSyncs {
     /// Add `ecosystems` in `directory`, a path relative to the repository root.
     pub(crate) fn add(&mut self, directory: &str, ecosystems: Vec<&'static str>) {
-        let directory = Path::new(directory)
-            .components()
-            .filter(|part| *part != Component::CurDir)
-            .map(|part| part.as_os_str().to_string_lossy())
-            .collect::<Vec<_>>()
-            .join("/");
+        let directory = with_slashes(Path::new(directory));
         match self.directories.iter_mut().find(|(d, _)| *d == directory) {
             Some((_, names)) => names.extend(ecosystems),
             None => self.directories.push((directory, ecosystems)),
+        }
+    }
+
+    /// Add the crates in `manifests`, which can have their own lock files.
+    pub(crate) fn add_crates(&mut self, root: &Path, manifests: &[PathBuf]) {
+        for lock in nested_lock_files(root, manifests) {
+            let directory = lock.trim_end_matches("/Cargo.lock");
+            self.add(directory, vec!["rust"]);
         }
     }
 

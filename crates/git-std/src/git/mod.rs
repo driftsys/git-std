@@ -15,8 +15,8 @@ pub use mutate::{
 };
 pub use query::{
     commit_date, config_value, current_branch, detect_host, head_oid, range_has_commits,
-    repo_name_from_remote, resolve_rev, short_status, staged_diff, staged_files, walk_commits,
-    walk_commits_for_path, walk_range,
+    repo_name_from_remote, resolve_rev, short_status, staged_diff, staged_files, tracked_files,
+    walk_commits, walk_commits_for_path, walk_range,
 };
 pub use tag::{collect_tags, find_latest_calver_tag, find_latest_version_tag};
 pub(crate) mod release_refs;

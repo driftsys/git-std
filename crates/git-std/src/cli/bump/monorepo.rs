@@ -673,7 +673,8 @@ fn finalize_monorepo_bump(
     0
 }
 
-/// Shown for a root manifest in which only dependency entries changed.
+/// Shown for a root manifest in which `[workspace.dependencies]` changed, but no
+/// version.
 const DEPENDENCIES_UPDATED: &str = "[workspace.dependencies] updated";
 
 /// Update version files for all packages and the root, and sync lock files.
@@ -699,6 +700,9 @@ fn write_versions(
         let new_version = plan.map(|p| p.new_version.as_str());
         versions.insert(&workdir.join(&package.path), new_version);
     }
+
+    let all_dirs: Vec<PathBuf> = all_packages.iter().map(|p| workdir.join(&p.path)).collect();
+    let crates = crate::ecosystem::CrateVersions::read(workdir, &all_dirs);
 
     for plan in package_plans {
         let pkg_dir = workdir.join(&plan.path);
@@ -760,6 +764,16 @@ fn write_versions(
     } else if let Some(path) = crate::ecosystem::write_package_dependencies(workdir, &versions)? {
         if opts.format != OutputFormat::Json {
             ui::item("Cargo.toml", DEPENDENCIES_UPDATED);
+        }
+        all_modified.push(path);
+    }
+
+    let manifests = crates.update_dependencies()?;
+    lock_syncs.add_crates(workdir, &manifests);
+    for manifest in manifests {
+        let path = workdir.join(&manifest);
+        if opts.format != OutputFormat::Json && !all_modified.contains(&path) {
+            ui::item(&manifest.display().to_string(), "dependencies updated");
         }
         all_modified.push(path);
     }

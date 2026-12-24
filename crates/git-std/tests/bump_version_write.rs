@@ -377,3 +377,21 @@ fn a_bump_with_a_stable_branch() {
     assert_eq!(git(repo.path(), &["branch", "--show-current"]), "main\n");
     assert_eq!(git(repo.path(), &["tag"]), tags);
 }
+
+/// `c` gets no new version, only a new dependency on `a`.
+#[test]
+fn a_manifest_in_which_only_dependencies_change() {
+    let root = "[workspace]\nmembers = [\"crates/*\"]\n";
+    let c = "[package]\nname = \"c\"\nversion = \"0.1.0\"\npublish = false\n\n\
+        [dependencies]\na = { path = \"../a\", version = \"1.0.0\" }\n";
+    for config in ["", MONOREPO] {
+        let files = [
+            (".git-std.toml", config),
+            ("Cargo.toml", root),
+            ("crates/a/Cargo.toml", CARGO_A),
+            ("crates/b/Cargo.toml", CARGO_B),
+            ("crates/c/Cargo.toml", c),
+        ];
+        assert_stops(&files, "crates/c/Cargo.toml");
+    }
+}
