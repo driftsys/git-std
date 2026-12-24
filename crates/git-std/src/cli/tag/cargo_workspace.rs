@@ -44,7 +44,7 @@ pub(super) fn check(root: &Path, release_version: &str) -> Result<()> {
             let directory = path
                 .parent()
                 .ok_or_else(|| refuse("Cargo member has no directory"))?;
-            versions::check(directory, root, expected, &[])?;
+            versions::check(directory, root, expected, &[], false)?;
             found = true;
         }
         require(found, "missing Cargo workspace member manifest")?;
@@ -56,7 +56,7 @@ pub(super) fn check(root: &Path, release_version: &str) -> Result<()> {
 fn check_fallback(root: &Path, release_version: &str) -> Result<()> {
     for member in crate::config::discover_packages(root) {
         configured_path(&member.path)?;
-        versions::check(&root.join(member.path), root, release_version, &[])?;
+        versions::check(&root.join(member.path), root, release_version, &[], false)?;
     }
     Ok(())
 }

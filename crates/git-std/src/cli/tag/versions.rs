@@ -3,7 +3,8 @@ use super::{
     types::{refuse, require},
 };
 use crate::config::{ProjectConfig, Scheme, VersionFileConfig};
-use anyhow::Result;
+use anyhow::{Context, Result};
+use standard_version::{CustomVersionFile, RegexVersionFile};
 use std::path::Path;
 
 pub(super) fn validate_version(
@@ -20,12 +21,37 @@ pub(super) fn validate_version(
     require(valid, format!("invalid release version: {version}"))
 }
 
-pub(super) fn check(
+/// The version of the root in a monorepo release, and its custom version files.
+struct RootVersion<'a> {
+    version: &'a str,
+    custom: Vec<CustomVersionFile>,
+}
+
+impl RootVersion<'_> {
+    /// Whether a bump of the root changes the version that `engine` reads in the
+    /// file `path` with `content`.
+    fn overwrites(&self, path: &Path, content: &str, engine: &RegexVersionFile) -> Result<bool> {
+        let copy = tempfile::tempdir()?;
+        let file = copy.path().join(path);
+        std::fs::create_dir_all(file.parent().context("missing source parent")?)?;
+        std::fs::write(&file, content)?;
+        // Another version that a pattern for this major version still finds.
+        let other = format!("{}9", self.version);
+        standard_version::update_version_files(copy.path(), &other, &self.custom)
+            .map_err(|e| refuse(e.to_string()))?;
+        let updated = std::fs::read_to_string(&file)?;
+        Ok(engine.read_version(&updated) != engine.read_version(content))
+    }
+}
+
+/// Check the custom version files of a release entry. A version that the bump of
+/// `root_version` overwrites can also be the one of the root.
+fn check_custom(
     root: &Path,
-    workspace: &Path,
     expected: &str,
     configs: &[VersionFileConfig],
-) -> Result<String> {
+    root_version: Option<&RootVersion>,
+) -> Result<Vec<CustomVersionFile>> {
     let mut custom = Vec::new();
     for config in configs {
         configured_path(&config.path)?;
@@ -54,8 +80,7 @@ pub(super) fn check(
                 path.canonicalize()?.starts_with(root.canonicalize()?),
                 "version source escapes release snapshot",
             )?;
-            let engine = standard_version::RegexVersionFile::new(&source)
-                .map_err(|e| refuse(e.to_string()))?;
+            let engine = RegexVersionFile::new(&source).map_err(|e| refuse(e.to_string()))?;
             let content = std::fs::read_to_string(root.join(&source.path))?;
             let value = engine.read_version(&content).ok_or_else(|| {
                 refuse(format!(
@@ -63,8 +88,15 @@ pub(super) fn check(
                     source.path.display()
                 ))
             })?;
+            // The bump writes the version of the root last.
+            let is_root_version = match root_version {
+                Some(root) if value == root.version => {
+                    root.overwrites(&source.path, &content, &engine)?
+                }
+                _ => false,
+            };
             require(
-                value == expected,
+                value == expected || is_root_version,
                 format!(
                     "configured version mismatch in {}: expected {expected}, found {value}",
                     source.path.display()
@@ -73,7 +105,35 @@ pub(super) fn check(
             custom.push(source);
         }
     }
-    let structural = super::manifests::validate(root, expected)?;
+    Ok(custom)
+}
+
+/// Check a package in the root of the repository, if the root has a version too.
+/// The entry of the root checks the files that they share.
+pub(super) fn check_in_root(
+    root: &Path,
+    expected: &str,
+    root_version: &str,
+    configs: &[VersionFileConfig],
+    root_configs: &[VersionFileConfig],
+) -> Result<String> {
+    let root_version = RootVersion {
+        version: root_version,
+        custom: crate::config::resolve_custom_version_files(root, root_configs),
+    };
+    let custom = check_custom(root, expected, configs, Some(&root_version))?;
+    Ok(basis(!custom.is_empty()))
+}
+
+pub(super) fn check(
+    root: &Path,
+    workspace: &Path,
+    expected: &str,
+    configs: &[VersionFileConfig],
+    is_monorepo: bool,
+) -> Result<String> {
+    let custom = check_custom(root, expected, configs, None)?;
+    let structural = super::manifests::validate(root, expected, is_monorepo)?;
     let observed: Vec<_> = standard_version::detect_version_files(root, &custom)
         .map_err(|e| refuse(e.to_string()))?
         .into_iter()
@@ -97,25 +157,29 @@ pub(super) fn check(
             ),
         )?;
     }
-    let inherited = inherited_cargo_version(root, workspace)?;
+    // In a monorepo, `[workspace.package]` does not have the version of a package
+    // in another directory. The entry of the root checks it, if there is one and
+    // the root manifest has no version of its own.
+    let inherited =
+        inherited_cargo_version(root, workspace)?.filter(|_| !is_monorepo || root == workspace);
     if let Some(version) = &inherited {
         require(
             version == expected,
             format!("inherited Cargo version mismatch: expected {expected}, found {version}"),
         )?;
     }
-    Ok(
-        if observed.is_empty()
-            && inherited.is_none()
-            && !structural.has_version
-            && custom.is_empty()
-        {
-            "release_subject"
-        } else {
-            "manifest"
-        }
-        .into(),
-    )
+    Ok(basis(
+        !observed.is_empty() || inherited.is_some() || structural.has_version || !custom.is_empty(),
+    ))
+}
+
+fn basis(has_source: bool) -> String {
+    let basis = if has_source {
+        "manifest"
+    } else {
+        "release_subject"
+    };
+    basis.into()
 }
 
 fn inherited_cargo_version(root: &Path, workspace: &Path) -> Result<Option<String>> {

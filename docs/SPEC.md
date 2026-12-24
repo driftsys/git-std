@@ -1870,8 +1870,9 @@ names are split at their final `@`. Versions must satisfy the configured semver
 or calver scheme. Duplicate entries and unknown release packages are refused.
 
 Every discovered authoritative version source and every explicitly configured
-custom capture must agree with the release entry. Cargo workspace inheritance
-is resolved inside the target snapshot. For a non-monorepo Cargo workspace,
+custom capture must agree with the release entry, with the exceptions for
+monorepo mode below. Cargo workspace inheritance is resolved inside the target
+snapshot. For a non-monorepo Cargo workspace,
 an explicitly unpublished member (`publish = false`) with its own string version
 is validated against that independent version, not the root release version.
 Its manifest must remain valid, and its other version sources must agree with
@@ -1886,6 +1887,23 @@ allowed when no version sources are discovered and none is explicitly required;
 the result reports that basis. A missing configured source, malformed manifest,
 wrong version type, unreadable version or mismatch refuses the plan. A changelog
 is not required because bump supports `--skip-changelog`.
+
+In monorepo mode, `git std bump` does not write the version of a package into all
+files that the package uses:
+
+- `[workspace.package].version` must be the version of the root, also if packages
+  in other directories inherit it. It is not checked if the root manifest also has
+  a `[package]` with its own version. If the release has no root version, it is
+  not checked for packages in other directories.
+- A package with `path = "."` shares its files with the root. If the release has
+  a root version, these files must have that one, and the custom version files of
+  the package must have the version of the package. If the bump of the root
+  overwrites a version in a custom file, it can also be the one of the root.
+- If the release has no root version, all files of a package with `path = "."` must
+  have the version of the package. This includes `[workspace.package].version`,
+  unless the root manifest also has a `[package]` with its own version.
+
+If no file is checked for a package, the result reports subject-only authority.
 
 Manifest validation parses TOML, JSON, JSONC and YAML structurally. `package.json`
 requires JSON; `project.json`, `deno.json` and `deno.jsonc` also accept comments
@@ -1909,7 +1927,7 @@ are materialized in an owned temporary directory. Paths must remain inside that
 snapshot, including workspace-member paths and every brace-expanded custom
 source alternative. Symlink sources, case collisions,
 external paths and LFS pointer versions are refused. A configured path can start
-with `./`. Snapshot inspection runs no
+with `./`, and the path of a package can be `.`. Snapshot inspection runs no
 hooks, filters, submodules or build tools. Malformed configuration is refused;
 unknown keys are warnings for compatibility with the existing configuration
 loader. These guarantees do not constrain side effects of the user's ordinary
