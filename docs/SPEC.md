@@ -730,7 +730,7 @@ named packages are bumped.
 The following options behave differently in monorepo mode. An
 unsupported option stops the bump with exit code 2, before any
 change. The table is for a bump without `--stable`. A bump with
-`--stable` accepts `--first-major-release`.
+`--stable` accepts `--first-major-release`, but not `--expect-plan`.
 
 | Option                             | Monorepo mode                                                                                                                              |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |

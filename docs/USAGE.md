@@ -175,9 +175,9 @@ skip cascade and bump only the named packages.
 packages. The root version still follows its own commits. Each named package
 needs a release tag and must not use calver.
 
-Without `--stable`, the options `--release-as <version>`, `--prerelease`,
-`--first-release`, `--first-major-release` and `--expect-plan` stop the bump with
-an error.
+`--expect-plan` stops the bump with an error. Without `--stable`, the options
+`--release-as <version>`, `--prerelease`, `--first-release` and
+`--first-major-release` do so too.
 
 The lifecycle hooks run once for the whole bump. `post-version` receives the root
 version as `$1`, or no argument when only packages get a new version.

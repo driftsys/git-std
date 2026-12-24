@@ -40,7 +40,7 @@ fn monorepo(scheme: &str, root_tag: &str, packages: &str, commit: &str) -> tempf
         std::fs::write(path.join(name).join("file"), "old\n").unwrap();
     }
     git(path, &["add", "."]);
-    git(path, &["commit", "--quiet", "-m", "chore: initialize"]);
+    git(path, &["commit", "--quiet", "-m", "feat: old"]);
     for tag in [root_tag, "a@1.0.0", "b@1.0.0"] {
         git(path, &["tag", tag]);
     }
@@ -121,6 +121,18 @@ fn unsupported_options_stop_the_bump() {
 }
 
 #[test]
+fn expect_plan_stops_the_bump() {
+    let repo = monorepo("semver", "v3.0.0", PACKAGES, "feat: add");
+
+    let output = bump(repo.path(), &["--expect-plan", "x"]);
+
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert!(text.contains("--expect-plan is supported only"), "{text}");
+    assert_eq!(git(repo.path(), &["status", "--porcelain"]), "");
+}
+
+#[test]
 fn an_unsupported_option_is_reported_before_uncommitted_changes() {
     let repo = monorepo("semver", "v3.0.0", PACKAGES, "feat: add");
     std::fs::write(repo.path().join("b/file"), "uncommitted\n").unwrap();
@@ -161,6 +173,24 @@ fn release_as_a_level_is_refused_for_a_package_without_a_tag() {
     let args = ["--release-as", "major", "-p", "a", "-p", "b"];
 
     assert_refused(repo.path(), &args, 2, "'b' has no release tag");
+    // A package that is not named has no effect.
+    let plan = planned(repo.path(), &["--release-as", "major", "-p", "a"]);
+    assert_eq!(plan.1, ["a 2.0.0"]);
+}
+
+#[test]
+fn release_as_a_level_finds_the_release_tag_with_the_tag_template() {
+    let versioning = "[versioning]\ntag_template = \"{name}-v{version}\"\n";
+    let packages = format!("{versioning}{PACKAGES}");
+    let repo = monorepo("semver", "v3.0.0", &packages, "feat: add");
+    git(repo.path(), &["tag", "a-v1.5.0", "HEAD~1"]);
+
+    let plan = planned(repo.path(), &["--release-as", "minor", "-p", "a"]);
+
+    assert_eq!(plan.1, ["a 1.6.0"]);
+    // The tag b@1.0.0 does not follow the template.
+    let args = ["--release-as", "minor", "-p", "b"];
+    assert_refused(repo.path(), &args, 2, "'b' has no release tag");
 }
 
 #[test]
@@ -169,11 +199,17 @@ fn a_forced_level_is_applied_and_named_as_the_reason() {
     let path = repo.path();
     let args = ["--release-as", "Major", "-p", "a"];
 
-    let plan = bump(path, &[&args[..], &["--dry-run"]].concat());
+    let dry_run = |args: &[&str]| {
+        let output = bump(path, &[args, &["--dry-run"]].concat());
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let text = dry_run(&args);
+    assert!(text.contains("(forced major)"), "{text}");
+    let text = dry_run(&["--release-as", "patch", "-p", "a"]);
+    assert!(text.contains("(forced patch)"), "{text}");
+
     let applied = bump(path, &args);
 
-    let text = String::from_utf8(plan.stderr).unwrap();
-    assert!(text.contains("(forced major)"), "{text}");
     assert_eq!(applied.status.code(), Some(0), "{applied:?}");
     let tags = git(path, &["tag", "--points-at", "HEAD"]);
     assert_eq!(tags, "a@2.0.0\n");
@@ -288,7 +324,29 @@ fn the_root_changelog_lists_the_commits_since_the_last_root_tag() {
         assert_eq!(result["root_previous_version"], tag[1..], "{scheme}");
         let changelog = std::fs::read_to_string(repo.path().join("CHANGELOG.md")).unwrap();
         assert!(changelog.contains("- add"), "{scheme}: {changelog}");
+        assert!(!changelog.contains("- old"), "{scheme}: {changelog}");
     }
+}
+
+#[test]
+fn a_commit_before_the_last_root_tag_gives_no_new_root_version() {
+    let repo = monorepo("semver", "v3.0.0", PACKAGES, "docs: explain");
+    git(repo.path(), &["tag", "--delete", "a@1.0.0"]);
+
+    let (root, packages) = planned(repo.path(), &[]);
+
+    assert_eq!(root, None);
+    assert_eq!(packages, ["a 0.1.0"]);
+}
+
+#[test]
+fn a_bump_without_release_as_names_the_kind_of_change() {
+    let repo = monorepo("semver", "v3.0.0", PACKAGES, "feat: add");
+
+    let output = bump(repo.path(), &["--dry-run"]);
+
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert!(text.contains("(minor \u{2014} new feature)"), "{text}");
 }
 
 #[test]

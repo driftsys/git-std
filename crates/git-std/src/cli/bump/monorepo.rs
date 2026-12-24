@@ -158,7 +158,8 @@ fn bump_reason(level: standard_version::BumpLevel, is_pre1: bool) -> &'static st
     }
 }
 
-/// Plan a single package bump. Returns `None` if no bump-worthy commits exist.
+/// Plan a single package bump. Returns `None` if there is no bump-worthy commit
+/// and `release_as` gives no level.
 fn plan_package(
     dir: &Path,
     pkg: &PackageConfig,
@@ -351,7 +352,7 @@ pub(super) fn plan_monorepo_bump(
         }
     };
 
-    // The first version of a package is always 0.1.0.
+    // The first version of a semver package is always 0.1.0.
     let untagged = packages
         .iter()
         .find(|pkg| find_latest_package_tag(&all_tags, tag_template, &pkg.name).is_none());
