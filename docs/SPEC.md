@@ -667,6 +667,22 @@ version bump.
    any commit touching the package path triggers a new
    version. Same date period increments the patch counter.
 
+**Which version a manifest gets:**
+
+- The manifest of a package gets the version of its tag. A package without a new
+  version keeps its version, also when the root gets a new one.
+- A Cargo package with `version.workspace = true` has the version in
+  `[workspace.package]`, whatever its tag. The root bump updates that version,
+  unless the root manifest also has a `[package]` with its own version.
+- A Cargo workspace member that is not a package gets the root version, unless
+  it has `publish = false`.
+- If the bump changes the version of a local crate, its entry
+  `name = { path = "...", version = "..." }` in `[workspace.dependencies]` gets
+  that version. An entry in another form is not updated, and a warning says so.
+
+These rules do not hold for a package with `path = "."`, because it shares its
+manifest with the root.
+
 **Dependency cascade:**
 
 After computing direct bumps, git-std resolves runtime

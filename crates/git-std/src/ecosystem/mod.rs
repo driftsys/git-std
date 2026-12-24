@@ -9,12 +9,16 @@ mod deno;
 mod flutter;
 mod gradle;
 mod node;
+mod packages;
 mod plain;
 mod project;
 mod python;
 mod rust;
+mod workspace_deps;
 
+pub(crate) use packages::PackageVersions;
 pub(crate) use rust::preview_workspace_manifest;
+pub(crate) use workspace_deps::write_package_dependencies;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -45,6 +49,17 @@ pub trait Ecosystem {
     /// Implementations should try an ecosystem CLI tool first if one exists,
     /// then fall back to native string manipulation via [`native_write`].
     fn write_version(&self, root: &Path, new_version: &str) -> WriteOutcome;
+
+    /// Write the version of the manifest in `root`, and leave the manifests of
+    /// `packages` in other directories alone.
+    fn write_root_version(
+        &self,
+        root: &Path,
+        new_version: &str,
+        _packages: &PackageVersions,
+    ) -> WriteOutcome {
+        self.write_version(root, new_version)
+    }
 
     /// Regenerate lock file(s) after a version change.
     fn sync_lock(&self, root: &Path) -> Vec<SyncOutcome>;
@@ -78,7 +93,8 @@ pub trait Ecosystem {
 pub enum WriteOutcome {
     /// An ecosystem CLI tool wrote the version; these files were modified.
     CliModified { files: Vec<PathBuf> },
-    /// Fell back to native string manipulation.
+    /// Fell back to native string manipulation. `results` is empty if nothing
+    /// changed here because only the packages of a monorepo have a version.
     Fallback { results: Vec<UpdateResult> },
     /// This ecosystem's version file was not present.
     NotDetected,
@@ -236,7 +252,15 @@ fn all_ecosystems() -> Vec<Box<dyn Ecosystem>> {
 ///
 /// Fallback ecosystems (e.g. `Plain`) are skipped when a specific ecosystem
 /// has already matched, preventing duplicate updates in mixed-ecosystem repos.
-pub fn run_bump(root: &Path, new_version: &str, custom_files: &[CustomVersionFile]) -> BumpResult {
+///
+/// `packages` lists the packages of a monorepo. The ecosystems do not write
+/// `new_version` into their manifests, unless `root` is the package itself.
+pub fn run_bump(
+    root: &Path,
+    new_version: &str,
+    custom_files: &[CustomVersionFile],
+    packages: &PackageVersions,
+) -> BumpResult {
     let ecosystems = all_ecosystems();
     let mut update_results: Vec<UpdateResult> = Vec::new();
     let mut modified_paths: Vec<PathBuf> = Vec::new();
@@ -252,7 +276,7 @@ pub fn run_bump(root: &Path, new_version: &str, custom_files: &[CustomVersionFil
         }
 
         // Write version.
-        let version_updated = match eco.write_version(root, new_version) {
+        let version_updated = match eco.write_root_version(root, new_version, packages) {
             WriteOutcome::CliModified { files } => {
                 modified_paths.extend(files);
                 true
@@ -261,9 +285,8 @@ pub fn run_bump(root: &Path, new_version: &str, custom_files: &[CustomVersionFil
                 for r in &results {
                     modified_paths.push(r.path.clone());
                 }
-                let did_update = !results.is_empty();
                 update_results.extend(results);
-                did_update
+                true
             }
             WriteOutcome::NotDetected => false,
         };
@@ -272,7 +295,8 @@ pub fn run_bump(root: &Path, new_version: &str, custom_files: &[CustomVersionFil
             any_specific_updated = true;
         }
 
-        // Only sync lock files if version was actually updated.
+        // Only sync lock files if version was actually updated, or if packages
+        // of a monorepo can have new versions.
         if !version_updated {
             continue;
         }

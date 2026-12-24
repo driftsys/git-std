@@ -10,6 +10,7 @@ use crate::app::OutputFormat;
 use crate::config::deps::{self, DependencyGraph};
 use crate::config::{PackageConfig, ProjectConfig, Scheme};
 use crate::contract::ContractMetadata;
+use crate::ecosystem::PackageVersions;
 use crate::git;
 use crate::ui;
 
@@ -632,6 +633,9 @@ fn finalize_monorepo_bump(
     0
 }
 
+/// Shown for a root manifest in which only dependency entries changed.
+const DEPENDENCIES_UPDATED: &str = "[workspace.dependencies] updated";
+
 /// Update version files for all packages and the root, returning modified paths and synced locks.
 fn write_versions(
     workdir: &Path,
@@ -646,6 +650,13 @@ fn write_versions(
     let mut all_modified: Vec<PathBuf> = Vec::new();
     let mut all_synced_locks: Vec<String> = Vec::new();
 
+    let mut versions = PackageVersions::default();
+    for package in &all_packages {
+        let plan = package_plans.iter().find(|p| p.name == package.name);
+        let new_version = plan.map(|p| p.new_version.as_str());
+        versions.insert(&workdir.join(&package.path), new_version);
+    }
+
     for plan in package_plans {
         let pkg_dir = workdir.join(&plan.path);
 
@@ -654,7 +665,8 @@ fn write_versions(
             .and_then(|pc| pc.version_files.as_ref())
             .map(|vfs| crate::config::resolve_custom_version_files(&pkg_dir, vfs))
             .unwrap_or_default();
-        let bump_result = crate::ecosystem::run_bump(&pkg_dir, &plan.new_version, &custom_files);
+        let bump_result =
+            crate::ecosystem::run_bump(&pkg_dir, &plan.new_version, &custom_files, &versions);
 
         for r in &bump_result.update_results {
             if opts.format != OutputFormat::Json {
@@ -678,14 +690,18 @@ fn write_versions(
     if let Some(root) = root_plan {
         let custom_files: Vec<standard_version::CustomVersionFile> =
             crate::config::resolve_custom_version_files(workdir, &config.version_files);
-        let bump_result = crate::ecosystem::run_bump(workdir, &root.new_version, &custom_files);
+        let bump_result =
+            crate::ecosystem::run_bump(workdir, &root.new_version, &custom_files, &versions);
         for r in &bump_result.update_results {
             if opts.format != OutputFormat::Json {
                 let rel = r.path.strip_prefix(workdir).unwrap_or(&r.path).display();
-                ui::item(
-                    &rel.to_string(),
-                    &format!("{} \u{2192} {}", r.old_version, r.new_version),
-                );
+                // Without an old version, only dependency entries changed.
+                let change = if r.old_version.is_empty() {
+                    DEPENDENCIES_UPDATED.to_string()
+                } else {
+                    format!("{} \u{2192} {}", r.old_version, r.new_version)
+                };
+                ui::item(&rel.to_string(), &change);
             }
         }
         all_modified.extend(bump_result.update_results.iter().map(|r| r.path.clone()));
@@ -695,6 +711,11 @@ fn write_versions(
                 all_synced_locks.push(lock);
             }
         }
+    } else if let Some(path) = crate::ecosystem::write_package_dependencies(workdir, &versions) {
+        if opts.format != OutputFormat::Json {
+            ui::item("Cargo.toml", DEPENDENCIES_UPDATED);
+        }
+        all_modified.push(path);
     }
 
     (all_modified, all_synced_locks)

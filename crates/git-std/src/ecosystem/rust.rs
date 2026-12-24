@@ -4,7 +4,8 @@ use std::path::Path;
 
 use standard_version::{CargoVersionFile, UpdateResult, VersionFile};
 
-use super::{Ecosystem, SyncOutcome, WriteOutcome, native_write, try_sync};
+use super::workspace_deps::{dependency_version, update_workspace_deps};
+use super::{Ecosystem, PackageVersions, SyncOutcome, WriteOutcome, native_write, try_sync};
 use crate::ui;
 
 pub struct Rust;
@@ -73,8 +74,13 @@ pub(super) fn detect_workspace_manifests(root: &Path) -> Vec<standard_version::D
 ///
 /// Members that use `version.workspace = true` are silently skipped — their
 /// version is inherited from `[workspace.package]` and must not be
-/// independently overridden.
-fn workspace_native_write(root: &Path, new_version: &str) -> WriteOutcome {
+/// independently overridden. Members listed in `packages` are skipped too.
+/// With `packages`, an entry changes only if the version of its crate does.
+fn workspace_native_write(
+    root: &Path,
+    new_version: &str,
+    packages: &PackageVersions,
+) -> WriteOutcome {
     let root_cargo = root.join("Cargo.toml");
 
     let root_content = match std::fs::read_to_string(&root_cargo) {
@@ -101,7 +107,7 @@ fn workspace_native_write(root: &Path, new_version: &str) -> WriteOutcome {
         })
         .unwrap_or_default();
 
-    if members.is_empty() {
+    if members.is_empty() && packages.is_empty() {
         // Single crate — update root manifest only.
         return native_write(root, &CargoVersionFile, new_version);
     }
@@ -116,6 +122,7 @@ fn workspace_native_write(root: &Path, new_version: &str) -> WriteOutcome {
     }
 
     // Update each workspace member that carries a pinned version.
+    let mut has_packages = false;
     for pattern in &members {
         let glob_pat = root.join(pattern).join("Cargo.toml");
         let entries = match glob::glob(&glob_pat.to_string_lossy()) {
@@ -123,14 +130,36 @@ fn workspace_native_write(root: &Path, new_version: &str) -> WriteOutcome {
             Err(_) => continue,
         };
         for entry in entries.flatten() {
+            if entry.parent().is_some_and(|dir| packages.contains(dir)) {
+                has_packages = true;
+                continue;
+            }
             update_member_crate(&entry, new_version, &mut results);
         }
     }
 
-    // Update [workspace.dependencies] entries that are local path deps.
+    // Update [workspace.dependencies] entries of local crates.
     // Re-read root content after the [workspace.package] rewrite above.
     let root_content_after = std::fs::read_to_string(&root_cargo).unwrap_or(root_content);
-    if let Some(updated) = update_workspace_deps(&root_content_after, &parsed, new_version) {
+    let workspace_version = toml::from_str::<toml::Value>(&root_content_after)
+        .ok()
+        .and_then(|manifest| {
+            let version = manifest.get("workspace")?.get("package")?.get("version")?;
+            version.as_str().map(str::to_string)
+        });
+    let inherited = workspace_version
+        .as_deref()
+        .filter(|version| *version == new_version);
+    let version_of = |path: &str| {
+        dependency_version(
+            &root.join(path),
+            Some(new_version),
+            inherited,
+            packages,
+            &results,
+        )
+    };
+    if let Some(updated) = update_workspace_deps(&root_content_after, &parsed, version_of) {
         if std::fs::write(&root_cargo, &updated).is_err() {
             ui::warning(&format!("{}: failed to write", root_cargo.display()));
         } else if !results.iter().any(|result| result.path == root_cargo) {
@@ -147,7 +176,7 @@ fn workspace_native_write(root: &Path, new_version: &str) -> WriteOutcome {
         }
     }
 
-    if results.is_empty() {
+    if results.is_empty() && !has_packages {
         WriteOutcome::NotDetected
     } else {
         WriteOutcome::Fallback { results }
@@ -169,141 +198,8 @@ pub(crate) fn preview_workspace_manifest(content: &str, new_version: &str) -> Op
     let version_updated = CargoVersionFile
         .write_version(content, new_version)
         .unwrap_or_else(|_| content.to_string());
-    Some(update_workspace_deps(&version_updated, &parsed, new_version).unwrap_or(version_updated))
-}
-
-/// Rewrite `version = "..."` values inside `[workspace.dependencies]` for
-/// entries that declare a local `path`.
-///
-/// Returns `Some(updated_content)` if any line was changed, `None` otherwise.
-/// Lines that cannot be handled (e.g. multi-line inline tables) are silently
-/// skipped — they are never corrupted.
-fn update_workspace_deps(content: &str, parsed: &toml::Value, new_version: &str) -> Option<String> {
-    // Collect names of local path deps from the parsed value.
-    let local_deps: std::collections::HashSet<String> = parsed
-        .get("workspace")
-        .and_then(|w| w.get("dependencies"))
-        .and_then(|d| d.as_table())
-        .map(|t| {
-            t.iter()
-                .filter(|(_, v)| v.get("path").is_some())
-                .map(|(k, _)| k.clone())
-                .collect()
-        })
-        .unwrap_or_default();
-
-    if local_deps.is_empty() {
-        return None;
-    }
-
-    let mut result = String::with_capacity(content.len());
-    let mut changed = false;
-    let mut in_section = false;
-    let mut rewritten: std::collections::HashSet<String> = std::collections::HashSet::new();
-
-    for line in content.lines() {
-        let trimmed = line.trim();
-
-        // Track section boundaries.
-        if trimmed == "[workspace.dependencies]" {
-            in_section = true;
-            result.push_str(line);
-            result.push('\n');
-            continue;
-        } else if trimmed.starts_with('[') {
-            in_section = false;
-        }
-
-        if in_section {
-            // Check if this line starts with a known local dep name.
-            if let Some((new_line, dep_name)) = try_rewrite_dep_line(line, &local_deps, new_version)
-            {
-                result.push_str(&new_line);
-                result.push('\n');
-                rewritten.insert(dep_name);
-                changed = true;
-                continue;
-            }
-        }
-
-        result.push_str(line);
-        result.push('\n');
-    }
-
-    // Warn about any local path deps that were found in the parsed manifest
-    // but could not be rewritten (e.g. multi-line or table-header style).
-    for dep in &local_deps {
-        if !rewritten.contains(dep) {
-            ui::warning(&format!(
-                "[workspace.dependencies] {dep}: version not updated \
-                 — unsupported format (inline table required). \
-                 Update manually: {dep} = {{ version = \"{new_version}\", path = \"...\" }}"
-            ));
-        }
-    }
-
-    // Preserve original trailing-newline behaviour.
-    if !content.ends_with('\n') && result.ends_with('\n') {
-        result.pop();
-    }
-
-    changed.then_some(result)
-}
-
-/// If `line` declares one of the `local_deps`, rewrite its inline `version =
-/// "..."` value. Returns `Some((new_line, dep_name))` on success, `None` if
-/// the line doesn't match or can't be handled safely (never corrupts).
-fn try_rewrite_dep_line(
-    line: &str,
-    local_deps: &std::collections::HashSet<String>,
-    new_version: &str,
-) -> Option<(String, String)> {
-    let trimmed = line.trim();
-
-    // Line must look like:  dep-name = { ... }
-    // Find the dep name (everything before the first `=`).
-    let eq_pos = trimmed.find('=')?;
-    let dep_name = trimmed[..eq_pos].trim().trim_matches('"');
-
-    if !local_deps.contains(dep_name) {
-        return None;
-    }
-
-    // Only handle single-line inline tables: `dep = { version = "x", path = "y" }`.
-    // If the value doesn't start with `{` or doesn't close on this line, skip.
-    let value_part = trimmed[eq_pos + 1..].trim();
-    if !value_part.starts_with('{') || !value_part.contains('}') {
-        return None;
-    }
-
-    // Surgically replace `version = "old"` with `version = "new"` inside the
-    // inline table using a simple quoted-value replacement.
-    let new_value = replace_inline_version(value_part, new_version)?;
-
-    // Reconstruct the line preserving leading whitespace.
-    let leading = &line[..line.len() - line.trim_start().len()];
-    let key_part = &trimmed[..eq_pos + 1]; // "dep-name ="
-    Some((
-        format!("{leading}{key_part} {new_value}"),
-        dep_name.to_string(),
-    ))
-}
-
-/// Replace `version = "..."` inside an inline TOML table string.
-/// Returns `None` if the pattern is not found (nothing to do).
-fn replace_inline_version(inline: &str, new_version: &str) -> Option<String> {
-    // Find `version = "` followed by any chars up to the closing `"`.
-    let marker = "version = \"";
-    let start = inline.find(marker)?;
-    let after_open = start + marker.len();
-    let end_quote = inline[after_open..].find('"')?;
-    let after_close = after_open + end_quote + 1; // position after closing `"`
-
-    Some(format!(
-        "{}version = \"{new_version}\"{}",
-        &inline[..start],
-        &inline[after_close..]
-    ))
+    let version_of = |_: &str| Some(new_version.to_string());
+    Some(update_workspace_deps(&version_updated, &parsed, version_of).unwrap_or(version_updated))
 }
 
 /// Return `true` if the manifest contains `publish = false` in its
@@ -388,7 +284,16 @@ impl Ecosystem for Rust {
     }
 
     fn write_version(&self, root: &Path, new_version: &str) -> WriteOutcome {
-        workspace_native_write(root, new_version)
+        workspace_native_write(root, new_version, &PackageVersions::default())
+    }
+
+    fn write_root_version(
+        &self,
+        root: &Path,
+        new_version: &str,
+        packages: &PackageVersions,
+    ) -> WriteOutcome {
+        workspace_native_write(root, new_version, packages)
     }
 
     fn sync_lock(&self, root: &Path) -> Vec<SyncOutcome> {

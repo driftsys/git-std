@@ -4,6 +4,7 @@ use yansi::Paint;
 use crate::app::OutputFormat;
 use crate::config::ProjectConfig;
 use crate::contract::ContractMetadata;
+use crate::ecosystem::PackageVersions;
 use crate::git;
 use crate::ui;
 
@@ -214,7 +215,12 @@ pub(super) fn finalize_bump(
     }
 
     // Update all detected version files and sync ecosystem lock files.
-    let bump_result = crate::ecosystem::run_bump(workdir, new_version, &custom_files);
+    let bump_result = crate::ecosystem::run_bump(
+        workdir,
+        new_version,
+        &custom_files,
+        &PackageVersions::default(),
+    );
     let version_results = bump_result.update_results;
     let extra_modified = bump_result.modified_paths;
     let synced_locks = bump_result.synced_locks;
