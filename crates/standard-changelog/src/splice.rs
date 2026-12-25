@@ -383,6 +383,23 @@ mod tests {
         );
     }
 
+    /// Prettier separates all entries if one has more than one paragraph.
+    #[test]
+    fn separated_notes_are_replaced() {
+        let note = "### BREAKING CHANGES\n\n- first\n\n  second\n- other\n";
+        let new = format!("{NEW}\n{note}");
+        let old = note.replace("\n- other", "\n\n- other");
+        let text = "- a list of the user\n";
+        assert_eq!(
+            splice(
+                &format!("# Changelog\n\n{PLAIN}\n{old}\n{text}\n{OLD}"),
+                &new,
+                "Changelog"
+            ),
+            format!("# Changelog\n\n{new}\n{text}\n{OLD}")
+        );
+    }
+
     #[test]
     fn nothing_of_a_release_is_removed() {
         // The code block of the note has no end.

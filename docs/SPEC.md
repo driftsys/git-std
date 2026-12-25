@@ -1062,13 +1062,14 @@ targets of links that the section uses. All other text stays in the file: an
 introduction, an "Unreleased" section without a date, and "Unreleased" sections
 below a release. Empty lines around the new and the removed sections become one.
 
-Three cases need a check by hand. If you write text inside a generated section,
+Four cases need a check by hand. If you write text inside a generated section,
 the section ends there, and its entries below the text stay in the file. But
 indented lines below an entry, and a list or indented text directly below the
 breaking change notes, are removed with them. Lines that a version up to 0.12.2
 wrote for a breaking change note can stay, if the note has a line that starts
-with `##` or was
-changed since then.
+with `##` or was changed since then. Entries of a release that has no section in
+the file, for example after `git std bump --skip-changelog`, are removed with
+the "Unreleased" section; `git std changelog --full` writes them again.
 
 If the command must add a section to a file that it cannot read, for example
 because it is not valid UTF-8, it ends with exit code `1` and changes no file.

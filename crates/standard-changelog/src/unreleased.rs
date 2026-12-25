@@ -52,7 +52,12 @@ pub(crate) fn generated_section(lines: &[&str], new: &str) -> Option<usize> {
             Line::Definition => is_used(line, &lines[..end]),
             _ => true,
         };
-        if !is_generated || !last.can_precede(kind, blank > 0, is_note) {
+        // A formatter can write empty lines between notes.
+        let is_separated_note = is_note
+            && kind == Line::Item
+            && last != Line::Definition
+            && new.lines().any(|new| new == line);
+        if !is_generated || !(is_separated_note || last.can_precede(kind, blank > 0, is_note)) {
             break;
         }
         is_note |= line == NOTES_HEADING;

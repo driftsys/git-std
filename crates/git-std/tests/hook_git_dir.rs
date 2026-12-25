@@ -196,8 +196,8 @@ fn git_dir_stays_if_the_search_for_the_repository_is_limited() {
     assert_eq!(output.stdout, b"1.2.3\n", "{output:?}");
 }
 
-/// A hook command can use `$GIT_DIR`, and can go to another repository after
-/// `unset GIT_DIR`.
+/// A hook command can use `$GIT_DIR` at the root. In a subdirectory, Git would take
+/// that directory as the root of the work tree.
 #[cfg(unix)]
 #[test]
 fn a_hook_command_gets_the_variables_that_git_set() {
@@ -205,10 +205,10 @@ fn a_hook_command_gets_the_variables_that_git_set() {
     std::fs::create_dir(linked.root.join(".githooks")).unwrap();
     std::fs::write(
         linked.root.join(".githooks/post-merge.hooks"),
-        "echo \"$GIT_DIR ${GIT_WORK_TREE-unset}\" > \"$RESULT\"\n",
+        "echo \"${GIT_DIR-unset} ${GIT_WORK_TREE-unset}\" > \"$RESULT\"\n",
     )
     .unwrap();
-    for dir in ["", "sub"] {
+    for (dir, git_dir) in [("", linked.git_dir.as_str()), ("sub", "unset")] {
         let result = linked.root.join("result");
         let output = assert_cmd::Command::cargo_bin("git-std")
             .unwrap()
@@ -223,9 +223,34 @@ fn a_hook_command_gets_the_variables_that_git_set() {
         assert!(output.status.success(), "{dir}: {output:?}");
         assert_eq!(
             std::fs::read_to_string(&result).unwrap(),
-            format!("{} unset\n", linked.git_dir),
+            format!("{git_dir} unset\n"),
             "{dir}"
         );
         std::fs::remove_file(result).unwrap();
     }
+}
+
+/// The index would lose all files that are not below the subdirectory.
+#[test]
+fn a_hook_command_in_a_subdirectory_stages_the_files_of_the_root() {
+    let linked = linked_worktree();
+    std::fs::create_dir(linked.root.join(".githooks")).unwrap();
+    std::fs::write(
+        linked.root.join(".githooks/post-merge.hooks"),
+        "git add -u\n",
+    )
+    .unwrap();
+    std::fs::write(linked.root.join("sub/file"), "changed").unwrap();
+    let output = assert_cmd::Command::cargo_bin("git-std")
+        .unwrap()
+        .args(["hook", "run", "post-merge"])
+        .envs(GIT_ENVIRONMENT)
+        .env("GIT_DIR", &linked.git_dir)
+        .env_remove("GIT_STD_SKIP_HOOKS")
+        .current_dir(linked.root.join("sub"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let staged = git(&linked.root, &["diff", "--cached", "--name-status"]);
+    assert_eq!(staged, "M\tsub/file");
 }

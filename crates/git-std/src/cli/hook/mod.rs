@@ -32,7 +32,8 @@ use crate::{
 };
 use crate::{git, ui};
 
-/// `sh -c` with the environment that git-std got.
+/// `sh -c` with the environment that git-std got, except `GIT_DIR` in a
+/// subdirectory (see [`git::restore_git_dir`]).
 fn shell() -> Command {
     let mut command = Command::new("sh");
     git::restore_git_dir(&mut command);

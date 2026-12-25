@@ -5,6 +5,7 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::OnceLock;
 
+/// The removed `GIT_DIR`, if git-std started at the root of the work tree.
 static REMOVED_GIT_DIR: OnceLock<OsString> = OnceLock::new();
 
 /// Remove `GIT_DIR`, as Git sets it in a hook, if the work tree has a `.git` file
@@ -33,11 +34,16 @@ pub unsafe fn complete_hook_environment() {
     if is_found_through_file(&path, &current_dir) && is_found_by_git(&path) {
         // SAFETY: the caller guarantees that no other thread runs.
         unsafe { std::env::remove_var("GIT_DIR") };
-        REMOVED_GIT_DIR.get_or_init(|| git_dir);
+        // In a subdirectory, a command like `git add -u` would stage the deletion of
+        // the files in all other directories.
+        if current_dir.join(".git").is_file() {
+            REMOVED_GIT_DIR.get_or_init(|| git_dir);
+        }
     }
 }
 
-/// Give a command of the user the `GIT_DIR` that Git set for the hook.
+/// Give a command of the user the `GIT_DIR` that Git set for the hook, but only at
+/// the root of the work tree.
 pub fn restore_git_dir(command: &mut Command) {
     if let Some(git_dir) = REMOVED_GIT_DIR.get() {
         command.env("GIT_DIR", git_dir);
