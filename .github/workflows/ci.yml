@@ -110,7 +110,10 @@ jobs:
       - name: Test release man-page collection
         run: python3 spec/release/man_pages_test.py
       - name: Test release packaging and workflow
-        run: bash tools/bash_unit spec/release/release_test.sh
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y just
+          bash tools/bash_unit spec/release/release_test.sh
 
   changes:
     name: Detect install/release changes
