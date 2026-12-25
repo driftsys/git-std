@@ -1042,14 +1042,18 @@ or `-w <path>` to write to a custom file. Without `--full` or `--range`,
 generates an incremental changelog (unreleased commits since the last tag) and
 prepends to the output file. `--range` and `--full` are mutually exclusive.
 
-Without `--full`, a new section goes before the first `##` heading that is not in
-a code block. `git std changelog -w` and `git std bump` first remove the
-"Unreleased" sections there that have a date in the heading, because git-std
-writes them so: `## Unreleased (2026-01-01)`, or `## [Unreleased] (2026-01-01)`
-with a link. Such a section ends at the next `#` or `##` heading. All other text
-stays in the file: the title, an introduction, an "Unreleased" heading without a
-date, and "Unreleased" sections below a release. If there is no `#` heading
-before the first section, the file gets the configured title.
+Without `--full`, a new section goes directly below the title, above an
+introduction. The title is the first `#` heading, if only front matter, comments
+and empty lines come before it and it does not start with a version. A file
+without a title gets the configured one, below the front matter.
+
+If the first section of the file is an "Unreleased" section that git-std wrote,
+`git std changelog -w` and `git std bump` remove it, and those directly after it.
+Such a section has a date in the heading: `## Unreleased (2026-01-01)`, or
+`## [Unreleased] (2026-01-01)` with a link. It ends at the first line that
+git-std does not write there. All other text stays in the file: an introduction,
+an "Unreleased" section without a date, and "Unreleased" sections below a
+release. Empty lines around the new and the removed sections become one.
 
 If the command must add a section to a file that it cannot read, for example
 because it is not valid UTF-8, it ends with exit code `1` and changes no file.

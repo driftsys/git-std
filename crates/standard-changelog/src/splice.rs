@@ -1,231 +1,303 @@
 //! Insert a rendered section into an existing changelog.
 
-/// Insert `section` before the first `## ` heading of `existing` that is not in a
-/// code block, in place of the generated "Unreleased" sections there. All other
-/// text stays as it is. If no `# ` heading comes before, the file gets `title`.
+use crate::hidden::{comment, in_code_block_or_comment};
+use crate::unreleased::{generated_section, is_blank, is_section_start, is_version_heading};
+
+/// Insert `section` directly below the title of `existing`, and remove the
+/// generated "Unreleased" sections at the top. All other text stays as it is,
+/// except empty lines around these places. A file without a title gets `title`.
 pub(crate) fn splice(existing: &str, section: &str, title: &str) -> String {
-    let has_crlf = existing
-        .split_inclusive('\n')
-        .next()
-        .is_some_and(|line| line.ends_with("\r\n"));
-    let generated = |text: &str| {
-        if has_crlf {
-            text.replace('\n', "\r\n")
-        } else {
-            text.to_string()
-        }
+    let lines: Vec<&str> = existing.split_inclusive('\n').collect();
+    let line_end = match lines.first() {
+        Some(line) if line.ends_with("\r\n") => "\r\n",
+        _ => "\n",
     };
+    let generated = |text: &str| text.replace('\n', line_end);
 
-    let (preamble, mut rest) = existing.split_at(first_section(existing));
-    while let Some(after) = strip_generated_unreleased(rest) {
-        rest = after;
+    let front_matter = front_matter(&lines);
+    let title_end = title_end(&lines, front_matter);
+    let (head, rest) = lines.split_at(title_end.unwrap_or(front_matter));
+    let mut out = head.concat();
+    if !out.is_empty() {
+        if !out.ends_with('\n') {
+            out.push_str(line_end);
+        }
+        out.push_str(line_end);
     }
-
-    let mut out = String::new();
-    if !preamble.lines().any(|line| line.starts_with("# ")) {
+    if title_end.is_none() {
         out.push_str(&generated(&format!("# {title}\n\n")));
     }
-    if !preamble.trim().is_empty() {
-        out.push_str(preamble);
-        if !preamble.ends_with('\n') {
-            out.push_str(&generated("\n"));
-        }
-        if !preamble
-            .lines()
-            .next_back()
-            .unwrap_or_default()
-            .trim()
-            .is_empty()
-        {
-            out.push_str(&generated("\n"));
-        }
-    }
     out.push_str(&generated(section));
-    if !rest.is_empty() {
-        out.push_str(&generated("\n"));
-        out.push_str(rest);
+
+    let (before, after) = without_generated_sections(rest);
+    for part in [before, after] {
+        if !part.is_empty() {
+            out.push_str(line_end);
+            out.push_str(&part.concat());
+        }
     }
     out
 }
 
-/// The position of the first `## ` heading outside a code block, or the length
-/// of `text`. A code block without an end does not hide a heading.
-fn first_section(text: &str) -> usize {
-    let mut position = 0;
-    let mut code_block = None;
-    let mut hidden = None;
-    for line in text.split_inclusive('\n') {
-        match (code_block, fence(line)) {
-            (None, Some(start)) if start.can_open => code_block = Some(start),
-            (Some(start), Some(end)) if end.closes(start) => {
-                code_block = None;
-                hidden = None;
-            }
-            _ if !line.starts_with("## ") => {}
-            (None, _) => return position,
-            (Some(_), _) => hidden = hidden.or(Some(position)),
+/// The number of lines of the front matter, or 0.
+fn front_matter(lines: &[&str]) -> usize {
+    let is_fence = |line: &&str| line.trim_start_matches('\u{feff}').trim_end() == "---";
+    if !lines.first().is_some_and(is_fence) {
+        return 0;
+    }
+    let end = lines.iter().skip(1).position(is_fence);
+    end.map_or(0, |end| end + 2)
+}
+
+/// The number of lines up to the title and with it. Only comments and empty lines
+/// can come before the title, after the front matter.
+fn title_end(lines: &[&str], front_matter: usize) -> Option<usize> {
+    let mut position = front_matter;
+    loop {
+        let line = lines.get(position)?.trim_start_matches('\u{feff}');
+        if line.starts_with("# ") {
+            return (!is_version_heading(line)).then_some(position + 1);
         }
-        position += line.len();
-    }
-    hidden.unwrap_or(position)
-}
-
-/// A line that can start or end a code block.
-#[derive(Clone, Copy)]
-struct Fence {
-    character: char,
-    length: usize,
-    /// Text after backticks must not contain a backtick, as in inline code.
-    can_open: bool,
-    /// Only white space follows.
-    can_close: bool,
-}
-
-impl Fence {
-    fn closes(self, start: Self) -> bool {
-        self.can_close && self.character == start.character && self.length >= start.length
+        position += if is_blank(line) {
+            1
+        } else {
+            comment(&lines[position..])?
+        };
     }
 }
 
-fn fence(line: &str) -> Option<Fence> {
-    let character = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
-    let after = line.trim_start_matches(character);
-    let length = line.len() - after.len();
-    (length >= 3).then(|| Fence {
-        character,
-        length,
-        can_open: character == '~' || !after.contains('`'),
-        can_close: after.trim().is_empty(),
-    })
+/// The lines before and after the generated "Unreleased" sections, if the first
+/// section is one. Else, all lines are in the second part. The parts have no
+/// empty lines where they meet other text.
+fn without_generated_sections<'a, 'b>(lines: &'a [&'b str]) -> (&'a [&'b str], &'a [&'b str]) {
+    let hidden = in_code_block_or_comment(lines);
+    let first = (0..lines.len()).find(|&i| !hidden[i] && is_section_start(lines[i]));
+    let (before, mut after) = lines.split_at(first.unwrap_or(0));
+    let mut is_removed = false;
+    while let Some(length) = generated_section(after) {
+        after = trim_start(&after[length..]);
+        is_removed = true;
+    }
+    if is_removed {
+        (trim_end(trim_start(before)), after)
+    } else {
+        (&[], trim_start(lines))
+    }
 }
 
-/// The text after the generated "Unreleased" section at the start of `text`.
-///
-/// The section ends before the next line that starts with `# ` or `## `.
-fn strip_generated_unreleased(text: &str) -> Option<&str> {
-    let mut lines = text.split_inclusive('\n');
-    let heading = lines.next().filter(|line| is_generated_unreleased(line))?;
-    let length: usize = lines
-        .take_while(|line| !line.starts_with("# ") && !line.starts_with("## "))
-        .map(str::len)
-        .sum();
-    Some(&text[heading.len() + length..])
+fn trim_start<'a, 'b>(lines: &'a [&'b str]) -> &'a [&'b str] {
+    let text = lines.iter().position(|line| !is_blank(line));
+    &lines[text.unwrap_or(lines.len())..]
 }
 
-/// Whether `line` is the heading that [`crate::render_version`] writes for
-/// unreleased changes: with a date, and in brackets if it is a link.
-///
-/// A heading without a date is written by hand, as in "Keep a Changelog". A
-/// section with such a date that a user wrote cannot be told apart.
-fn is_generated_unreleased(line: &str) -> bool {
-    let line = line.trim_end();
-    ["## Unreleased (", "## [Unreleased] ("]
-        .iter()
-        .find_map(|start| line.strip_prefix(start)?.strip_suffix(')'))
-        .is_some_and(|date| {
-            date.len() == 10
-                && date.bytes().enumerate().all(|(i, b)| match i {
-                    4 | 7 => b == b'-',
-                    _ => b.is_ascii_digit(),
-                })
-        })
+fn trim_end<'a, 'b>(lines: &'a [&'b str]) -> &'a [&'b str] {
+    let text = lines.iter().rposition(|line| !is_blank(line));
+    &lines[..text.map_or(0, |last| last + 1)]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const NEW: &str = "## 1.1.0 (2026-01-02)\n\n- new\n";
+    const NEW: &str = "## Unreleased (2026-01-02)\n\n### Features\n\n- new (abc1234)\n";
     const OLD: &str = "## 1.0.0 (2026-01-01)\n\n- old\n";
+    const PLAIN: &str = "## Unreleased (2026-01-01)\n\n### Features\n\n- a\n  b\n";
+    const LINKED: &str = "## [Unreleased] (2026-01-01)\n\n### Features\n\n- a\n\n\
+        [Unreleased]: https://x\n[abc1234]: https://y\n";
 
-    #[test]
-    fn replaces_all_generated_sections_at_the_top() {
-        let plain = "## Unreleased (2026-01-01)\n\n- a\n\n";
-        let linked = "## [Unreleased] (2026-01-01)\n\n- a\n\n[Unreleased]: https://x\n\n";
-        let existing = format!("# Changelog\n\n{linked}{plain}{linked}{OLD}");
-        assert_eq!(
-            splice(&existing, NEW, "Changelog"),
-            format!("# Changelog\n\n{NEW}\n{OLD}")
-        );
+    /// Insert `NEW` two times, and check that the second time changes nothing.
+    fn insert(existing: &str) -> String {
+        let once = splice(existing, NEW, "Changelog");
+        assert_eq!(splice(&once, NEW, "Changelog"), once, "second run");
+        once
     }
 
-    #[test]
-    fn keeps_a_section_written_by_hand() {
-        for heading in [
-            "## [Unreleased]",
-            "## Unreleased",
-            "## Unreleased ideas",
-            "## Unreleased (soon)",
-            "## Unreleased (2026-01-01) draft",
-        ] {
-            let existing = format!("# Changelog\n\n{heading}\n\n- by hand\n\n{OLD}");
-            let text = splice(&existing, NEW, "Changelog");
-            assert!(
-                text.contains(&format!("{heading}\n\n- by hand\n\n{OLD}")),
-                "{heading}: {text}"
-            );
-        }
-    }
-
-    #[test]
-    fn keeps_a_second_title_and_its_introduction() {
-        let rest = format!("# Old title\n\nAbout.\n\n{OLD}");
-        let existing = format!("# Changelog\n\n## Unreleased (2026-01-01)\n\n- a\n\n{rest}");
+    /// Check that `rest` stays below the new section if `removed` is there now.
+    fn assert_replaced(removed: &str, rest: &str) {
         assert_eq!(
-            splice(&existing, NEW, "Changelog"),
+            insert(&format!("# Changelog\n\n{removed}\n{rest}")),
             format!("# Changelog\n\n{NEW}\n{rest}")
         );
     }
 
     #[test]
-    fn keeps_a_generated_section_below_a_release() {
-        let existing = format!("# Changelog\n\n{OLD}\n## Unreleased (2026-01-01)\n\n- a\n");
-        assert_eq!(
-            splice(&existing, NEW, "Changelog"),
-            format!(
-                "# Changelog\n\n{NEW}\n{existing}",
-                existing = &existing[13..]
-            )
-        );
-    }
-
-    #[test]
-    fn a_heading_in_a_code_block_is_not_a_section() {
-        let intro = "# Changelog\n\n```\n## Unreleased (2026-01-01)\n```\n\n";
-        assert_eq!(
-            splice(&format!("{intro}{OLD}"), NEW, "Changelog"),
-            format!("{intro}{NEW}\n{OLD}")
-        );
-    }
-
-    #[test]
-    fn only_a_closed_code_block_hides_a_heading() {
-        for intro in [
-            "```x``` is a tool.\n\n",
-            "```\nnot closed\n\n",
-            "````\n```\n## Unreleased (2026-01-01)\n````\n\n",
-            "~~~\n```\n## Unreleased (2026-01-01)\n~~~\n\n",
+    fn the_section_goes_below_the_title() {
+        for rest in [
+            "All notable changes.\n\n### [9.3.2](https://x) (2021-01-01)\n\n## [9.3.0] (2020-01-01)\n",
+            "### 1.0.1\n\n* a\n\n# [1.0.0](https://x)\n\n* b\n",
+            "<a name=\"1.8.2\"></a>\n# 1.8.2 meteoric-mining\n\n## Bug Fixes\n",
+            "#### v1.1.0\n\n- a\n",
+            "5.0.0 / 2024-09-10\n==================\n\n * a\n",
+            "<!--\n## 1.2.3 (YYYY-MM-DD)\n-->\n\n## 1.0.0\n",
+            "<details>\n\n## 1.0.0\n\n</details>\n",
+            "```x``` is a tool.\n\n## 1.0.0\n",
+            "- a list\n\n## 1.0.0\n",
         ] {
-            let existing = format!("# Changelog\n\n{intro}{OLD}");
-            let once = splice(&existing, NEW, "Changelog");
-            assert_eq!(once, format!("# Changelog\n\n{intro}{NEW}\n{OLD}"));
-        }
-    }
-
-    #[test]
-    fn a_title_below_other_text_is_the_title() {
-        for before in ["<!-- a comment -->\n\n", "---\nlayout: page\n---\n"] {
-            let intro = format!("{before}# Changes\n\n");
             assert_eq!(
-                splice(&format!("{intro}{OLD}"), NEW, "Changelog"),
-                format!("{intro}{NEW}\n{OLD}")
+                insert(&format!("# Changelog\n\n{rest}")),
+                format!("# Changelog\n\n{NEW}\n{rest}")
             );
         }
     }
 
     #[test]
-    fn adds_a_title_to_a_file_without_one() {
-        assert_eq!(splice("", NEW, "News"), format!("# News\n\n{NEW}"));
-        assert_eq!(splice(OLD, NEW, "News"), format!("# News\n\n{NEW}\n{OLD}"));
+    fn the_title_can_follow_front_matter_and_comments() {
+        for head in [
+            "# Changes\n",
+            "\n# Changes\n",
+            "\u{feff}# Changes\n",
+            "<!-- a comment -->\n\n# Changes\n",
+            "<!--\n# Not a title\n-->\n# Changes\n",
+            "---\n# a comment\nlayout: page\n---\n\n# Changes\n",
+        ] {
+            assert_eq!(
+                insert(&format!("{head}{OLD}")),
+                format!("{head}\n{NEW}\n{OLD}")
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_without_a_title_gets_one() {
+        assert_eq!(insert(""), format!("# Changelog\n\n{NEW}"));
+        for text in [
+            OLD,
+            "# [1.2.0](https://x) (2026-01-01)\n\n- a\n",
+            "# v1.2.0\n\n- a\n",
+            "About.\n\n# Title below text\n",
+            "<!-- not closed\n# Title\n",
+        ] {
+            assert_eq!(insert(text), format!("# Changelog\n\n{NEW}\n{text}"));
+        }
+        assert_eq!(
+            insert(&format!("---\nlayout: page\n---\n\n{OLD}")),
+            format!("---\nlayout: page\n---\n\n# Changelog\n\n{NEW}\n{OLD}")
+        );
+    }
+
+    #[test]
+    fn a_file_with_only_a_title_keeps_it() {
+        for text in ["# Changes", "# Changes\n", "# Changes\n\n\n"] {
+            assert_eq!(insert(text), format!("# Changes\n\n{NEW}"));
+        }
+    }
+
+    #[test]
+    fn all_generated_sections_at_the_top_are_replaced() {
+        assert_replaced(PLAIN, OLD);
+        assert_replaced(LINKED, OLD);
+        assert_replaced(&format!("{LINKED}\n{PLAIN}\n\n{LINKED}"), OLD);
+        let empty =
+            "## Unreleased (2026-01-01)\n\nMaintenance release with no user-facing changes.\n";
+        assert_replaced(empty, OLD);
+        assert_replaced(&PLAIN.replacen(")\n", ")  \n", 1), OLD);
+        // Without an empty line before the release.
+        assert_eq!(
+            insert(&format!("# Changelog\n{PLAIN}{OLD}")),
+            format!("# Changelog\n\n{NEW}\n{OLD}")
+        );
+    }
+
+    #[test]
+    fn text_below_a_generated_section_stays() {
+        for rest in [
+            "All notable changes.\n\n### 1.0.2\n\n- b\n\n## 1.0.0\n",
+            "- a list of the user\n\n## 1.0.0\n",
+            "  indented text\n\n## 1.0.0\n",
+            "See [Keep a Changelog].\n\n[Keep a Changelog]: https://x\n\n## 1.0.0\n",
+            "# Old title\n\nAbout.\n\n## 1.0.0\n",
+            "### 1.0.1\n\n- b\n",
+            "```\n## 1.0.0\n```\n",
+        ] {
+            assert_replaced(PLAIN, rest);
+            assert_replaced(LINKED, rest);
+            let note = "### BREAKING CHANGES\n\n- first\n\n  second\n- other\n";
+            if !rest.starts_with("  ") {
+                assert_replaced(&format!("{PLAIN}\n{note}"), rest);
+            }
+        }
+    }
+
+    #[test]
+    fn a_generated_section_below_an_introduction_is_replaced() {
+        for intro in [
+            "All changes.",
+            "```\n## Unreleased (2026-01-01)\n```",
+            "````\n```\n## Unreleased (2026-01-01)\n````",
+            "<!--\n## Unreleased (2026-01-01)\n-->",
+        ] {
+            for section in [PLAIN, LINKED] {
+                assert_eq!(
+                    insert(&format!("# Changelog\n\n{intro}\n\n{section}\n{OLD}")),
+                    format!("# Changelog\n\n{NEW}\n{intro}\n\n{OLD}")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_note_without_indentation_is_replaced_if_link_definitions_follow() {
+        let note = "\n### BREAKING CHANGES\n\n- first\n\nsecond:\n\n```sh\n# install\nx\n```\n\n\
+            [note]: https://z\nthird\n";
+        let links = "\n[Unreleased]: https://x\n[abc1234]: https://y\n";
+        assert_replaced(&format!("{PLAIN}{note}{links}"), OLD);
+        // Without the definitions, the text can be an introduction.
+        assert_eq!(
+            insert(&format!("# Changelog\n\n{PLAIN}{note}\n{OLD}")),
+            format!(
+                "# Changelog\n\n{NEW}\n{}\n{OLD}",
+                &note[note.find("second").unwrap()..]
+            )
+        );
+    }
+
+    #[test]
+    fn nothing_of_a_release_is_removed() {
+        // The code block of the note has no end.
+        let release = "## 1.0.0\n\n```\nx\n```\n\n[abc1234]: https://y\n";
+        let note = "### BREAKING CHANGES\n\n- first\n\n```\nx\n";
+        let text = insert(&format!("# Changelog\n\n{PLAIN}\n{note}\n{release}"));
+        assert!(text.ends_with(release), "{text}");
+    }
+
+    #[test]
+    fn other_unreleased_sections_stay() {
+        for heading in [
+            "## [Unreleased]",
+            "## Unreleased",
+            "## Unreleased ideas",
+            "## Unreleased (soon)",
+            "## Unreleased (next-month)",
+            "## Unreleased (2026)",
+            "## Unreleased (2026-01-011)",
+            "## Unreleased (2026-01-01) draft",
+        ] {
+            let rest = format!("{heading}\n\n- by hand\n\n{OLD}");
+            assert_eq!(
+                insert(&format!("# Changelog\n\n{rest}")),
+                format!("# Changelog\n\n{NEW}\n{rest}")
+            );
+        }
+        for rest in [format!("{OLD}\n{PLAIN}"), format!("### 1.0.1\n\n{PLAIN}")] {
+            assert_eq!(
+                insert(&format!("# Changelog\n\n{rest}")),
+                format!("# Changelog\n\n{NEW}\n{rest}")
+            );
+        }
+    }
+
+    #[test]
+    fn line_ends_stay() {
+        let crlf = |text: &str| text.replace('\n', "\r\n");
+        let text = crlf(&format!("# Changelog\n\n{LINKED}\nAbout.\n\n{OLD}"));
+        assert_eq!(
+            insert(&text),
+            crlf(&format!("# Changelog\n\n{NEW}\nAbout.\n\n{OLD}"))
+        );
+        // The first line decides.
+        assert_eq!(
+            insert(&format!("# Changelog\n\n{}", crlf(OLD))),
+            format!("# Changelog\n\n{NEW}\n{}", crlf(OLD))
+        );
     }
 }

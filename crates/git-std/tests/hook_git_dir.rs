@@ -68,10 +68,16 @@ fn lint(dir: &Path, environment: &[(&str, &str)]) -> Output {
 fn a_subdirectory_uses_the_configuration_of_the_root() {
     let linked = linked_worktree();
     let sub = linked.root.join("sub");
-    for environment in [&[][..], &[("GIT_DIR", linked.git_dir.as_str())]] {
+    let hook = [("GIT_DIR", linked.git_dir.as_str())];
+    for environment in [&[][..], &hook] {
         let output = lint(&sub, environment);
         assert_eq!(output.status.code(), Some(1), "{environment:?}: {output:?}");
     }
+    // As with `worktree.useRelativePaths`.
+    let gitdir = Path::new(&linked.git_dir).join("gitdir");
+    std::fs::write(gitdir, "../../../../linked/.git\n").unwrap();
+    let output = lint(&sub, &hook);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
 }
 
 #[test]
@@ -108,6 +114,7 @@ fn another_git_dir_or_work_tree_is_not_changed() {
     std::fs::create_dir(nested.join("sub")).unwrap();
     let nested_sub = nested.join("sub");
     let outside = tempfile::tempdir().unwrap();
+    let main_sub = linked.root.with_file_name("main").join("sub");
     let git_dir = linked.git_dir.as_str();
     for (dir, environment) in [
         (sub.as_path(), vec![("GIT_DIR", bare.to_str().unwrap())]),
@@ -116,6 +123,7 @@ fn another_git_dir_or_work_tree_is_not_changed() {
             vec![("GIT_DIR", git_dir), ("GIT_WORK_TREE", ".")],
         ),
         (outside.path(), vec![("GIT_DIR", git_dir)]),
+        (main_sub.as_path(), vec![("GIT_DIR", git_dir)]),
         (nested.as_path(), vec![("GIT_DIR", git_dir)]),
         (nested_sub.as_path(), vec![("GIT_DIR", git_dir)]),
     ] {
@@ -124,28 +132,36 @@ fn another_git_dir_or_work_tree_is_not_changed() {
     }
 }
 
-/// A hook command can go to another repository after `unset GIT_DIR`.
+/// A hook command can use `$GIT_DIR`, and can go to another repository after
+/// `unset GIT_DIR`.
 #[cfg(unix)]
 #[test]
-fn a_hook_command_does_not_inherit_the_work_tree() {
+fn a_hook_command_gets_the_variables_that_git_set() {
     let linked = linked_worktree();
     std::fs::create_dir(linked.root.join(".githooks")).unwrap();
     std::fs::write(
         linked.root.join(".githooks/post-merge.hooks"),
-        "echo \"tree=${GIT_WORK_TREE-unset}\" > \"$RESULT\"\n",
+        "echo \"$GIT_DIR ${GIT_WORK_TREE-unset}\" > \"$RESULT\"\n",
     )
     .unwrap();
-    let result = linked.root.join("result");
-    let output = assert_cmd::Command::cargo_bin("git-std")
-        .unwrap()
-        .args(["hook", "run", "post-merge"])
-        .envs(GIT_ENVIRONMENT)
-        .env("GIT_DIR", &linked.git_dir)
-        .env("RESULT", &result)
-        .env_remove("GIT_STD_SKIP_HOOKS")
-        .current_dir(linked.root.join("sub"))
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    assert_eq!(std::fs::read_to_string(result).unwrap(), "tree=unset\n");
+    for dir in ["", "sub"] {
+        let result = linked.root.join("result");
+        let output = assert_cmd::Command::cargo_bin("git-std")
+            .unwrap()
+            .args(["hook", "run", "post-merge"])
+            .envs(GIT_ENVIRONMENT)
+            .env("GIT_DIR", &linked.git_dir)
+            .env("RESULT", &result)
+            .env_remove("GIT_STD_SKIP_HOOKS")
+            .current_dir(linked.root.join(dir))
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{dir}: {output:?}");
+        assert_eq!(
+            std::fs::read_to_string(&result).unwrap(),
+            format!("{} unset\n", linked.git_dir),
+            "{dir}"
+        );
+        std::fs::remove_file(result).unwrap();
+    }
 }

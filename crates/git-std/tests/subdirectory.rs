@@ -260,23 +260,34 @@ fn changelog_without_a_path_is_written_in_the_root() {
     ] {
         let dir = repository(CONFIG);
         let root = dir.path();
-        std::fs::write(root.join("CHANGELOG.md"), "# Our changes\n").unwrap();
+        let old = "# Our changes\n\n## 0.1.0 (2025-01-01)\n\n- earlier\n";
+        std::fs::write(root.join("CHANGELOG.md"), old).unwrap();
         let (code, _, stderr) = git_std(&root.join("sub"), args);
         assert_eq!(code, Some(0), "{args:?}: {stderr}");
         assert!(stderr.contains("wrote CHANGELOG.md"), "{args:?}: {stderr}");
         let written = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
         assert!(written.contains("add a thing"), "{args:?}: {written}");
+        let keeps_old = written.contains("## 0.1.0 (2025-01-01)\n\n- earlier\n");
+        assert_eq!(keeps_old, !args.contains(&"--full"), "{args:?}: {written}");
         assert!(!root.join("sub/CHANGELOG.md").exists(), "{args:?}");
     }
 }
 
 #[test]
 fn full_changelog_of_a_monorepo_is_written_in_the_root() {
-    let dir = repository(&format!("monorepo = true\n{CONFIG}"));
-    let root = dir.path();
-    let (code, _, stderr) = git_std(&root.join("sub"), &["changelog", "--full", "--write"]);
-    assert_eq!(code, Some(0), "{stderr}");
-    assert!(root.join("CHANGELOG.md").exists());
-    assert!(root.join("crates/api/CHANGELOG.md").exists());
-    assert!(!root.join("sub/CHANGELOG.md").exists());
+    for (path, written) in [(None, "CHANGELOG.md"), (Some("NOTES.md"), "sub/NOTES.md")] {
+        let dir = repository(&format!("monorepo = true\n{CONFIG}"));
+        let root = dir.path();
+        let args = ["changelog", "--full", "--write"].into_iter().chain(path);
+        let (code, _, stderr) = git_std(&root.join("sub"), &args.collect::<Vec<_>>());
+        assert_eq!(code, Some(0), "{path:?}: {stderr}");
+        let mut files: Vec<_> = git(root, &["status", "--porcelain", "-uall"])
+            .lines()
+            .map(|line| line[3..].to_string())
+            .collect();
+        files.sort();
+        let mut expected = vec!["crates/api/CHANGELOG.md", written];
+        expected.sort();
+        assert_eq!(files, expected, "{path:?}");
+    }
 }

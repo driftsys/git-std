@@ -124,7 +124,7 @@ fn a_file_keeps_its_title_and_line_ends() {
     git_std(repo.path(), &["changelog", "-w"]);
     let written = changelog(repo.path());
     assert!(
-        written.starts_with("# Another title\r\n\r\nAbout.\r\n\r\n## Unreleased (2026-01-01)\r\n"),
+        written.starts_with("# Another title\r\n\r\n## Unreleased (2026-01-01)\r\n"),
         "{written:?}"
     );
     assert_eq!(count(&written, "\n"), count(&written, "\r\n"));

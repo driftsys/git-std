@@ -32,11 +32,10 @@ use crate::{
 };
 use crate::{git, ui};
 
-/// `sh -c` with the environment of git-std, without a `GIT_WORK_TREE` that git-std
-/// added.
+/// `sh -c` with the environment that git-std got.
 fn shell() -> Command {
     let mut command = Command::new("sh");
-    git::remove_added_work_tree(&mut command);
+    git::restore_git_dir(&mut command);
     command.arg("-c");
     command
 }
