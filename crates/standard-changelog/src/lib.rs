@@ -43,6 +43,7 @@ mod model;
 mod references;
 mod render;
 mod splice;
+mod title;
 mod unreleased;
 pub use build::{build_release, build_tagged_release};
 pub use date::{days_to_date, format_date};

@@ -149,6 +149,19 @@ fn another_git_dir_or_work_tree_is_not_changed() {
     }
 }
 
+/// `GIT_DIR` names the outer repository, but the directory is in the nested one.
+#[test]
+fn the_configuration_of_a_nested_repository_does_not_apply() {
+    let linked = linked_worktree();
+    git(&linked.root, &["init", "-q", "nested"]);
+    let nested = linked.root.join("nested");
+    let config = "types = [\"zzz\"]\nstrict = true\n";
+    std::fs::write(nested.join(".git-std.toml"), config).unwrap();
+    std::fs::create_dir(nested.join("sub")).unwrap();
+    let output = lint(&nested.join("sub"), &[("GIT_DIR", &linked.git_dir)]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
 /// Git can refuse a repository that it finds itself, but not one in `GIT_DIR`.
 #[test]
 fn git_dir_stays_if_git_refuses_the_repository_without_it() {

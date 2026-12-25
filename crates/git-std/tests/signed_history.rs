@@ -90,7 +90,10 @@ fn signatures_do_not_change_the_changelog() {
 #[test]
 fn signatures_do_not_change_the_release() {
     let repo = repository();
-    git_std(repo.path(), &["bump"]);
+    git(repo.path(), &["config", "commit.gpgSign", "true"]);
+    git_std(repo.path(), &["bump", "--no-tag"]);
+    // This reads the subject of the signed release commit.
+    git_std(repo.path(), &["tag", "HEAD"]);
     let subject = run(
         Command::new("git").args(["log", "-1", "--no-show-signature", "--format=%s%d"]),
         repo.path(),

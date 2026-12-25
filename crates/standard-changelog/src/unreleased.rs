@@ -1,6 +1,7 @@
 //! Find the "Unreleased" sections that this crate wrote.
 
 use crate::render::{MAINTENANCE_NOTE, NOTES_HEADING};
+use crate::title::names_a_release;
 
 /// The number of lines of the generated "Unreleased" section that starts with the
 /// first line, without the empty lines after it.
@@ -11,8 +12,9 @@ use crate::render::{MAINTENANCE_NOTE, NOTES_HEADING};
 /// are text of the user. In no case does the section go past the next line that
 /// starts with `## `.
 ///
-/// `new` is the section that replaces it. It has the same breaking change notes,
-/// so it shows if notes are generated, and which lines without indentation are a
+/// A list of breaking changes has no hashes, so it counts as generated if it has no
+/// empty lines between its entries, or if `new` has breaking changes too. `new` is
+/// the section that replaces it. The lines of its notes show which other lines are a
 /// part of an old note.
 pub(crate) fn generated_section(lines: &[&str], new: &str) -> Option<usize> {
     if !is_generated_heading(lines.first()?) {
@@ -23,6 +25,7 @@ pub(crate) fn generated_section(lines: &[&str], new: &str) -> Option<usize> {
     let mut is_note = false;
     // Each line of a note counts once, so equal text below the notes stays.
     let mut note_lines: Vec<&str> = new.lines().filter_map(note_line).collect();
+    let is_in_new = |heading: &str| new.lines().any(|line| line == heading);
     while let Some(blank) = lines[end..].iter().position(|line| !is_blank(line)) {
         let next = end + blank;
         let line = lines[next].trim_end();
@@ -46,10 +49,17 @@ pub(crate) fn generated_section(lines: &[&str], new: &str) -> Option<usize> {
         }
         let kind = Line::of(line);
         let is_generated = match kind {
-            Line::Group if line == NOTES_HEADING => new.lines().any(|new| new == line),
-            Line::Group => is_group(&lines[next + 1..]),
+            Line::Group if line == NOTES_HEADING => {
+                is_in_new(line) || is_tight_list(&lines[next + 1..])
+            }
+            // Other tools write releases with a heading of level 3.
+            Line::Group => {
+                is_group(&lines[next + 1..]) && (is_in_new(line) || !names_a_release(line))
+            }
             Line::Item => is_note || has_hash(&lines[next..]),
-            Line::Definition => is_used(line, &lines[..end]),
+            Line::Definition => {
+                is_used(line, &lines[..end]) && !is_missing_without(line, &lines[next + 1..], new)
+            }
             _ => true,
         };
         // A formatter can write empty lines between notes.
@@ -70,6 +80,23 @@ pub(crate) fn generated_section(lines: &[&str], new: &str) -> Option<usize> {
 /// The text of a line of a note after the first one, without its indentation.
 fn note_line(line: &str) -> Option<&str> {
     line.strip_prefix("  ").map(str::trim_end)
+}
+
+/// Whether a list without empty lines between its entries follows the heading of the
+/// notes. git-std writes no other group below it.
+fn is_tight_list(lines: &[&str]) -> bool {
+    let is_item = |line: &str| Line::of(line.trim_end()) == Line::Item;
+    let Some(first) = lines.iter().position(|line| !is_blank(line)) else {
+        return false;
+    };
+    let is_loose = lines[first..]
+        .windows(2)
+        .take_while(|pair| is_blank(pair[1]) || is_item(pair[1]) || pair[1].starts_with("  "))
+        .any(|pair| is_blank(pair[0]) && is_item(pair[1]));
+    let next_heading = lines.iter().find(|line| line.starts_with('#'));
+    let has_group_below =
+        next_heading.is_some_and(|line| line.starts_with("### ") && !names_a_release(line));
+    is_item(lines[first]) && !is_loose && !has_group_below
 }
 
 /// Whether an entry with a hash follows the heading of a group.
@@ -113,6 +140,23 @@ fn is_used(line: &str, lines: &[&str]) -> bool {
     })
 }
 
+/// Whether the lines `after` the link definition `line` use its label, but neither
+/// they nor the `new` section define it. The label of a heading, a commit or an
+/// issue such as `#12` never counts, because git-std adds these definitions itself.
+fn is_missing_without(line: &str, after: &[&str], new: &str) -> bool {
+    let label = definition_label(line);
+    if label.is_some_and(|label| label == "Unreleased" || label.starts_with('#') || is_hash(label))
+    {
+        return false;
+    }
+    let is_defined = after
+        .iter()
+        .copied()
+        .chain(new.lines())
+        .any(|other| definition_label(other) == label);
+    is_used(line, after) && !is_defined
+}
+
 /// Whether `text` can be the hash of a commit.
 fn is_hash(text: &str) -> bool {
     (7..=64).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_hexdigit())
@@ -122,23 +166,6 @@ fn is_hash(text: &str) -> bool {
 /// to 3, as other tools write it.
 pub(crate) fn is_section_start(line: &str) -> bool {
     line.starts_with("## ") || is_version_heading(line)
-}
-
-/// Whether the heading `line` of level 1 is the one of a release: it has a version,
-/// as in `# Version 1.0`, or starts with "Unreleased". In the name of a changelog,
-/// as in `# Changelog for Python 3.12`, a number is not the version of a release.
-pub(crate) fn names_a_release(line: &str) -> bool {
-    let name = line.to_lowercase();
-    if !is_version_heading(line) && (name.contains("changelog") || name.contains("change log")) {
-        return false;
-    }
-    let text = line.trim_start_matches(['#', ' ', '[']);
-    let has_version = text
-        .as_bytes()
-        .windows(3)
-        .any(|part| part[0].is_ascii_digit() && part[1] == b'.' && part[2].is_ascii_digit());
-    let start = text.get(.."unreleased".len());
-    has_version || start.is_some_and(|start| start.eq_ignore_ascii_case("unreleased"))
 }
 
 /// Whether `line` is a heading of level 1 to 3 that starts with a version.

@@ -823,3 +823,9 @@ scheme = "patch"
     assert_eq!(config.packages[1].name, "standard-version");
     assert_eq!(config.packages[1].scheme, Some(Scheme::Patch));
 }
+
+#[test]
+fn the_line_ends_of_a_changelog_title_are_normalized() {
+    let config = parse_config("[changelog]\r\ntitle = \"\"\"\r\nA\r\n\r\nB\r\n\"\"\"\r\n");
+    assert_eq!(config.changelog.title.as_deref(), Some("A\n\nB"));
+}

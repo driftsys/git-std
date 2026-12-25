@@ -170,6 +170,10 @@ patch.
 | `hidden`  | string[] | `["chore", "ci", "build", "style", "test"]` | Types excluded from changelog    |
 | `bug_url` | string   | _(none)_                                    | URL template for bug/issue links |
 
+A changelog that has a title keeps it. `title` is for a new file, for a file
+without a title, for `git std changelog --full`, and for the output of
+`git std changelog` without `--write`, `--range` and `--package`.
+
 ### `[changelog.sections]`
 
 Maps commit types to changelog section headings. The changelog

@@ -1057,32 +1057,54 @@ current directory, or at the package with `--package`. In a monorepo with
 generates an incremental changelog (unreleased commits since the last tag) and
 prepends to the output file. `--range` and `--full` are mutually exclusive.
 
+If there is nothing new to write, the file does not change, and an old
+"Unreleased" section stays.
+
 Without `--full`, a new section goes directly below the title, above an
 introduction. The title is the first `#` heading, if only front matter, comments
-and empty lines come before it. The heading of a release is not a title, for
-example `# Version 1.0` or `# Unreleased`, except if it is the configured one. A
-file without a title gets the configured one, below the front matter. Front
-matter is a block between two `---` lines at the start of the file, without the
-heading of a release.
+and empty lines come before it. The heading of a release is not a title, except
+if it is the configured one. Such a heading has a version, as in `# Version
+1.0`, is a number or a date, as in `# Version 2` or `# December 1, 2025`, or
+starts with a date such as `2025-12-01` or with a word such as "Unreleased" or
+"Upcoming". A heading with the word "changelog" is the title, except if it
+starts with a version such as `1.0`. A file without a title gets the configured
+one, below the front matter. Front matter is a block between two `---` lines at
+the start of the file that starts with a YAML key, after comments, and has no
+release heading such as `## 1.0`, or `## Unreleased` with an empty line below
+it. An empty block is front matter too.
 
 If the first section of the file is an "Unreleased" section that git-std wrote,
 `git std changelog -w` and `git std bump` remove it, and those directly after
 it. Such a section has a date in the heading: `## Unreleased (2026-01-01)`, or
 `## [Unreleased] (2026-01-01)` with a link. It ends at the first line that
 git-std does not write there: it writes only entries with a commit hash, the
-notes below `### BREAKING CHANGES` if the new section has notes too, and the
-targets of links that the section uses. All other text stays in the file: an
-introduction, an "Unreleased" section without a date, and "Unreleased" sections
-below a release. Empty lines around the new and the removed sections become one.
+list below `### BREAKING CHANGES`, the line for a maintenance release, and the
+targets of links that the section uses. The target of a link in a breaking
+change note stays if text below uses it, except if its label is `Unreleased`, a
+commit hash, or starts with `#`. A group with the name of a release, such as
+`### 2025-12-01`, ends the section too, except if the new section has the same
+group. All other text stays in the file: an introduction, an "Unreleased"
+section without a date, and "Unreleased" sections below a release. Empty lines
+around the new and the removed sections become one.
 
-Four cases need a check by hand. If you write text inside a generated section,
+Seven cases need a check by hand. If you write text inside a generated section,
 the section ends there, and its entries below the text stay in the file. But
 indented lines below an entry, and a list or indented text directly below the
 breaking change notes, are removed with them. Lines that a version up to 0.12.2
 wrote for a breaking change note can stay, if the note has a line that starts
-with `##` or was changed since then. Entries of a release that has no section in
-the file, for example after `git std bump --skip-changelog`, are removed with
-the "Unreleased" section; `git std changelog --full` writes them again.
+with `##`, was changed since then, or its commit is gone. Entries of a release
+that has no section in the file, for example after `git std bump
+--skip-changelog`, are removed with the "Unreleased" section; `git std changelog
+--full` writes them again. A list that you write below the heading `### BREAKING
+CHANGES` in a generated section is usually removed, also if you wrote it below
+the title before git-std added the section above it; below another heading, for
+example `### Upgrade notes`, it stays, if its first entry has no commit hash. If
+the new section has no breaking changes, the old list stays if it has empty
+lines between its entries, or if another group such as `### Upgrade notes`
+follows it: remove it by hand if its commits are gone. A section from version
+0.12.2 or older can have other text than a date in the parentheses of its
+heading, if Git shows signatures in its log. Such a section stays in the file:
+remove it by hand.
 
 If the command must add a section to a file that it cannot read, for example
 because it is not valid UTF-8, it ends with exit code `1` and changes no file.
@@ -1739,9 +1761,10 @@ regex = '<version>(.*)</version>'
 **Location:** git-std reads the file in the root of the work tree, also when a
 command runs in a subdirectory. In a linked worktree, that is the root of the
 linked worktree, also in a hook, where Git sets `GIT_DIR` but not
-`GIT_WORK_TREE`. `git std tag` reads the file from the target commit instead.
-Outside a work tree, commands that do not need a repository, such as
-`git std lint`, read the file in the current directory.
+`GIT_WORK_TREE`. A `GIT_DIR` of another repository stays in effect. `git std
+tag` reads the file from the target commit instead. Outside a work tree,
+commands that do not need a repository, such as `git std lint`, read the file in
+the current directory.
 
 Paths in the file are relative to the root, except in `packages.version_files`,
 where they are relative to the package. A file path given to `--file` or

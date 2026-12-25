@@ -89,7 +89,7 @@
       "properties": {
         "title": {
           "type": "string",
-          "description": "Custom changelog title heading. If absent, no title is added."
+          "description": "Custom changelog title heading. If absent, the title is \"Changelog\"."
         },
         "hidden": {
           "type": "array",

@@ -164,9 +164,9 @@ pub fn render_version(
 ///
 /// The section goes directly below the title. If the first section of the file is
 /// an "Unreleased" section with a date in the heading, as this crate writes it,
-/// it is removed, together with those directly after it. All other text is
-/// preserved, also an "Unreleased" section
-/// without a date. A file without a title gets `# <title>`.
+/// it is removed, together with those directly after it. A list below the heading
+/// `### BREAKING CHANGES` in such a section counts as generated. All other text is
+/// preserved, also an "Unreleased" section without a date. A file without a title gets `# <title>`.
 ///
 /// Returns the updated changelog content as a string, ready to write
 /// to `CHANGELOG.md`.
