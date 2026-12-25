@@ -87,8 +87,13 @@ detect_target() {
   esac
 }
 
+# Print the URL of the archive of release $1 for target $2.
+download_url() {
+  printf 'https://github.com/%s/releases/download/%s/git-std-%s.tar.gz\n' "$REPO" "$1" "$2"
+}
+
 main() {
-  local target version download_url base
+  local target version url base
   local -a github_api_args=()
 
   target="$(detect_target)"
@@ -98,21 +103,22 @@ main() {
   if [ -n "${GITHUB_TOKEN:-}" ]; then
     github_api_args=(-H "Authorization: Bearer $GITHUB_TOKEN")
   fi
-  version="$(curl -sSf "${github_api_args[@]}" "https://api.github.com/repos/$REPO/releases/latest" \
+  # Bash before 4.4 reports an empty array as an unset variable.
+  version="$(curl -sSf ${github_api_args[@]+"${github_api_args[@]}"} "https://api.github.com/repos/$REPO/releases/latest" \
     | grep '"tag_name"' | head -1 | cut -d'"' -f4)"
   [ -n "$version" ] || die "could not determine latest release"
   printf 'latest version: %s\n' "$version"
 
   local base="git-std-$target"
-  download_url="https://github.com/$REPO/releases/download/$version/$base.tar.gz"
-  printf 'downloading %s\n' "$download_url"
+  url="$(download_url "$version" "$target")"
+  printf 'downloading %s\n' "$url"
 
   tmp_dir="$(mktemp -d)"
   trap 'rm -rf "${tmp_dir:-}"' EXIT
 
-  curl -sSfL "$download_url" -o "$tmp_dir/$base.tar.gz" \
+  curl -sSfL "$url" -o "$tmp_dir/$base.tar.gz" \
     || die "download failed — check that the release exists for $target"
-  curl -sSfL "$download_url.sha256" -o "$tmp_dir/$base.tar.gz.sha256" \
+  curl -sSfL "$url.sha256" -o "$tmp_dir/$base.tar.gz.sha256" \
     || die "checksum download failed"
 
   # Verify checksum

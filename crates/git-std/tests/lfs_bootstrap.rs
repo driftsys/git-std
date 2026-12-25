@@ -12,6 +12,13 @@ mod unix {
             .status()
             .expect("git init");
         assert!(status.success());
+        // The ignore rules of the user can cover `.gitattributes`.
+        let status = Command::new("git")
+            .args(["config", "core.excludesFile", "/dev/null"])
+            .current_dir(repo.path())
+            .status()
+            .expect("git config");
+        assert!(status.success());
         repo
     }
 
@@ -107,6 +114,73 @@ mod unix {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
+    }
+
+    fn add(root: &Path, paths: &[&str]) {
+        let status = Command::new("git")
+            .arg("add")
+            .args(paths)
+            .current_dir(root)
+            .status()
+            .expect("git add");
+        assert!(status.success());
+    }
+
+    #[test]
+    fn bootstrap_finds_lfs_rules_after_deleted_tracked_attributes() {
+        let repo = repo();
+        let attributes = repo.path().join(".gitattributes");
+        std::fs::write(&attributes, "*.txt text\n").expect("attributes");
+        std::fs::create_dir(repo.path().join("nested")).expect("nested");
+        std::fs::write(
+            repo.path().join("nested/.gitattributes"),
+            "*.bin filter=lfs\n",
+        )
+        .expect("nested attributes");
+        // Both files are tracked, so Git lists the deleted root file first.
+        add(repo.path(), &[".gitattributes", "nested/.gitattributes"]);
+        std::fs::remove_file(attributes).expect("delete attributes");
+        let path = fake_lfs(repo.path());
+        let log = repo.path().join("lfs.log");
+
+        let output = assert_cmd::Command::cargo_bin("git-std")
+            .expect("binary")
+            .arg("bootstrap")
+            .env("PATH", path)
+            .env("GIT_STD_TEST_LFS_LOG", &log)
+            .current_dir(repo.path())
+            .output()
+            .expect("bootstrap");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            std::fs::read_to_string(log).expect("LFS commands"),
+            "version\ninstall --local --skip-repo\npull\n"
+        );
+    }
+
+    #[test]
+    fn unreadable_tracked_attributes_fail_bootstrap() {
+        let repo = repo();
+        let attributes = repo.path().join(".gitattributes");
+        std::fs::write(&attributes, "*.bin filter=lfs\n").expect("attributes");
+        add(repo.path(), &[".gitattributes"]);
+        std::fs::remove_file(&attributes).expect("delete attributes");
+        // A directory cannot be read as a file, also when the tests run as root.
+        std::fs::create_dir(attributes).expect("attributes directory");
+
+        let output = assert_cmd::Command::cargo_bin("git-std")
+            .expect("binary")
+            .args(["bootstrap", "--dry-run"])
+            .current_dir(repo.path())
+            .output()
+            .expect("bootstrap");
+        assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("cannot inspect .gitattributes"), "{stderr}");
     }
 
     #[test]
