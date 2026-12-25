@@ -223,8 +223,8 @@ Generate or update the changelog from git history.
 | `-w`, `--write [path]` | Write to file (default: CHANGELOG.md)    |
 
 Output goes to stdout by default. Pass `-w` / `--write` to
-write to `CHANGELOG.md` in the root of the work tree, or
-`-w <path>` for a custom path.
+write to `CHANGELOG.md` in the root of the work tree, or in
+the package with `--package`, or `-w <path>` for a custom path.
 `--full` and `--range` are mutually exclusive. Without
 either, generates an incremental changelog from unreleased
 commits since the last tag.

@@ -156,10 +156,9 @@ pub fn render_version(
 /// Prepend a release section to an existing changelog.
 ///
 /// The section goes before the first `## ` heading. It replaces the "Unreleased"
-/// sections there that this crate wrote, which have a date in the heading. All
-/// other text is preserved, also an "Unreleased" section written by hand. A
-/// file without a title gets a `# <title>` heading.
-/// A release with no visible entries is written as a maintenance section.
+/// sections there that have a date in the heading, as this crate writes them.
+/// All other text is preserved, also an "Unreleased" section without a date. A
+/// file without a `# ` heading before the first section gets `# <title>`.
 ///
 /// Returns the updated changelog content as a string, ready to write
 /// to `CHANGELOG.md`.

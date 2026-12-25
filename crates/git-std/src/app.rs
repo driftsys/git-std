@@ -208,7 +208,7 @@ pub enum Command {
         #[arg(long)]
         full: bool,
         /// Write to file instead of stdout. Optionally specify a path (default:
-        /// CHANGELOG.md in the root of the work tree).
+        /// CHANGELOG.md in the root of the work tree, or in the package).
         #[arg(short = 'w', long, num_args = 0..=1)]
         write: Option<Option<String>>,
         /// Git revision range (e.g. `v1.0.0..v2.0.0`).

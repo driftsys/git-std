@@ -1037,18 +1037,19 @@ hint for the corrected range and exits 1.
 | `-w`, `--write [path]` | Write to file (default: `CHANGELOG.md`)                |
 
 Output goes to stdout by default. Pass `-w` / `--write` to write to
-`CHANGELOG.md` in the root of the work tree, or `-w <path>` to write to a custom
-file. Without `--full` or `--range`, generates an incremental changelog
-(unreleased commits since the last tag) and prepends to the output file.
-`--range` and `--full` are mutually exclusive.
+`CHANGELOG.md` in the root of the work tree, or in the package with `--package`,
+or `-w <path>` to write to a custom file. Without `--full` or `--range`,
+generates an incremental changelog (unreleased commits since the last tag) and
+prepends to the output file. `--range` and `--full` are mutually exclusive.
 
-A new section goes before the first heading of level 2. `git std changelog -w` and
-`git std bump` first remove the "Unreleased" sections there that git-std wrote.
-Their heading has a date: `## Unreleased (2026-01-01)`, or `## [Unreleased]
-(2026-01-01)` with a link. Such a section ends at the next heading of level 1 or
-2. All other text stays in the file: the title, an introduction, an "Unreleased"
-heading without a date, and "Unreleased" sections below a release. A file without
-a title gets the configured one.
+Without `--full`, a new section goes before the first `##` heading that is not in
+a code block. `git std changelog -w` and `git std bump` first remove the
+"Unreleased" sections there that have a date in the heading, because git-std
+writes them so: `## Unreleased (2026-01-01)`, or `## [Unreleased] (2026-01-01)`
+with a link. Such a section ends at the next `#` or `##` heading. All other text
+stays in the file: the title, an introduction, an "Unreleased" heading without a
+date, and "Unreleased" sections below a release. If there is no `#` heading
+before the first section, the file gets the configured title.
 
 If the command must add a section to a file that it cannot read, for example
 because it is not valid UTF-8, it ends with exit code `1` and changes no file.

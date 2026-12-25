@@ -95,8 +95,8 @@ fn a_subdirectory_stages_paths_relative_to_the_root() {
     assert_eq!(changed, "M\tsub/file");
 }
 
-/// Git uses the current directory as the work tree in these cases, and there is
-/// no configuration in it.
+/// The configuration of the linked worktree does not apply in these cases, and
+/// there is none in the current directory.
 #[test]
 fn another_git_dir_or_work_tree_is_not_changed() {
     let linked = linked_worktree();

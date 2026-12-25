@@ -12,7 +12,7 @@ pub struct ChangelogOptions {
     /// Regenerate the entire changelog from the first commit.
     pub full: bool,
     /// Write to file. `None` = stdout, `Some(None)` = `CHANGELOG.md` in the root
-    /// of the work tree, `Some(Some(path))` = `path`.
+    /// of the work tree or of the package, `Some(Some(path))` = `path`.
     pub write: Option<Option<String>>,
     /// Optional git revision range (e.g. `v1.0.0..v2.0.0`).
     pub range: Option<String>,

@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 /// Set `GIT_WORK_TREE` if Git started this process in a hook of a linked worktree
 /// and the current directory is below the root of that worktree.
 ///
-/// Git sets only `GIT_DIR` in such a hook, and then takes the current directory
-/// as the root of the work tree.
+/// Git sets `GIT_DIR` but not `GIT_WORK_TREE` in such a hook, and then takes the
+/// current directory as the root of the work tree.
 ///
 /// Call this before the process starts a thread.
 pub fn complete_hook_environment() {

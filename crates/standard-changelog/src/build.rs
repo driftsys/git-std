@@ -336,13 +336,8 @@ mod tests {
             "feat: add auth\n\nRefs: #1\nRefs: #2\nCloses: #1",
             "feat: add auth\n\nCloses: #1\nRefs: #1\nRefs: #2",
         ] {
-            let mut refs = refs_of(message);
-            refs.sort();
-            assert_eq!(
-                refs,
-                pairs(&[("closes", "#1"), ("refs", "#2")]),
-                "{message}"
-            );
+            let expected = pairs(&[("closes", "#1"), ("refs", "#2")]);
+            assert_eq!(refs_of(message), expected, "{message}");
         }
     }
 
