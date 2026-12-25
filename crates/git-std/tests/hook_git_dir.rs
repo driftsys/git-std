@@ -74,8 +74,8 @@ fn a_subdirectory_uses_the_configuration_of_the_root() {
         assert_eq!(output.status.code(), Some(1), "{environment:?}: {output:?}");
     }
     // As with `worktree.useRelativePaths`.
-    let gitdir = Path::new(&linked.git_dir).join("gitdir");
-    std::fs::write(gitdir, "../../../../linked/.git\n").unwrap();
+    let relative = "gitdir: ../main/.git/worktrees/linked\n";
+    std::fs::write(linked.root.join(".git"), relative).unwrap();
     let output = lint(&sub, &hook);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
 }
@@ -99,6 +99,23 @@ fn a_subdirectory_stages_paths_relative_to_the_root() {
         &["show", "--name-status", "--format=", "HEAD"],
     );
     assert_eq!(changed, "M\tsub/file");
+}
+
+#[test]
+fn a_repository_with_a_separate_git_dir_works_too() {
+    let parent = tempfile::tempdir().unwrap();
+    let root = parent.path().join("root");
+    let sub = root.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(
+        root.join(".git-std.toml"),
+        "types = [\"zzz\"]\nstrict = true\n",
+    )
+    .unwrap();
+    git(&root, &["init", "-q", "--separate-git-dir", "../data"]);
+    let git_dir = git(&root, &["rev-parse", "--absolute-git-dir"]);
+    let output = lint(&sub, &[("GIT_DIR", &git_dir)]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
 }
 
 /// The configuration of the linked worktree does not apply in these cases, and

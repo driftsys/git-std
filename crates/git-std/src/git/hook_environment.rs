@@ -1,4 +1,4 @@
-//! The work tree of a command that a hook of a linked worktree starts.
+//! The environment that Git gives to a hook.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -7,8 +7,9 @@ use std::sync::OnceLock;
 
 static REMOVED_GIT_DIR: OnceLock<OsString> = OnceLock::new();
 
-/// Remove `GIT_DIR` if Git started this process in a hook of a linked worktree
-/// and Git finds the same repository without it.
+/// Remove `GIT_DIR` if Git started this process in a hook, the work tree has a
+/// `.git` file, as a linked worktree has, and Git finds the same repository
+/// without the variable.
 ///
 /// Git sets `GIT_DIR` but not `GIT_WORK_TREE` in such a hook. A Git command then
 /// takes its current directory as the root of the work tree, which is wrong in a
@@ -27,7 +28,7 @@ pub unsafe fn complete_hook_environment() {
     let Ok(current_dir) = std::env::current_dir() else {
         return;
     };
-    if is_in_linked_worktree(&current_dir.join(&git_dir), &current_dir) {
+    if is_found_through_file(&current_dir.join(&git_dir), &current_dir) {
         // SAFETY: the caller guarantees that no other thread runs.
         unsafe { std::env::remove_var("GIT_DIR") };
         REMOVED_GIT_DIR.get_or_init(|| git_dir);
@@ -41,26 +42,27 @@ pub fn restore_git_dir(command: &mut Command) {
     }
 }
 
-/// Whether `git_dir` belongs to a linked worktree and `current_dir` is in it.
-///
-/// Only the Git directory of a linked worktree has both files read here.
-fn is_in_linked_worktree(git_dir: &Path, current_dir: &Path) -> bool {
-    if !git_dir.join("commondir").is_file() {
-        return false;
-    }
-    let Ok(dot_git) = std::fs::read_to_string(git_dir.join("gitdir")) else {
-        return false;
-    };
-    // The path can be relative to the Git directory.
-    let dot_git = git_dir.join(dot_git.trim_end_matches(['\r', '\n']));
-    let (Ok(dot_git), Ok(current_dir)) = (dot_git.canonicalize(), current_dir.canonicalize())
-    else {
-        return false;
-    };
-    // The first `.git` above the current directory can be of a nested repository.
-    current_dir
+/// Whether Git finds `git_dir` from `current_dir` through a `.git` file, as in a
+/// linked worktree. In a main worktree, `.git` is a directory.
+fn is_found_through_file(git_dir: &Path, current_dir: &Path) -> bool {
+    // The first `.git` can be the one of a nested repository.
+    let Some(dot_git) = current_dir
         .ancestors()
         .map(|dir| dir.join(".git"))
         .find(|path| path.exists())
-        .is_some_and(|path| path == dot_git)
+    else {
+        return false;
+    };
+    let Ok(text) = std::fs::read_to_string(&dot_git) else {
+        return false;
+    };
+    let Some(target) = text.strip_prefix("gitdir: ") else {
+        return false;
+    };
+    // The path can be relative to the directory of the file.
+    let target = dot_git.with_file_name(target.trim_end_matches(['\r', '\n']));
+    match (target.canonicalize(), git_dir.canonicalize()) {
+        (Ok(target), Ok(git_dir)) => target == git_dir,
+        _ => false,
+    }
 }
