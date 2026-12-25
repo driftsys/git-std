@@ -49,35 +49,40 @@ test_detect_unsupported_arch_fails() {
 }
 
 # ── URL construction ───────────────────────────────────────────────────────────
-# Verify the download URL pattern matches actual release asset names.
 # Regression guard for #187 (missing .tar.gz extension).
 
-test_url_has_tar_gz_extension() {
-    local target="x86_64-unknown-linux-musl"
-    local version="v1.0.0"
-    local url="https://github.com/driftsys/git-std/releases/download/$version/git-std-$target.tar.gz"
-    assert_matches "\.tar\.gz$" "$url"
+test_download_url_is_the_release_asset() {
+    assert_equals \
+        "https://github.com/driftsys/git-std/releases/download/v0.11.10/git-std-x86_64-apple-darwin.tar.gz" \
+        "$(download_url v0.11.10 x86_64-apple-darwin)"
 }
 
-test_url_checksum_has_sha256_suffix() {
-    local target="aarch64-apple-darwin"
-    local version="v1.2.3"
-    local url="https://github.com/driftsys/git-std/releases/download/$version/git-std-$target.tar.gz.sha256"
-    assert_matches "\.tar\.gz\.sha256$" "$url"
+# ── requests ──────────────────────────────────────────────────────────────────
+
+# Run the script with a `curl` that writes its arguments to a file and fails.
+# Uses /bin/bash, which is Bash 3.2 on macOS.
+curl_arguments() {
+    local script fake_bin
+    script="$(git rev-parse --show-toplevel)/install.sh"
+    fake_bin="$(mktemp -d)"
+    printf '#!/bin/sh\nprintf "%%s\\n" "$@" >> "$CURL_LOG"\nexit 22\n' > "$fake_bin/curl"
+    chmod +x "$fake_bin/curl"
+    CURL_LOG="$fake_bin/log" PATH="$fake_bin:$PATH" GITHUB_TOKEN="$1" \
+        /bin/bash "$script" >/dev/null 2>&1
+    cat "$fake_bin/log"
+    rm -rf "$fake_bin"
 }
 
-test_url_contains_target_triple() {
-    local target="x86_64-apple-darwin"
-    local version="v0.11.10"
-    local url="https://github.com/driftsys/git-std/releases/download/$version/git-std-$target.tar.gz"
-    assert_matches "$target" "$url"
+test_release_request_without_token_has_no_header() {
+    assert_equals \
+        $'-sSf\nhttps://api.github.com/repos/driftsys/git-std/releases/latest' \
+        "$(curl_arguments "")"
 }
 
-test_url_contains_version_tag() {
-    local target="x86_64-unknown-linux-musl"
-    local version="v0.11.10"
-    local url="https://github.com/driftsys/git-std/releases/download/$version/git-std-$target.tar.gz"
-    assert_matches "$version" "$url"
+test_release_request_with_token_has_the_header() {
+    assert_equals \
+        $'-sSf\n-H\nAuthorization: Bearer example\nhttps://api.github.com/repos/driftsys/git-std/releases/latest' \
+        "$(curl_arguments example)"
 }
 
 # ── piped invocation (curl | bash) ────────────────────────────────────────────

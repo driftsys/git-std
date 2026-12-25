@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-/// No settings of the user.
+/// No configuration of the user.
 const GIT_ENVIRONMENT: [(&str, &str); 2] = [
     ("GIT_CONFIG_GLOBAL", "/dev/null"),
     ("GIT_CONFIG_NOSYSTEM", "1"),
@@ -34,6 +34,8 @@ fn dry_run_prints_message_and_changes_nothing() {
     let repo = tempfile::tempdir().unwrap();
     let dir = repo.path();
     git(dir, &["init", "-q"]);
+    // Git also reads the ignore file of the user without a configuration.
+    git(dir, &["config", "core.excludesFile", "/dev/null"]);
     git(dir, &["config", "user.name", "Test"]);
     git(dir, &["config", "user.email", "test@test.com"]);
     std::fs::write(dir.join("tracked.txt"), "old").unwrap();

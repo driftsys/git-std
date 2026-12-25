@@ -29,6 +29,8 @@ validate_workflow_shape() {
     ruby -ryaml -e '
         document = YAML.safe_load(File.read(ARGV.fetch(0)), aliases: true)
         jobs = document.fetch("jobs")
+        # YAML reads the key "on" as true.
+        abort "no manual run" unless document.fetch(true).key?("workflow_dispatch")
         tag_only = "github.event_name == '\''push'\'' && startsWith(github.ref, '\''refs/tags/v'\'')"
         abort "release job is not tag-only" unless jobs.fetch("release").fetch("if") == tag_only
         abort "publish job is not tag-only" unless jobs.fetch("publish").fetch("if") == tag_only
@@ -38,7 +40,11 @@ validate_workflow_shape() {
         abort "wrong release target matrix" unless targets == expected
         steps = build.fetch("steps")
         provenance = steps.find { |step| step["name"] == "Attest build provenance" }
-        abort "wrong provenance action" unless provenance && provenance["uses"] == "actions/attest-build-provenance@v4"
+        abort "wrong provenance action" unless provenance && provenance["uses"].to_s.match?(/\Aactions\/attest-build-provenance@v4(\.\d+\.\d+)?\z/)
+        ["Attest build provenance", "Verify local and hosted release evidence"].each do |name|
+          step = steps.find { |entry| entry["name"] == name }
+          abort "step can be skipped: #{name}" if step.key?("if") || step.key?("continue-on-error")
+        end
         %w[cargo cross].each do |builder|
           step = steps.find { |entry| entry["name"] == "Build release binary (#{builder})" }
           abort "build must preserve exit status in bash" unless step.fetch("shell") == "bash"
@@ -201,10 +207,9 @@ test_hosted_verify_rejects_provenance_verifier_failure() {
 test_workflow_declares_nonpublishing_dispatch_and_metadata_assets() {
     local workflow="$repo_root/.github/workflows/release.yml"
     assert "validate_workflow_shape '$workflow'"
-    if command -v actionlint >/dev/null 2>&1; then
+    if [ -n "${CI:-}" ] || command -v actionlint >/dev/null 2>&1; then
         assert "actionlint '$workflow'"
     fi
-    assert "grep -q 'workflow_dispatch:' '$workflow'"
     assert "grep -q '\\.sigstore.json' '$workflow'"
     assert "grep -q '\\.spdx.json' '$workflow'"
     assert "grep -q '\\.provenance.sigstore.json' '$workflow'"
@@ -212,12 +217,37 @@ test_workflow_declares_nonpublishing_dispatch_and_metadata_assets() {
 
 test_workflow_shape_rejects_provenance_version_found_only_in_a_comment() {
     local mutated="$release_tmp/release.yml"
-    sed 's|uses: actions/attest-build-provenance@v4$|uses: actions/attest-build-provenance@v3 # attest-build-provenance@v4|' \
+    sed 's|uses: actions/attest-build-provenance@v4.*$|uses: actions/attest-build-provenance@v3 # attest-build-provenance@v4|' \
         "$repo_root/.github/workflows/release.yml" > "$mutated"
 
     assert "grep -q 'attest-build-provenance@v3 #' '$mutated'"
     assert_fails "validate_workflow_shape '$mutated'"
     assert_equals "wrong provenance action" "$(validate_workflow_shape "$mutated" 2>&1)"
+}
+
+# Change the workflow with the sed script $1 and expect the error $2.
+assert_shape_error() {
+    local mutated="$release_tmp/release.yml"
+    sed "$1" "$repo_root/.github/workflows/release.yml" > "$mutated"
+    assert_equals "$2" "$(validate_workflow_shape "$mutated" 2>&1)"
+}
+
+test_workflow_shape_rejects_steps_that_can_be_skipped() {
+    local name key
+    for name in "Attest build provenance" "Verify local and hosted release evidence"; do
+        for key in "if: github.event_name == 'push'" "continue-on-error: true"; do
+            assert_shape_error "s|^\( *\)- name: $name\$|\1- $key\\
+\1  name: $name|" "step can be skipped: $name"
+        done
+    done
+}
+
+test_workflow_shape_rejects_a_workflow_without_manual_run() {
+    assert_shape_error 's|^  workflow_dispatch:|  # workflow_dispatch:|' "no manual run"
+}
+
+test_workflow_shape_accepts_an_exact_provenance_version() {
+    assert_shape_error 's|\(attest-build-provenance@v4\).*$|\1.2.2 # v4.2.2|' ""
 }
 
 test_just_test_exports_invoking_worktree_as_source_root() {

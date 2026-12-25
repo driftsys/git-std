@@ -6,12 +6,14 @@
 
 use std::path::Path;
 
-const PACKAGE_VERSION: &str = env!("CARGO_PKG_VERSION");
+fn package_version() -> String {
+    std::env::var("CARGO_PKG_VERSION").unwrap()
+}
 
 fn repository_toml(name: &str) -> toml::Table {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join(name);
+    // At run time, because checkouts can share a compiled test.
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
+    let path = Path::new(&manifest_dir).join("../..").join(name);
     std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()))
         .parse()
@@ -24,19 +26,17 @@ fn workspace_dependency_versions_match_the_package_version() {
     let dependencies = manifest["workspace"]["dependencies"]
         .as_table()
         .expect("[workspace.dependencies]");
-    for name in [
-        "standard-commit",
-        "standard-version",
-        "standard-changelog",
-        "standard-githooks",
-    ] {
-        let dependency = &dependencies[name];
-        assert!(dependency.get("path").is_some(), "{name} has no path");
+    let crates: Vec<_> = dependencies
+        .iter()
+        .filter(|(_, dependency)| dependency.get("path").is_some())
+        .collect();
+    assert!(crates.len() >= 4, "library crates with a path: {crates:?}");
+    for (name, dependency) in crates {
         assert_eq!(
             dependency
                 .get("version")
                 .and_then(|version| version.as_str()),
-            Some(PACKAGE_VERSION),
+            Some(package_version().as_str()),
             "[workspace.dependencies] {name} in Cargo.toml"
         );
     }
@@ -46,7 +46,7 @@ fn workspace_dependency_versions_match_the_package_version() {
 fn project_toml_version_matches_the_package_version() {
     assert_eq!(
         repository_toml("project.toml")["version"].as_str(),
-        Some(PACKAGE_VERSION),
+        Some(package_version().as_str()),
         "version in project.toml"
     );
 }
