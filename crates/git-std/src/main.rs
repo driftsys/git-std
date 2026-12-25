@@ -13,7 +13,8 @@ pub mod ui;
 use app::*;
 
 fn main() {
-    git::complete_hook_environment();
+    // SAFETY: the process has only this thread.
+    unsafe { git::complete_hook_environment() };
 
     // Handle hidden background update-check mode before clap parsing.
     if std::env::args().any(|a| a == "--update-check-bg") {

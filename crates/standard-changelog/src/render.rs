@@ -136,7 +136,10 @@ pub fn render_version(
             // Indented, so that no line of the note can start a new section.
             for (i, line) in bc.lines().enumerate() {
                 let indent = if i == 0 { "- " } else { "  " };
-                out.push_str(format!("{indent}{line}").trim_end());
+                if !line.is_empty() {
+                    out.push_str(indent);
+                    out.push_str(line);
+                }
                 out.push('\n');
             }
         }

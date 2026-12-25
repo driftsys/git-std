@@ -108,7 +108,16 @@ pub(super) fn build(root: &Path, options: &TagOptions, plan: &mut TagPlan) -> Re
             "release commit is not reachable from the local release branch",
         )?;
     }
-    let subject = git::text(root, &["show", "-s", "--format=%s", &plan.target_oid])?;
+    let subject = git::text(
+        root,
+        &[
+            "show",
+            "-s",
+            "--no-show-signature",
+            "--format=%s",
+            &plan.target_oid,
+        ],
+    )?;
     let entries = identity::parse_release_subject(&subject, config.monorepo)
         .map_err(|e| refuse(e.to_string()))?;
     let packages = config.resolved_packages(snapshot.path());

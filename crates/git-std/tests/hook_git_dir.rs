@@ -103,6 +103,10 @@ fn another_git_dir_or_work_tree_is_not_changed() {
     let sub = linked.root.join("sub");
     let bare = linked.root.join("dotfiles.git");
     git(&linked.root, &["init", "-q", "--bare", "dotfiles.git"]);
+    git(&linked.root, &["init", "-q", "nested"]);
+    let nested = linked.root.join("nested");
+    std::fs::create_dir(nested.join("sub")).unwrap();
+    let nested_sub = nested.join("sub");
     let outside = tempfile::tempdir().unwrap();
     let git_dir = linked.git_dir.as_str();
     for (dir, environment) in [
@@ -112,8 +116,36 @@ fn another_git_dir_or_work_tree_is_not_changed() {
             vec![("GIT_DIR", git_dir), ("GIT_WORK_TREE", ".")],
         ),
         (outside.path(), vec![("GIT_DIR", git_dir)]),
+        (nested.as_path(), vec![("GIT_DIR", git_dir)]),
+        (nested_sub.as_path(), vec![("GIT_DIR", git_dir)]),
     ] {
         let output = lint(dir, &environment);
         assert_eq!(output.status.code(), Some(0), "{environment:?}: {output:?}");
     }
+}
+
+/// A hook command can go to another repository after `unset GIT_DIR`.
+#[cfg(unix)]
+#[test]
+fn a_hook_command_does_not_inherit_the_work_tree() {
+    let linked = linked_worktree();
+    std::fs::create_dir(linked.root.join(".githooks")).unwrap();
+    std::fs::write(
+        linked.root.join(".githooks/post-merge.hooks"),
+        "echo \"tree=${GIT_WORK_TREE-unset}\" > \"$RESULT\"\n",
+    )
+    .unwrap();
+    let result = linked.root.join("result");
+    let output = assert_cmd::Command::cargo_bin("git-std")
+        .unwrap()
+        .args(["hook", "run", "post-merge"])
+        .envs(GIT_ENVIRONMENT)
+        .env("GIT_DIR", &linked.git_dir)
+        .env("RESULT", &result)
+        .env_remove("GIT_STD_SKIP_HOOKS")
+        .current_dir(linked.root.join("sub"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(std::fs::read_to_string(result).unwrap(), "tree=unset\n");
 }

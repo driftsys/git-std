@@ -81,7 +81,14 @@ pub fn walk_commits(
 
     let output = git(
         dir,
-        &["log", "--format=%H%x00%B%x00", "--topo-order", &range, "--"],
+        &[
+            "log",
+            "--no-show-signature",
+            "--format=%H%x00%B%x00",
+            "--topo-order",
+            &range,
+            "--",
+        ],
     )?;
     Ok(parse_nul_delimited_log(&output))
 }
@@ -99,7 +106,14 @@ pub fn range_has_commits(dir: &Path, range: &str) -> Result<bool, GitError> {
 pub fn walk_range(dir: &Path, range: &str) -> Result<Vec<(String, String)>, GitError> {
     let output = git(
         dir,
-        &["log", "--format=%H%x00%B%x00", "--topo-order", range, "--"],
+        &[
+            "log",
+            "--no-show-signature",
+            "--format=%H%x00%B%x00",
+            "--topo-order",
+            range,
+            "--",
+        ],
     )?;
     Ok(parse_nul_delimited_log(&output))
 }
@@ -121,7 +135,14 @@ pub fn walk_commits_for_path(
         None => from.to_string(),
     };
 
-    let mut args = vec!["log", "--format=%H%x00%B%x00", "--topo-order", &range, "--"];
+    let mut args = vec![
+        "log",
+        "--no-show-signature",
+        "--format=%H%x00%B%x00",
+        "--topo-order",
+        &range,
+        "--",
+    ];
     args.extend(paths);
 
     let output = git(dir, &args)?;
@@ -156,7 +177,17 @@ fn parse_nul_delimited_log(output: &str) -> Vec<(String, String)> {
 
 /// Return the commit date of a revision as `YYYY-MM-DD`.
 pub fn commit_date(dir: &Path, rev: &str) -> Result<String, GitError> {
-    let output = git(dir, &["log", "-1", "--format=%ai", rev, "--"])?;
+    let output = git(
+        dir,
+        &[
+            "log",
+            "-1",
+            "--no-show-signature",
+            "--format=%ai",
+            rev,
+            "--",
+        ],
+    )?;
     // %ai produces "2024-03-16 12:34:56 +0000", take first 10 chars.
     if output.len() < 10 {
         return Err(GitError {

@@ -87,6 +87,46 @@ fn is_url(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{ChangelogConfig, build_release};
+
+    fn refs_of(message: &str) -> Vec<(String, String)> {
+        let config = ChangelogConfig::default();
+        let release = build_release(&[("abc1234", message)], "1.0.0", None, &config).unwrap();
+        release.groups[0].1[0].refs.clone()
+    }
+
+    fn pairs(refs: &[(&str, &str)]) -> Vec<(String, String)> {
+        refs.iter()
+            .map(|(token, value)| (token.to_string(), value.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn repeated_reference_is_listed_once_in_the_order_of_the_first() {
+        assert_eq!(
+            refs_of("feat: add auth\n\nRefs: #2\nRefs: #1, #2\nRefs: #2"),
+            pairs(&[("refs", "#2"), ("refs", "#1")])
+        );
+    }
+
+    #[test]
+    fn issue_that_is_closed_and_referenced_is_listed_as_closed() {
+        for message in [
+            "feat: add auth\n\nRefs: #1\nRefs: #2\nCloses: #1",
+            "feat: add auth\n\nCloses: #1\nRefs: #1\nRefs: #2",
+        ] {
+            let expected = pairs(&[("closes", "#1"), ("refs", "#2")]);
+            assert_eq!(refs_of(message), expected, "{message}");
+        }
+    }
+
+    #[test]
+    fn issue_closed_with_two_words_is_listed_under_the_first() {
+        assert_eq!(
+            refs_of("fix: repair auth\n\nFixes: #1\nCloses: #1"),
+            pairs(&[("fixes", "#1")])
+        );
+    }
 
     #[test]
     fn url_targets_keep_their_path_punctuation() {

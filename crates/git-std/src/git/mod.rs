@@ -10,7 +10,7 @@ mod query;
 mod tag;
 
 pub use cmd::GitError;
-pub use hook_environment::complete_hook_environment;
+pub use hook_environment::{complete_hook_environment, remove_added_work_tree};
 pub use mutate::{
     CommitFlags, branch_exists, checkout_branch, commit_with_flags, create_annotated_tag,
     create_branch, create_commit, create_signed_commit, create_signed_tag, first_tag_on_remote,
