@@ -1,0 +1,119 @@
+//! In a hook of a linked worktree, Git sets `GIT_DIR` without `GIT_WORK_TREE`. A
+//! command in a subdirectory then still finds the root of the work tree.
+
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+const GIT_ENVIRONMENT: [(&str, &str); 2] = [
+    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+    ("GIT_CONFIG_NOSYSTEM", "1"),
+];
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let output = std::process::Command::new("git")
+        .args(args)
+        .envs(GIT_ENVIRONMENT)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+/// A linked worktree whose configuration accepts only the type `zzz`.
+struct Linked {
+    _parent: tempfile::TempDir,
+    root: PathBuf,
+    git_dir: String,
+}
+
+fn linked_worktree() -> Linked {
+    let parent = tempfile::tempdir().unwrap();
+    let main = parent.path().join("main");
+    let root = parent.path().join("linked");
+    std::fs::create_dir_all(main.join("sub")).unwrap();
+    std::fs::write(main.join("sub/file"), "").unwrap();
+    std::fs::write(
+        main.join(".git-std.toml"),
+        "types = [\"zzz\"]\nstrict = true\n",
+    )
+    .unwrap();
+    git(&main, &["init", "-q", "-b", "main"]);
+    git(&main, &["config", "user.name", "Test"]);
+    git(&main, &["config", "user.email", "test@example.com"]);
+    git(&main, &["add", "."]);
+    git(&main, &["commit", "-q", "-m", "zzz: start"]);
+    git(&main, &["worktree", "add", "-q", root.to_str().unwrap()]);
+    let git_dir = git(&root, &["rev-parse", "--absolute-git-dir"]);
+    Linked {
+        _parent: parent,
+        root,
+        git_dir,
+    }
+}
+
+fn lint(dir: &Path, environment: &[(&str, &str)]) -> Output {
+    assert_cmd::Command::cargo_bin("git-std")
+        .unwrap()
+        .args(["lint", "feat: x"])
+        .envs(GIT_ENVIRONMENT)
+        .envs(environment.iter().copied())
+        .env("GIT_STD_NO_UPDATE_CHECK", "1")
+        .current_dir(dir)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn a_subdirectory_uses_the_configuration_of_the_root() {
+    let linked = linked_worktree();
+    let sub = linked.root.join("sub");
+    for environment in [&[][..], &[("GIT_DIR", linked.git_dir.as_str())]] {
+        let output = lint(&sub, environment);
+        assert_eq!(output.status.code(), Some(1), "{environment:?}: {output:?}");
+    }
+}
+
+#[test]
+fn a_subdirectory_stages_paths_relative_to_the_root() {
+    let linked = linked_worktree();
+    std::fs::write(linked.root.join("sub/file"), "changed").unwrap();
+    let output = assert_cmd::Command::cargo_bin("git-std")
+        .unwrap()
+        .args(["commit", "--type", "zzz", "-m", "change", "--all"])
+        .envs(GIT_ENVIRONMENT)
+        .env("GIT_DIR", &linked.git_dir)
+        .env("GIT_STD_NO_UPDATE_CHECK", "1")
+        .current_dir(linked.root.join("sub"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let changed = git(
+        &linked.root,
+        &["show", "--name-status", "--format=", "HEAD"],
+    );
+    assert_eq!(changed, "M\tsub/file");
+}
+
+/// Git uses the current directory as the work tree in these cases, and there is
+/// no configuration in it.
+#[test]
+fn another_git_dir_or_work_tree_is_not_changed() {
+    let linked = linked_worktree();
+    let sub = linked.root.join("sub");
+    let bare = linked.root.join("dotfiles.git");
+    git(&linked.root, &["init", "-q", "--bare", "dotfiles.git"]);
+    let outside = tempfile::tempdir().unwrap();
+    let git_dir = linked.git_dir.as_str();
+    for (dir, environment) in [
+        (sub.as_path(), vec![("GIT_DIR", bare.to_str().unwrap())]),
+        (
+            sub.as_path(),
+            vec![("GIT_DIR", git_dir), ("GIT_WORK_TREE", ".")],
+        ),
+        (outside.path(), vec![("GIT_DIR", git_dir)]),
+    ] {
+        let output = lint(dir, &environment);
+        assert_eq!(output.status.code(), Some(0), "{environment:?}: {output:?}");
+    }
+}

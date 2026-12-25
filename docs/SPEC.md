@@ -1042,6 +1042,14 @@ file. Without `--full` or `--range`, generates an incremental changelog
 (unreleased commits since the last tag) and prepends to the output file.
 `--range` and `--full` are mutually exclusive.
 
+A new section goes before the first heading of level 2. `git std changelog -w` and
+`git std bump` first remove the "Unreleased" sections there that git-std wrote.
+Their heading has a date: `## Unreleased (2026-01-01)`, or `## [Unreleased]
+(2026-01-01)` with a link. Such a section ends at the next heading of level 1 or
+2. All other text stays in the file: the title, an introduction, an "Unreleased"
+heading without a date, and "Unreleased" sections below a release. A file without
+a title gets the configured one.
+
 If the command must add a section to a file that it cannot read, for example
 because it is not valid UTF-8, it ends with exit code `1` and changes no file.
 With `--full`, the old content is not used, so the file is replaced. In a
@@ -1696,7 +1704,8 @@ regex = '<version>(.*)</version>'
 
 **Location:** git-std reads the file in the root of the work tree, also when a
 command runs in a subdirectory. In a linked worktree, that is the root of the
-linked worktree. `git std tag` reads the file from the target commit instead.
+linked worktree, also in a hook, where Git sets `GIT_DIR` but not
+`GIT_WORK_TREE`. `git std tag` reads the file from the target commit instead.
 Outside a work tree, commands that do not need a repository, such as
 `git std lint`, read the file in the current directory.
 

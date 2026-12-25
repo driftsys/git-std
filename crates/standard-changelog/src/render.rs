@@ -133,7 +133,12 @@ pub fn render_version(
         out.push_str("### BREAKING CHANGES\n");
         out.push('\n');
         for bc in &release.breaking_changes {
-            out.push_str(&format!("- {bc}\n"));
+            // Indented, so that no line of the note can start a new section.
+            for (i, line) in bc.lines().enumerate() {
+                let indent = if i == 0 { "- " } else { "  " };
+                out.push_str(format!("{indent}{line}").trim_end());
+                out.push('\n');
+            }
         }
     }
 
@@ -150,8 +155,10 @@ pub fn render_version(
 
 /// Prepend a release section to an existing changelog.
 ///
-/// Replaces any prior `## Unreleased` block and adds a `# <title>`
-/// heading if one is missing. Previous version sections are preserved.
+/// The section goes before the first `## ` heading. It replaces the "Unreleased"
+/// sections there that this crate wrote, which have a date in the heading. All
+/// other text is preserved, also an "Unreleased" section written by hand. A
+/// file without a title gets a `# <title>` heading.
 /// A release with no visible entries is written as a maintenance section.
 ///
 /// Returns the updated changelog content as a string, ready to write
@@ -189,39 +196,7 @@ pub fn prepend_release(
 ) -> String {
     let filtered = filter_release(release, config);
     let new_section = render_version(&filtered, config, host);
-    let title_line = format!("# {}\n", config.title);
-
-    // Strip the title and any existing Unreleased block from the existing content.
-    let body = if existing.starts_with(&title_line) {
-        &existing[title_line.len()..]
-    } else {
-        existing
-    };
-
-    // Remove a previous Unreleased section (from title_line up to next ## heading).
-    let body = strip_unreleased_section(body);
-
-    let mut out = String::new();
-    out.push_str(&title_line);
-    out.push('\n');
-    out.push_str(&new_section);
-    out.push_str(&body);
-    out
-}
-
-/// Remove a leading "## Unreleased" section, up to the next `## ` heading.
-fn strip_unreleased_section(content: &str) -> String {
-    let trimmed = content.trim_start_matches('\n');
-
-    if !trimmed.starts_with("## Unreleased") {
-        return content.to_string();
-    }
-
-    // Find the next ## heading after the first line.
-    match trimmed.find("\n## ") {
-        Some(pos) => trimmed[pos..].to_string(),
-        None => String::new(),
-    }
+    crate::splice::splice(existing, &new_section, &config.title)
 }
 
 /// Render a full changelog from multiple releases.
@@ -835,20 +810,5 @@ mod tests {
         let output = render_version(&release, &config, &host);
         assert!(output.contains("([#42])"));
         assert!(output.contains("[#42]: https://github.com/o/r/issues/42"));
-    }
-
-    #[test]
-    fn strip_unreleased_removes_section() {
-        let content = "\n## Unreleased (2026-03-12)\n\n### Features\n\n- old (aaa)\n\n## 0.1.0 (2026-03-01)\n\n### Features\n\n- init (bbb)\n";
-        let result = strip_unreleased_section(content);
-        assert!(!result.contains("Unreleased"));
-        assert!(result.contains("## 0.1.0"));
-    }
-
-    #[test]
-    fn strip_unreleased_no_op_without_unreleased() {
-        let content = "\n## 0.1.0 (2026-03-01)\n\n### Features\n\n- init (bbb)\n";
-        let result = strip_unreleased_section(content);
-        assert_eq!(result, content);
     }
 }
