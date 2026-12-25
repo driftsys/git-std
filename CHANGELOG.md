@@ -1,5 +1,220 @@
 # Changelog
 
+## [0.13.0] (2026-12-25)
+
+### Changed Behaviour
+
+A bump now stops with an error in more cases. The most important ones are:
+
+- the tag of the new version exists already; `--release-as` with `--no-tag` or
+  `--no-commit` still continues ([#745])
+- an existing changelog that the bump updates cannot be read ([#739])
+- a version file cannot be written ([#719], [#733])
+- with `--push`: the remote has a release tag on another object ([#721]), does
+  not support atomic pushes ([#716]), or `push.recurseSubmodules` is `only`
+  ([#749])
+- with `--stable`: no branch is checked out ([#749]), or the configuration
+  cannot be read ([#739]) or is not valid TOML ([#742])
+- the trailing pattern of a required lifecycle hook command matches no file
+  ([#689])
+- in a monorepo: a required lifecycle hook fails ([#692]), a package fails
+  ([#714]), or a package with `scheme = "patch"` has a breaking change and
+  `--force` is not given ([#726])
+- in a monorepo, with these options: `--prerelease`, `--first-release`,
+  `--first-major-release`, `--release-as` with an exact version, or
+  `--release-as` with a level but without `--package` ([#708])
+
+A bump can also give another result:
+
+- except with calver, a release tag outside the history of the branch counts
+  only if its version is not higher than the version in the version files
+  ([#745])
+- except with calver, the first release starts from the version in the version
+  files ([#738])
+- a `VERSION` file next to a manifest is updated too ([#743])
+- in a monorepo, `--push` pushes the release ([#709]), and a package with
+  `scheme = "patch"` gets only patch versions ([#726])
+
+### Bug Fixes
+
+- **standard-changelog:** keep new releases above old ones in unusual files
+  ([#757]) ([ba38197])
+- **release:** skip crates that are already published ([#755]) ([1c5dd8f])
+- **git-std:** suggest an atomic push and refuse a push of only submodules
+  ([#749]) ([4c920d9]), closes [#735], [#736]
+- **git-std:** keep one Unreleased section and find the root in hooks ([#747])
+  ([3b7930f]), closes [#603], refs [#701], closes [#725], [#701]
+- **release:** install on macOS without a token, and close gaps in tests and
+  checks ([#746]) ([44d7365]), closes [#497], [#551], [#579], [#582], [#627],
+  [#675], [#496], [#750]
+- **git-std:** start a bump from the latest release of the branch ([#745])
+  ([5eb17ef]), closes [#737]
+- **git-std:** accept a workspace that lists its root as a member ([#744])
+  ([6894f80]), closes [#730]
+- **git-std:** update a VERSION file next to a manifest ([#743]) ([2f245e4]),
+  closes [#731]
+- **git-std:** set the patch scheme of a stable branch for the whole project
+  ([#742]) ([0949395]), closes [#727]
+- **git-std:** keep a changelog that cannot be read ([#739]) ([9235178]), closes
+  [#724]
+- **git-std:** start the first release from the version in the files ([#738])
+  ([321f6fd]), closes [#718]
+- **git-std:** write the version in [tool.poetry] without poetry ([#733])
+  ([308f16a]), closes [#715]
+- **git-std:** keep the version of a package in a custom Cargo manifest ([#734])
+  ([49414eb]), closes [#706]
+- **git-std:** refuse to push a release tag that the remote has already ([#721])
+  ([36a486f]), closes [#717]
+- **git-std:** update path dependencies between Cargo crates in a bump ([#732])
+  ([0561437]), closes [#697]
+- **git-std:** tag monorepo releases with shared versions ([#729]) ([29803a2]),
+  closes [#712]
+- **git-std:** apply scheme = "patch" to packages in monorepo mode ([#726])
+  ([900fee5]), closes [#707]
+- **git-std:** use the changelog settings of a package in git std changelog
+  ([#722]) ([fe85204]), closes [#705]
+- **git-std:** stop a bump when a version file cannot be written ([#719])
+  ([ee10899]), closes [#713]
+- **git-std:** push a release with git std bump --push atomically ([#716])
+  ([6c5a2b5]), closes [#710]
+- **git-std:** report failures of a monorepo bump as in a single-package bump
+  ([#714]) ([72a5a62]), closes [#696]
+- **git-std:** push a monorepo release with --push ([#709]) ([4b86ce6])
+- **git-std:** accept the tags of a monorepo bump in git std tag ([#711])
+  ([dfda6e7])
+- **git-std:** refuse bump options that monorepo mode ignored ([#708])
+  ([7a0fb11])
+- **standard-changelog:** list the changelog sections in the configured order
+  ([#703]) ([36ac600])
+- **git-std:** release matching lock files in a monorepo bump ([#702])
+  ([674cbdd])
+- **git-std:** read the configuration from the root of the work tree ([#700])
+  ([eaa7388]), closes [#691]
+- **git-std:** run the bump lifecycle hooks in monorepo mode ([#692])
+  ([7174e3e]), closes [#686]
+- **git-std:** keep package versions when a monorepo bump writes the root
+  ([#698]) ([728bb17])
+- **git-std:** run bump hook commands with their trailing pattern ([#689])
+  ([3e58b1b]), closes [#687]
+- **git-std:** state in the hook texts that $@ has no staged deletions ([#682])
+  ([16e2f4e]), closes [#574], refs [#574], [#574]
+- **git-std:** correct the default mode of hook commands in the help ([#684])
+  ([f43245b])
+- **git-std:** pass staged names that are not UTF-8 to hook commands unchanged
+  ([#680]) ([d84591b]), closes [#677]
+- **git-std:** report a submodule pointer that a hook command stages ([#679])
+  ([e38e7cc]), closes [#678]
+- **git-std:** report files a hook command stages and name the recovery steps
+  ([#676]) ([1bdad59]), closes [#635]
+
+[0.13.0]: https://github.com/driftsys/git-std/compare/v0.12.2...v0.13.0
+[ba38197]: https://github.com/driftsys/git-std/commit/ba38197
+[#757]: https://github.com/driftsys/git-std/issues/757
+[1c5dd8f]: https://github.com/driftsys/git-std/commit/1c5dd8f
+[#755]: https://github.com/driftsys/git-std/issues/755
+[4c920d9]: https://github.com/driftsys/git-std/commit/4c920d9
+[#749]: https://github.com/driftsys/git-std/issues/749
+[#735]: https://github.com/driftsys/git-std/issues/735
+[#736]: https://github.com/driftsys/git-std/issues/736
+[3b7930f]: https://github.com/driftsys/git-std/commit/3b7930f
+[#747]: https://github.com/driftsys/git-std/issues/747
+[#603]: https://github.com/driftsys/git-std/issues/603
+[#701]: https://github.com/driftsys/git-std/issues/701
+[#725]: https://github.com/driftsys/git-std/issues/725
+[44d7365]: https://github.com/driftsys/git-std/commit/44d7365
+[#746]: https://github.com/driftsys/git-std/issues/746
+[#497]: https://github.com/driftsys/git-std/issues/497
+[#551]: https://github.com/driftsys/git-std/issues/551
+[#579]: https://github.com/driftsys/git-std/issues/579
+[#582]: https://github.com/driftsys/git-std/issues/582
+[#627]: https://github.com/driftsys/git-std/issues/627
+[#675]: https://github.com/driftsys/git-std/issues/675
+[#496]: https://github.com/driftsys/git-std/issues/496
+[#750]: https://github.com/driftsys/git-std/issues/750
+[5eb17ef]: https://github.com/driftsys/git-std/commit/5eb17ef
+[#745]: https://github.com/driftsys/git-std/issues/745
+[#737]: https://github.com/driftsys/git-std/issues/737
+[6894f80]: https://github.com/driftsys/git-std/commit/6894f80
+[#744]: https://github.com/driftsys/git-std/issues/744
+[#730]: https://github.com/driftsys/git-std/issues/730
+[2f245e4]: https://github.com/driftsys/git-std/commit/2f245e4
+[#743]: https://github.com/driftsys/git-std/issues/743
+[#731]: https://github.com/driftsys/git-std/issues/731
+[0949395]: https://github.com/driftsys/git-std/commit/0949395
+[#742]: https://github.com/driftsys/git-std/issues/742
+[#727]: https://github.com/driftsys/git-std/issues/727
+[9235178]: https://github.com/driftsys/git-std/commit/9235178
+[#739]: https://github.com/driftsys/git-std/issues/739
+[#724]: https://github.com/driftsys/git-std/issues/724
+[321f6fd]: https://github.com/driftsys/git-std/commit/321f6fd
+[#738]: https://github.com/driftsys/git-std/issues/738
+[#718]: https://github.com/driftsys/git-std/issues/718
+[308f16a]: https://github.com/driftsys/git-std/commit/308f16a
+[#733]: https://github.com/driftsys/git-std/issues/733
+[#715]: https://github.com/driftsys/git-std/issues/715
+[49414eb]: https://github.com/driftsys/git-std/commit/49414eb
+[#734]: https://github.com/driftsys/git-std/issues/734
+[#706]: https://github.com/driftsys/git-std/issues/706
+[36a486f]: https://github.com/driftsys/git-std/commit/36a486f
+[#721]: https://github.com/driftsys/git-std/issues/721
+[#717]: https://github.com/driftsys/git-std/issues/717
+[0561437]: https://github.com/driftsys/git-std/commit/0561437
+[#732]: https://github.com/driftsys/git-std/issues/732
+[#697]: https://github.com/driftsys/git-std/issues/697
+[29803a2]: https://github.com/driftsys/git-std/commit/29803a2
+[#729]: https://github.com/driftsys/git-std/issues/729
+[#712]: https://github.com/driftsys/git-std/issues/712
+[900fee5]: https://github.com/driftsys/git-std/commit/900fee5
+[#726]: https://github.com/driftsys/git-std/issues/726
+[#707]: https://github.com/driftsys/git-std/issues/707
+[fe85204]: https://github.com/driftsys/git-std/commit/fe85204
+[#722]: https://github.com/driftsys/git-std/issues/722
+[#705]: https://github.com/driftsys/git-std/issues/705
+[ee10899]: https://github.com/driftsys/git-std/commit/ee10899
+[#719]: https://github.com/driftsys/git-std/issues/719
+[#713]: https://github.com/driftsys/git-std/issues/713
+[6c5a2b5]: https://github.com/driftsys/git-std/commit/6c5a2b5
+[#716]: https://github.com/driftsys/git-std/issues/716
+[#710]: https://github.com/driftsys/git-std/issues/710
+[72a5a62]: https://github.com/driftsys/git-std/commit/72a5a62
+[#714]: https://github.com/driftsys/git-std/issues/714
+[#696]: https://github.com/driftsys/git-std/issues/696
+[4b86ce6]: https://github.com/driftsys/git-std/commit/4b86ce6
+[#709]: https://github.com/driftsys/git-std/issues/709
+[dfda6e7]: https://github.com/driftsys/git-std/commit/dfda6e7
+[#711]: https://github.com/driftsys/git-std/issues/711
+[7a0fb11]: https://github.com/driftsys/git-std/commit/7a0fb11
+[#708]: https://github.com/driftsys/git-std/issues/708
+[36ac600]: https://github.com/driftsys/git-std/commit/36ac600
+[#703]: https://github.com/driftsys/git-std/issues/703
+[674cbdd]: https://github.com/driftsys/git-std/commit/674cbdd
+[#702]: https://github.com/driftsys/git-std/issues/702
+[eaa7388]: https://github.com/driftsys/git-std/commit/eaa7388
+[#700]: https://github.com/driftsys/git-std/issues/700
+[#691]: https://github.com/driftsys/git-std/issues/691
+[7174e3e]: https://github.com/driftsys/git-std/commit/7174e3e
+[#692]: https://github.com/driftsys/git-std/issues/692
+[#686]: https://github.com/driftsys/git-std/issues/686
+[728bb17]: https://github.com/driftsys/git-std/commit/728bb17
+[#698]: https://github.com/driftsys/git-std/issues/698
+[3e58b1b]: https://github.com/driftsys/git-std/commit/3e58b1b
+[#689]: https://github.com/driftsys/git-std/issues/689
+[#687]: https://github.com/driftsys/git-std/issues/687
+[16e2f4e]: https://github.com/driftsys/git-std/commit/16e2f4e
+[#682]: https://github.com/driftsys/git-std/issues/682
+[#574]: https://github.com/driftsys/git-std/issues/574
+[f43245b]: https://github.com/driftsys/git-std/commit/f43245b
+[#684]: https://github.com/driftsys/git-std/issues/684
+[d84591b]: https://github.com/driftsys/git-std/commit/d84591b
+[#680]: https://github.com/driftsys/git-std/issues/680
+[#677]: https://github.com/driftsys/git-std/issues/677
+[e38e7cc]: https://github.com/driftsys/git-std/commit/e38e7cc
+[#679]: https://github.com/driftsys/git-std/issues/679
+[#678]: https://github.com/driftsys/git-std/issues/678
+[1bdad59]: https://github.com/driftsys/git-std/commit/1bdad59
+[#676]: https://github.com/driftsys/git-std/issues/676
+[#635]: https://github.com/driftsys/git-std/issues/635
+
 ## [0.12.2] (2026-12-09)
 
 ### Refactoring
