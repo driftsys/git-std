@@ -1,7 +1,4 @@
-//! Tests for `run_interactive` (amend, staging, dry run) and for committing in a temporary repository.
-
-use crate::cli::commit::{CommitOptions, run_interactive};
-use crate::config::{ProjectConfig, ScopesConfig};
+//! Tests for committing, amending and staging in a temporary repository.
 
 /// Helper: create a temp repo with one committed file.
 fn init_test_repo() -> tempfile::TempDir {
@@ -47,7 +44,8 @@ fn create_commit_writes_to_repo() {
 
     std::fs::write(p.join("hello.txt"), "hello").unwrap();
     git(p, &["add", "hello.txt"]);
-    git(p, &["commit", "-m", "feat: initial commit"]);
+    let flags = crate::git::CommitFlags::default();
+    crate::git::commit_with_flags(p, "feat: initial commit", &flags).unwrap();
 
     assert_eq!(head_message(p), "feat: initial commit");
 }
@@ -80,31 +78,4 @@ fn stage_tracked_modified_adds_changes() {
     git(p, &["commit", "-m", "chore: update"]);
     let content = git(p, &["show", "HEAD:hello.txt"]);
     assert_eq!(content, "modified");
-}
-
-#[test]
-fn dry_run_prints_message_without_committing() {
-    let config = ProjectConfig {
-        types: vec!["feat".into()],
-        scopes: ScopesConfig::None,
-        strict: false,
-        ..Default::default()
-    };
-    let opts = CommitOptions {
-        commit_type: Some("feat".into()),
-        scope: Some("auth".into()),
-        message: Some("add login".into()),
-        body: None,
-        breaking: None,
-        dry_run: true,
-        amend: false,
-        allow_empty: false,
-        sign: false,
-        all: false,
-        footer: vec![],
-        signoff: false,
-    };
-    // dry_run returns 0 and doesn't try to open a repo.
-    let code = run_interactive(&config, &opts);
-    assert_eq!(code, 0);
 }

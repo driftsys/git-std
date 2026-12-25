@@ -131,6 +131,9 @@ test_sha256_check_tampered_file_fails() {
         fi
     )
     echo "tampered content" > "$tmp/archive.tar.gz"
-    assert_fails "(cd '$tmp' && sha256_check archive.tar.gz.sha256)"
+    # assert_fails evaluates its argument inside parentheses. Do not add more: bash
+    # reads a leading "((" as arithmetic. The single quotes keep the path out of
+    # the evaluated text.
+    assert_fails 'cd "$tmp" && sha256_check archive.tar.gz.sha256'
     rm -rf "$tmp"
 }

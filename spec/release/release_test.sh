@@ -37,6 +37,8 @@ validate_workflow_shape() {
         expected = %w[x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-apple-darwin aarch64-apple-darwin x86_64-pc-windows-msvc]
         abort "wrong release target matrix" unless targets == expected
         steps = build.fetch("steps")
+        provenance = steps.find { |step| step["name"] == "Attest build provenance" }
+        abort "wrong provenance action" unless provenance && provenance["uses"] == "actions/attest-build-provenance@v4"
         %w[cargo cross].each do |builder|
           step = steps.find { |entry| entry["name"] == "Build release binary (#{builder})" }
           abort "build must preserve exit status in bash" unless step.fetch("shell") == "bash"
@@ -203,10 +205,19 @@ test_workflow_declares_nonpublishing_dispatch_and_metadata_assets() {
         assert "actionlint '$workflow'"
     fi
     assert "grep -q 'workflow_dispatch:' '$workflow'"
-    assert "grep -q 'attest-build-provenance@v4' '$workflow'"
     assert "grep -q '\\.sigstore.json' '$workflow'"
     assert "grep -q '\\.spdx.json' '$workflow'"
     assert "grep -q '\\.provenance.sigstore.json' '$workflow'"
+}
+
+test_workflow_shape_rejects_provenance_version_found_only_in_a_comment() {
+    local mutated="$release_tmp/release.yml"
+    sed 's|uses: actions/attest-build-provenance@v4$|uses: actions/attest-build-provenance@v3 # attest-build-provenance@v4|' \
+        "$repo_root/.github/workflows/release.yml" > "$mutated"
+
+    assert "grep -q 'attest-build-provenance@v3 #' '$mutated'"
+    assert_fails "validate_workflow_shape '$mutated'"
+    assert_equals "wrong provenance action" "$(validate_workflow_shape "$mutated" 2>&1)"
 }
 
 test_just_test_exports_invoking_worktree_as_source_root() {
