@@ -199,6 +199,8 @@ qualified repository references (`owner/repo#123`), HTTP(S) URLs, and external
 tracker IDs such as `PROJ-123`. Commas or whitespace separate references;
 continuation lines are accepted until a blank line or non-reference prose.
 Pasted commit bodies after that boundary are not copied into changelog entries.
+An entry lists each reference once, in the order of its first occurrence. An issue
+that a commit both closes and references is listed only as closed.
 Qualified repository references remain plain text and never become local links.
 External tracker IDs continue to use the configured `bug_url` template.
 In commit descriptions, issue numbers inside URL fragments remain unchanged;
