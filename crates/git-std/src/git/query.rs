@@ -56,6 +56,12 @@ pub fn resolve_rev(dir: &Path, rev: &str) -> Result<String, GitError> {
     git(dir, &["rev-parse", "--verify", rev])
 }
 
+/// The full name of the ref that `rev` names, such as `refs/tags/v1.0.0`. Empty if
+/// `rev` is not the name of a ref, or if a branch and a tag have this name.
+pub fn symbolic_full_name(dir: &Path, rev: &str) -> Result<String, GitError> {
+    git(dir, &["rev-parse", "--verify", "--symbolic-full-name", rev])
+}
+
 /// Detect the repository host (GitHub, GitLab, etc.) from the `origin` remote URL.
 pub fn detect_host(dir: &Path) -> standard_changelog::RepoHost {
     match git(dir, &["remote", "get-url", "origin"]) {

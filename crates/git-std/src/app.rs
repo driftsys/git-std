@@ -214,7 +214,7 @@ pub enum Command {
         #[arg(short = 'w', long, num_args = 0..=1)]
         write: Option<Option<String>>,
         /// Git revision range (e.g. `v1.0.0..v2.0.0`).
-        #[arg(long)]
+        #[arg(long, conflicts_with = "full")]
         range: Option<String>,
         /// Generate changelog for a specific package (monorepo only).
         #[arg(short = 'p', long = "package")]

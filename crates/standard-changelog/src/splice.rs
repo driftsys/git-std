@@ -1,6 +1,7 @@
 //! Insert a rendered section into an existing changelog.
 
 use crate::hidden::in_code_block_or_comment;
+use crate::link::without_v;
 use crate::title::{front_matter, title_end};
 use crate::unreleased::{generated_section, is_blank, is_section_start};
 
@@ -42,6 +43,19 @@ pub(crate) fn splice(existing: &str, section: &str, title: &str) -> String {
         }
     }
     out
+}
+
+/// Whether `changelog` has a section of level 2 for `version`, with or without a `v`.
+/// Text in a code block or a comment is not a section.
+pub fn has_section(changelog: &str, version: &str) -> bool {
+    let lines: Vec<&str> = changelog.lines().collect();
+    let hidden = in_code_block_or_comment(&lines);
+    lines
+        .iter()
+        .zip(hidden)
+        .filter_map(|(line, is_hidden)| line.strip_prefix("## ").filter(|_| !is_hidden))
+        .filter_map(|heading| heading.trim_start_matches('[').split([' ', ']']).next())
+        .any(|name| without_v(name) == version)
 }
 
 /// The lines before and after the generated "Unreleased" sections, if the first

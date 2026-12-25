@@ -1039,36 +1039,54 @@ using `standard-changelog`.
 4. Render as CommonMark with reference-style links.
 5. Print to stdout (default) or write to file when `-w` is given.
 
-Every tagged version gets a section. A tag whose commits are all hidden gets
-the line "Maintenance release with no user-facing changes." Promoting a
-pre-release to a stable release with no new commits also writes that line. When
-several tags point at one commit, the version-like tag names the section and
-the other tags get none. A tag that starts with a non-empty configured
-`tag_prefix` is version-like when a digit follows the prefix; any other tag is
-version-like when it starts with a digit, optionally after a `v`. So with
-`tag_prefix = "app-"` the tag `app-1.0.1` wins over `core@1.0.1`. A breaking
-commit contributes its breaking change notes even when its type is hidden or is
-not listed in `[changelog.sections]`. The "Unreleased" section is omitted when
-it has no visible entries.
+Every tagged version gets a section. A tag whose commits are all hidden gets the
+line "Maintenance release with no user-facing changes." Promoting a pre-release
+to a stable release with no new commits also writes that line. When several tags
+point at one commit, the version-like tag names the section and the other tags
+get none. Of several version-like tags, one that starts with `tag_prefix` names
+it, then the highest semantic version, so `v1.0.0` wins over `v1.0.0-rc.1`. A
+tag that starts with a non-empty configured `tag_prefix` is version-like when a
+digit follows the prefix; any other tag is version-like when it starts with a
+digit, optionally after a `v`. So with `tag_prefix = "app-"` the tag `app-1.0.1`
+wins over `core@1.0.1`. A breaking commit contributes its breaking change notes
+even when its type is hidden or is not listed in `[changelog.sections]`. The
+"Unreleased" section is omitted when it has no visible entries.
 
-A `--range` that ends at a tag and contains at least one commit renders a
-release section for that tag, with the maintenance line when no commit is
-visible or conventional, as `--full` does. The entries and the compare link
-come from the commits in the range, so a range that starts earlier than the
-previous tag lists more than the `--full` section. The start and the end of the
-range may each be written as `X` or as `refs/tags/X`; all forms give the same
-output. A range that does not end at a tag prints "no conventional commits
-found" when nothing is visible. An empty range prints the same message, except
-that a reversed range (one whose inverse has commits) prints a warning with a
-hint for the corrected range and exits 1.
+A `--range` has the form `A..B`. An omitted `A` or `B` is `HEAD`. If it ends at
+a commit with a tag and contains at least one commit, it renders the release
+section for that tag. If `A` is a commit with a tag too, the section has a
+compare link, and the maintenance line when no commit is visible or
+conventional, as `--full` does. If `B` is the name of a tag, as `X`, `tags/X` or
+`refs/tags/X`, the section is for that tag, else for the tag that `--full` uses.
+With `-w`, a release that has a section in the file already is an error. The
+entries and the compare link come from the commits in the range, so a range that
+starts earlier than the previous tag lists more than the `--full` section. Any
+other range prints "no conventional commits found" when nothing is visible.
+
+An empty range prints the same message and is not an error. A range with the
+ends in the wrong order is empty too. If the range does not end at the
+checked-out commit and the inverse direction has commits, the command prints a
+warning with a hint for the inverse range and ends with exit code `1`, as `git
+std lint --range` does (section 2.2).
+
+**Exit codes:** `0` = success, also when there is nothing new to write; `1` =
+any error, for example a range in the wrong order, a file that cannot be read,
+or `--full` in a repository without a release or a visible change; `2` = usage
+error, for example `--range` together with `--full`. There are two differences
+from `git std lint --range`: a range that Git cannot resolve gives `1`, not `2`,
+and `A` alone and `A...B` give `1`.
 
 **Flags:**
 
-| Flag                   | Description                                            |
-| ---------------------- | ------------------------------------------------------ |
-| `--full`               | Regenerate the root changelog from the history         |
-| `--range <range>`      | Generate changelog for a tag range (e.g. `v1.0..v2.0`) |
-| `-w`, `--write [path]` | Write to file (default: `CHANGELOG.md`)                |
+| Flag                     | Description                                                |
+| ------------------------ | ---------------------------------------------------------- |
+| `--full`                 | Regenerate the root changelog from the history             |
+| `--range <range>`        | Generate changelog for a tag range (e.g. `v1.0..v2.0`)     |
+| `-w`, `--write [path]`   | Write to file (default: `CHANGELOG.md`)                    |
+| `-p`, `--package <name>` | Generate the changelog of one package (only in a monorepo) |
+
+With `--package`, the command writes the unreleased changes of the package, and
+ignores `--range` and `--full`.
 
 Output goes to stdout by default. Pass `-w` / `--write` to write to
 `CHANGELOG.md` in the root of the work tree, or in the package with `--package`,

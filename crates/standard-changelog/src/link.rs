@@ -164,6 +164,25 @@ pub(crate) fn commit_link(hash: &str, host: &RepoHost, defs: &mut LinkDefs) -> S
     }
 }
 
+/// The name of a tag without a `v` before its version. The `v` of a prefix such as
+/// `version-` stays.
+pub fn without_v(tag: &str) -> &str {
+    tag.strip_prefix('v')
+        .filter(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+        .unwrap_or(tag)
+}
+
+/// The tag of a release: a plain version has the prefix `v`, and any other name is
+/// complete.
+fn tag_name(name: &str) -> String {
+    let prefix = if name.starts_with(|c: char| c.is_ascii_digit()) {
+        "v"
+    } else {
+        ""
+    };
+    format!("{prefix}{name}")
+}
+
 /// Format a version heading with an optional compare link (reference-style).
 pub(crate) fn version_heading(
     release: &VersionRelease,
@@ -176,7 +195,11 @@ pub(crate) fn version_heading(
                 add_link_def(
                     defs,
                     &release.tag,
-                    &format!("{url}/compare/v{prev}...v{tag}", tag = release.tag),
+                    &format!(
+                        "{url}/compare/{}...{}",
+                        tag_name(prev),
+                        tag_name(&release.tag)
+                    ),
                 );
                 format!("[{tag}]", tag = release.tag)
             }
@@ -184,7 +207,11 @@ pub(crate) fn version_heading(
                 add_link_def(
                     defs,
                     &release.tag,
-                    &format!("{url}/-/compare/v{prev}...v{tag}", tag = release.tag),
+                    &format!(
+                        "{url}/-/compare/{}...{}",
+                        tag_name(prev),
+                        tag_name(&release.tag)
+                    ),
                 );
                 format!("[{tag}]", tag = release.tag)
             }
