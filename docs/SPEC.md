@@ -1036,12 +1036,11 @@ hint for the corrected range and exits 1.
 | `--range <range>`      | Generate changelog for a tag range (e.g. `v1.0..v2.0`) |
 | `-w`, `--write [path]` | Write to file (default: `CHANGELOG.md`)                |
 
-Output goes to stdout by default. Pass `-w` / `--write` to
-write to `CHANGELOG.md`, or `-w <path>` to write to a
-custom file. Without `--full` or `--range`, generates an
-incremental changelog (unreleased commits since the last
-tag) and prepends to the output file. `--range` and `--full`
-are mutually exclusive.
+Output goes to stdout by default. Pass `-w` / `--write` to write to
+`CHANGELOG.md` in the root of the work tree, or `-w <path>` to write to a custom
+file. Without `--full` or `--range`, generates an incremental changelog
+(unreleased commits since the last tag) and prepends to the output file.
+`--range` and `--full` are mutually exclusive.
 
 If the command must add a section to a file that it cannot read, for example
 because it is not valid UTF-8, it ends with exit code `1` and changes no file.

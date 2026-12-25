@@ -250,3 +250,33 @@ fn a_package_changelog_is_written_in_the_package() {
     assert!(notes.contains("add a thing"), "{notes}");
     assert!(notes.contains("Earlier text"), "{notes}");
 }
+
+#[test]
+fn changelog_without_a_path_is_written_in_the_root() {
+    for args in [
+        &["changelog", "--write"][..],
+        &["changelog", "--write", "--full"],
+        &["changelog", "--write", "--range", "rel-1.0.0..HEAD"],
+    ] {
+        let dir = repository(CONFIG);
+        let root = dir.path();
+        std::fs::write(root.join("CHANGELOG.md"), "# Our changes\n").unwrap();
+        let (code, _, stderr) = git_std(&root.join("sub"), args);
+        assert_eq!(code, Some(0), "{args:?}: {stderr}");
+        assert!(stderr.contains("wrote CHANGELOG.md"), "{args:?}: {stderr}");
+        let written = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
+        assert!(written.contains("add a thing"), "{args:?}: {written}");
+        assert!(!root.join("sub/CHANGELOG.md").exists(), "{args:?}");
+    }
+}
+
+#[test]
+fn full_changelog_of_a_monorepo_is_written_in_the_root() {
+    let dir = repository(&format!("monorepo = true\n{CONFIG}"));
+    let root = dir.path();
+    let (code, _, stderr) = git_std(&root.join("sub"), &["changelog", "--full", "--write"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(root.join("CHANGELOG.md").exists());
+    assert!(root.join("crates/api/CHANGELOG.md").exists());
+    assert!(!root.join("sub/CHANGELOG.md").exists());
+}
