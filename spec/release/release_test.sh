@@ -133,6 +133,37 @@ test_package_names_all_supported_targets_and_layout() {
     done
 }
 
+test_publish_skips_the_crates_that_are_already_published() {
+    local bin="$release_tmp/bin"
+    mkdir -p "$bin"
+    ruby -ryaml -e '
+        steps = YAML.safe_load(File.read(ARGV.fetch(0)), aliases: true).fetch("jobs").fetch("publish").fetch("steps")
+        print steps.find { |step| step["name"] == "Publish crates" }.fetch("run")
+    ' "$repo_root/.github/workflows/release.yml" > "$release_tmp/publish.sh"
+    cat > "$bin/cargo" <<'SH'
+#!/bin/sh
+if [ "$1" = metadata ]; then
+    printf '{"packages":[{"name":"standard-commit","version":"1.2.3"},{"name":"standard-changelog","version":"1.2.3"},{"name":"standard-version","version":"1.2.3"},{"name":"standard-githooks","version":"1.2.3"},{"name":"git-std","version":"1.2.3"}]}\n'
+else
+    printf '%s\n' "$*" >> "$PUBLISH_CALLS"
+fi
+SH
+    # crates.io answers the default User-Agent of curl with 403.
+    cat > "$bin/curl" <<'SH'
+#!/bin/sh
+case " $* " in *" --user-agent "*) ;; *) exit 22 ;; esac
+case "$*" in
+    */git-std) printf '{"crate":{"newest_version":"1.2.2"}}\n' ;;
+    *) printf '{"crate":{"newest_version":"1.2.3"}}\n' ;;
+esac
+SH
+    printf '#!/bin/sh\n' > "$bin/sleep"
+    chmod +x "$bin/cargo" "$bin/curl" "$bin/sleep"
+
+    assert "PUBLISH_CALLS='$release_tmp/calls' PATH='$bin:$PATH' bash '$release_tmp/publish.sh'"
+    assert_equals "publish -p git-std" "$(cat "$release_tmp/calls")"
+}
+
 test_verify_accepts_complete_local_bundle() {
     create_bundle
     assert "bash '$verify_script' '$archive' v1.2.3"
