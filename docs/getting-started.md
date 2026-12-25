@@ -98,13 +98,14 @@ git std changelog --stdout
 ## Bump, changelog, and tag
 
 ```bash
-git std bump
-git push --follow-tags
+git std bump --push
 ```
 
 This analyses commits since the last tag, calculates the
 next version, updates version files, generates the
-changelog, creates a release commit, and tags it.
+changelog, creates a release commit, tags it, and pushes the
+branch and the tag to `origin`. Without `--push`, it prints
+the command for the push.
 
 Use `--dry-run` to preview without writing anything.
 

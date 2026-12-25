@@ -144,6 +144,13 @@ count.
 | `--yes` / `-y`          | Skip branch confirmation prompt                                                                                        |
 | `--expect-plan <id>`    | Apply only if current inputs reproduce a prior dry-run plan ID                                                         |
 
+Without `--push`, a bump that creates a release tag prints the command that
+pushes the branch and the release tags (only in text output, and in a dry run
+only with `--stable`). `--stable` needs a checked-out branch, and prints the
+command that pushes the new branch. `--push` ends with exit code `2` before any
+change if the Git setting `push.recurseSubmodules` is `only`, because Git then
+does not push the release.
+
 **Exit codes:** `0` = success, `1` = refused by a check, or failed lifecycle
 hook (`2` with `--format json`), `2` = any other error. With `--stable`, most
 errors before the version bump of the original branch give `1`.

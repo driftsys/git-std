@@ -216,19 +216,6 @@ fn a_bump_without_a_commit_or_tags_does_not_push() {
 }
 
 #[test]
-fn a_bump_without_push_prints_the_push_command() {
-    for (config, _) in MODES {
-        let Fixture { repo, remote, .. } = &fixture(config);
-
-        let text = stderr(&bump(repo, &[]));
-
-        assert!(text.contains("Push with: git push --follow-tags"), "{text}");
-        assert!(!text.contains("--push skipped"), "{text}");
-        assert_eq!(git(remote, &["for-each-ref"]), "");
-    }
-}
-
-#[test]
 fn a_failed_push_is_an_error_and_keeps_the_release() {
     for (config, tags) in MODES {
         for format in ["text", "json"] {

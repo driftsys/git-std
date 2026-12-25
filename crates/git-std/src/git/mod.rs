@@ -18,9 +18,9 @@ pub use mutate::{
     workdir,
 };
 pub use query::{
-    commit_date, config_value, current_branch, detect_host, head_oid, range_has_commits,
-    repo_name_from_remote, resolve_rev, short_status, staged_diff, staged_files, tracked_files,
-    walk_commits, walk_commits_for_path, walk_range,
+    commit_date, config_value, current_branch, detect_host, head_oid, push_remote,
+    range_has_commits, repo_name_from_remote, resolve_rev, short_status, staged_diff, staged_files,
+    tracked_files, walk_commits, walk_commits_for_path, walk_range,
 };
 pub use tag::{
     collect_tags, find_latest_calver_tag, highest_version_tag, retain_releases, tags_in_history,

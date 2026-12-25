@@ -24,7 +24,9 @@ use super::lifecycle::run_lifecycle_hook;
 use super::monorepo_options::refused_level;
 use super::monorepo_root::{RootPlan, patch_level, plan_root};
 use super::plan::parse_release_level;
-use super::push::{print_planned_push, push_release, push_target};
+use super::push::{
+    print_planned_push, push_release, push_target, refuse_submodule_only_push, release_push_command,
+};
 use super::result::print_skipped;
 
 /// A per-package bump plan entry.
@@ -452,6 +454,9 @@ pub(super) fn plan_monorepo_bump(
         return 0;
     }
 
+    if let Err(code) = refuse_submodule_only_push(dir, opts) {
+        return code;
+    }
     let root_tag = root_plan.iter().map(|plan| plan.tag.as_str());
     let package_tags = package_plans.iter().map(|plan| plan.tag_name.as_str());
     if let Err(code) = refuse_existing_tag(dir, opts, root_tag.chain(package_tags)) {
@@ -708,12 +713,12 @@ fn finalize_monorepo_bump(
         return code;
     }
 
-    let root_tag = root_plan.iter().map(|root| root.tag.as_str());
-    let package_tags = package_plans.iter().map(|plan| plan.tag_name.as_str());
-    let tags: Vec<&str> = root_tag.chain(package_tags).collect();
+    let tags = release_tags(root_plan, package_plans);
     if let Err(code) = push_release(dir, opts, &tags) {
         return code;
     }
+    // The hook can check out another branch.
+    let push_command = release_push_command(dir, opts, &tags);
 
     if !opts.no_commit
         && let Err(code) = run_lifecycle_hook("post-bump", &[], opts.format)
@@ -721,7 +726,13 @@ fn finalize_monorepo_bump(
         return lifecycle_failure(opts, "post-bump", code);
     }
 
-    emit_result(opts, root_plan, package_plans, all_synced_locks);
+    emit_result(
+        opts,
+        root_plan,
+        package_plans,
+        all_synced_locks,
+        push_command,
+    );
     0
 }
 
@@ -993,12 +1004,23 @@ fn commit_and_tag(
     Ok(())
 }
 
-/// Emit the final result as JSON, or a push hint if `--push` is not given.
+/// The tags of the release, in the order in which the bump creates them.
+fn release_tags<'a>(
+    root_plan: &'a Option<RootPlan>,
+    package_plans: &'a [PackageBumpPlan],
+) -> Vec<&'a str> {
+    let root_tag = root_plan.iter().map(|root| root.tag.as_str());
+    let package_tags = package_plans.iter().map(|plan| plan.tag_name.as_str());
+    root_tag.chain(package_tags).collect()
+}
+
+/// Emit the final result as JSON, or else the push command, if there is one.
 fn emit_result(
     opts: &BumpOptions,
     root_plan: &Option<RootPlan>,
     package_plans: &[PackageBumpPlan],
     all_synced_locks: Vec<String>,
+    push_command: Option<String>,
 ) {
     if opts.format == OutputFormat::Json {
         let commit_msg = if !opts.no_commit {
@@ -1041,8 +1063,8 @@ fn emit_result(
         );
     } else {
         ui::blank();
-        if opts.push.is_none() {
-            ui::info("Push with: git push --follow-tags");
+        if let Some(command) = push_command {
+            ui::info(&format!("Push with: {command}"));
         }
         ui::blank();
     }

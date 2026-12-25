@@ -15,7 +15,9 @@ use super::error::{
     version_file_failure,
 };
 use super::lifecycle::run_lifecycle_hook;
-use super::push::{print_planned_push, push_release, push_target};
+use super::push::{
+    print_planned_push, push_release, push_target, refuse_submodule_only_push, release_push_command,
+};
 use super::result::{BumpResultJson, UpdatedFileJson};
 use super::version_facts::collect_version_facts;
 use super::version_files::{DEPENDENCIES, VersionFiles};
@@ -70,6 +72,9 @@ pub(super) fn finalize_bump(
         }
     };
     let workdir = workdir.as_path();
+    if let Err(code) = refuse_submodule_only_push(dir, opts) {
+        return code;
+    }
 
     let custom_files: Vec<standard_version::CustomVersionFile> =
         crate::config::resolve_custom_version_files(workdir, &config.version_files);
@@ -401,6 +406,9 @@ pub(super) fn finalize_bump(
         return code;
     }
 
+    // The hook can check out another branch.
+    let push_command = release_push_command(dir, opts, &[&format!("{tag_prefix}{new_version}")]);
+
     // post-bump hook: runs after commit+tag are created (and after push if --push).
     // Skipped when --no-commit is set (nothing was committed or tagged).
     if !opts.no_commit
@@ -460,8 +468,8 @@ pub(super) fn finalize_bump(
         println!("{}", serde_json::to_string(&result).unwrap());
     } else {
         ui::blank();
-        if opts.push.is_none() {
-            ui::info("Push with: git push --follow-tags");
+        if let Some(command) = push_command {
+            ui::info(&format!("Push with: {command}"));
         }
         ui::blank();
     }

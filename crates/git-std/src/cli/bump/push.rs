@@ -7,7 +7,7 @@ use crate::git;
 use crate::ui;
 
 use super::BumpOptions;
-use super::error::machine_or_human_error;
+use super::error::{git_failure, machine_or_human_error};
 
 /// The remote that a bump with these options pushes to.
 ///
@@ -18,6 +18,71 @@ pub(super) fn push_target(opts: &BumpOptions) -> Option<&str> {
         None
     } else {
         opts.push.as_deref()
+    }
+}
+
+/// Stop a bump with `--push` if Git is set to push only the submodules: `git push`
+/// then reports success, but does not push the release.
+pub(super) fn refuse_submodule_only_push(dir: &Path, opts: &BumpOptions) -> Result<(), i32> {
+    let Some(remote) = push_target(opts) else {
+        return Ok(());
+    };
+    match git::config_value(dir, "push.recurseSubmodules") {
+        Ok(value) if value.eq_ignore_ascii_case("only") => Err(git_failure(
+            opts,
+            format!("cannot push to {remote}: push.recurseSubmodules=only pushes only submodules"),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// After a bump without `--push` that created a release tag, the command that
+/// pushes the current branch and `tags`.
+pub(super) fn release_push_command(
+    dir: &Path,
+    opts: &BumpOptions,
+    tags: &[&str],
+) -> Option<String> {
+    needs_push_command(opts).then(|| {
+        let branch = git::current_branch(dir)
+            .ok()
+            .filter(|name| name.as_str() != "HEAD");
+        let remote = git::push_remote(dir, branch.as_deref());
+        push_command(&remote, branch.as_deref(), tags)
+    })
+}
+
+/// Whether the bump creates a release tag and does not push it.
+pub(super) fn needs_push_command(opts: &BumpOptions) -> bool {
+    opts.push.is_none() && !opts.no_commit && !opts.no_tag
+}
+
+/// The command that pushes `branch` and `tags` to `remote`, all of them or none.
+/// It fails if the remote has one of the tags on another object, or if a commit
+/// of a submodule is on no remote.
+pub(super) fn push_command(remote: &str, branch: Option<&str>, tags: &[&str]) -> String {
+    let mut command =
+        String::from("git push --atomic --no-follow-tags --recurse-submodules=check ");
+    command.push_str(&shell_word(remote));
+    command.push(' ');
+    match branch {
+        Some(branch) => command.push_str(&shell_word(&format!("refs/heads/{branch}"))),
+        None => command.push_str("HEAD:refs/heads/<branch>"),
+    }
+    for tag in tags {
+        command.push(' ');
+        command.push_str(&shell_word(&format!("refs/tags/{tag}")));
+    }
+    command
+}
+
+/// `text` as one word of a shell command.
+fn shell_word(text: &str) -> String {
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || "._/@+=:-".contains(c);
+    if text.chars().all(is_plain) {
+        text.to_string()
+    } else {
+        format!("'{}'", text.replace('\'', "'\\''"))
     }
 }
 

@@ -42,8 +42,7 @@ single, fast binary — zero runtime dependencies.
 ```bash
 git std init                         # maintainer: scaffold hooks + bootstrap script
 git std commit                       # interactive commit
-git std bump                         # bump + changelog + tag
-git push --follow-tags
+git std bump --push                  # bump + changelog + tag + push
 ```
 
 Contributors, after `git clone` or `git worktree add`, just run

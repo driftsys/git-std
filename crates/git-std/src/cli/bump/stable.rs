@@ -7,6 +7,9 @@ use crate::ui;
 use super::apply::finalize_bump;
 use super::current_version::{latest_release, project_version};
 use super::error::{read_changelog, refuse_existing_tag};
+use super::push::{
+    needs_push_command, print_planned_push, push_command, refuse_submodule_only_push,
+};
 use super::stable_config::with_patch_scheme;
 use super::{BumpOptions, FinalizeContext};
 
@@ -56,6 +59,10 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
     }
 
     let original_branch = match git::current_branch(dir) {
+        Ok(name) if name == "HEAD" => {
+            ui::error("cannot use --stable without a branch: check out a branch first");
+            return 1;
+        }
         Ok(name) => name,
         Err(e) => {
             ui::error(&format!("cannot resolve HEAD: {e}"));
@@ -88,6 +95,10 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
         }
     };
 
+    if let Err(code) = refuse_submodule_only_push(dir, opts) {
+        return code;
+    }
+
     // The later bump of the original branch needs this version and this file.
     let tag_name = format!("{tag_prefix}{new_version}");
     if let Err(code) = refuse_existing_tag(dir, opts, [tag_name.as_str()]) {
@@ -119,6 +130,12 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
         }
     };
 
+    let remote = opts
+        .push
+        .clone()
+        .unwrap_or_else(|| git::push_remote(dir, Some(&original_branch)));
+    let push_stable = push_command(&remote, Some(&stable_branch_name), &[]);
+
     if opts.dry_run {
         ui::blank();
         ui::info("Would create stable branch:");
@@ -139,9 +156,13 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
         ui::info(&format!("Would commit: chore(release): {new_version}"));
         ui::info(&format!("Would tag:    {tag_prefix}{new_version}"));
         ui::blank();
+        print_planned_push(opts);
         ui::info("Push with:");
-        ui::item("", &format!("git push origin {stable_branch_name}"));
-        ui::item("", "git push --follow-tags");
+        ui::item("", &push_stable);
+        if needs_push_command(opts) {
+            let release = push_command(&remote, Some(&original_branch), &[&tag_name]);
+            ui::item("", &release);
+        }
         ui::blank();
         return 0;
     }
@@ -232,9 +253,7 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
         return exit;
     }
 
-    ui::info(&format!(
-        "Push stable: git push origin {stable_branch_name}"
-    ));
+    ui::info(&format!("Push stable: {push_stable}"));
     ui::blank();
 
     0

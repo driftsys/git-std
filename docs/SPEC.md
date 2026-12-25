@@ -521,7 +521,17 @@ diagnostic codes in monorepo mode.
 the remote rejects one of them, or does not support atomic pushes, the bump ends
 with exit code `2`. If the remote already has one of the release tags on another
 object, the bump ends with exit code `2` before the push. The local release
-commit and tags stay. This also holds in monorepo mode.
+commit and tags stay. This also holds in monorepo mode. With the Git setting
+`push.recurseSubmodules=only`, `git push` does not push the release, so a bump
+that would push one ends with exit code `2` before it changes anything, also in
+a dry run.
+
+Without `--push`, a bump with text output prints a command that pushes the
+branch and each release tag, all of them or none. The command uses the remote to
+which `git push` pushes the branch, or else the only remote, or `origin`. It
+fails if the remote has one of the tags on another object, or if a commit of a
+submodule is on no remote. With `--no-tag` or `--no-commit` there is no such
+command. A dry run prints it only with `--stable`.
 
 **Output:**
 
@@ -544,7 +554,7 @@ $ git std bump
   Committed: chore(release): 2.0.0
   Tagged:    v2.0.0
 
-  Push with: git push --follow-tags
+  Push with: git push --atomic --no-follow-tags --recurse-submodules=check origin refs/heads/main refs/tags/v2.0.0
 ```
 
 **Version file resolution:** git-std auto-detects
@@ -558,7 +568,10 @@ be declared via `[[version_files]]` in
 the global `scheme = "patch"` in `.git-std.toml`. A package with its own scheme
 gets `patch` too, except a package with `calver`, which keeps it. A configuration
 that is not valid TOML stops the command before it creates the branch. The
-configuration of the original branch does not change.
+configuration of the original branch does not change. Without a checked-out
+branch, the command stops with exit code `1` before any change. It does not push
+the new branch, also with `--push`, but prints a command that does. The command
+uses the remote of `--push`, or else the one for the original branch.
 
 **Calver support:** when `scheme = "calver"`, date-based
 segments are computed from the current date. Default
@@ -1824,8 +1837,7 @@ git std bump --dry-run
 **Execute:**
 
 ```bash
-git std bump
-git push --follow-tags
+git std bump --push
 ```
 
 **Pre-release:**

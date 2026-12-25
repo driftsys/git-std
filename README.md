@@ -49,8 +49,7 @@ git add .
 git std commit                       # interactive commit
 git std lint --range main..HEAD     # validate commits
 git std changelog --stdout           # preview changelog
-git std bump                         # bump + changelog + tag
-git push --follow-tags
+git std bump --push                  # bump + changelog + tag + push
 ```
 
 Contributors, after `git clone` or `git worktree add`, just run
