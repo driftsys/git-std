@@ -48,7 +48,7 @@ git std init                         # maintainer: scaffold hooks + bootstrap sc
 git add .
 git std commit                       # interactive commit
 git std lint --range main..HEAD     # validate commits
-git std changelog --stdout           # preview changelog
+git std changelog                    # preview changelog
 git std bump --push                  # bump + changelog + tag + push
 ```
 

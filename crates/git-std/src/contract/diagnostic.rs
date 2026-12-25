@@ -33,7 +33,7 @@ pub const DIAGNOSTIC_DEFINITIONS: &[DiagnosticDefinition] = &[
     DiagnosticDefinition {
         code: "GITSTD-IO-READ",
         class: "operational",
-        explanation: "An input file could not be read.",
+        explanation: "An input file or standard input could not be read.",
     },
     DiagnosticDefinition {
         code: "GITSTD-IO-WRITE",

@@ -105,7 +105,9 @@ pub fn generate_lifecycle_hook_template(hook_name: &str) -> String {
         "pre-bump" => "\
 # git-std hooks — pre-bump.hooks
 #
-# Runs before version detection. Non-zero exit aborts the bump.
+# Runs after the new version is computed, before version files change.
+# A non-zero exit aborts the bump. With --stable, the stable branch and its
+# configuration commit already exist, and they stay.
 # Use for: guard checks (clean tree, correct branch, tests pass).
 #
 #   !  required   abort bump on failure
@@ -150,14 +152,18 @@ pub fn generate_lifecycle_hook_template(hook_name: &str) -> String {
         "post-bump" => "\
 # git-std hooks — post-bump.hooks
 #
-# Runs after commit and tag are created (and after push if --push).
+# Runs after the release commit, and after the tag and the push when the bump
+# makes them. It also runs with --no-tag and without --push, so a command that
+# publishes a release must check for the tag itself. Without --push, the tag is
+# only in the local repository.
+# It does not run with --no-commit or --dry-run.
 # Use for: publishing, deployment, notifications.
 #
 #   !  required   report failure
 #   ?  advisory   warn on failure, always continues
 #
 # Examples:
-#   ! cargo publish
+#   ! if git describe --exact-match >/dev/null 2>&1; then cargo publish; else echo 'no tag: not published'; fi
 #   ? curl -X POST https://hooks.slack.com/...
 #
 "
@@ -259,7 +265,7 @@ mod tests {
     #[test]
     fn pre_bump_template_mentions_when_it_runs() {
         let t = generate_lifecycle_hook_template("pre-bump");
-        assert!(t.contains("before version detection"));
+        assert!(t.contains("after the new version is computed, before version files change"));
         assert!(t.contains("abort bump on failure"));
     }
 
@@ -279,7 +285,12 @@ mod tests {
     #[test]
     fn post_bump_template_mentions_when_it_runs() {
         let t = generate_lifecycle_hook_template("post-bump");
-        assert!(t.contains("after commit and tag are created"));
+        assert!(t.contains("after the release commit"));
+        assert!(t.contains("must check for the tag itself"));
+        assert!(t.contains(
+            "! if git describe --exact-match >/dev/null 2>&1; \
+             then cargo publish; else echo 'no tag: not published'; fi\n"
+        ));
     }
 
     #[test]

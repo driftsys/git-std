@@ -595,7 +595,7 @@ fn commit_help_shows_footer_and_signoff_flags() {
 
 #[test]
 fn check_validates_commit_with_trailers() {
-    // Verify that `git std check` correctly validates a commit message with trailers.
+    // Verify that `git std lint` correctly validates a commit message with trailers.
     let msg =
         "feat: add login\n\nCo-authored-by: Alice <a@b.com>\nSigned-off-by: Test <test@test.com>";
     Command::cargo_bin("git-std")

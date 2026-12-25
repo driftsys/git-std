@@ -25,7 +25,13 @@ Validate commit messages against the
 git std lint "feat: add login"                    # inline message
 git std lint --file .git/COMMIT_EDITMSG           # from file (strips # comments)
 git std lint --range main..HEAD                   # all commits in a range
+echo "feat: add login" | git std lint -           # from standard input
 ```
+
+`-` reads the whole of standard input and validates it like an inline message:
+`#` lines are not removed, and trailing newlines are removed. It exits `2`
+without waiting when standard input is a terminal, and when the input cannot be
+read or is not valid UTF-8.
 
 **Flags:**
 
@@ -225,7 +231,7 @@ Generate or update the changelog from git history.
 
 | Flag                   | Description                              |
 | ---------------------- | ---------------------------------------- |
-| `--full`               | Regenerate entire changelog              |
+| `--full`               | Regenerate the root changelog            |
 | `--range <range>`      | Generate for a tag range (e.g. `v1..v2`) |
 | `-w`, `--write [path]` | Write to file (default: CHANGELOG.md)    |
 
@@ -234,6 +240,10 @@ write to `CHANGELOG.md` in the root of the work tree, or in
 the package with `--package`, or `-w <path>` for a custom path.
 A new section goes directly below the title and replaces the
 "Unreleased" sections that git-std wrote at the top.
+`--full` regenerates the root changelog from the history. In monorepo mode, the
+changelog of each package only gets its unreleased section. With `--package`,
+`--full` has no effect.
+
 `--full` and `--range` are mutually exclusive. Without
 either, generates an incremental changelog from unreleased
 commits since the last tag.
@@ -264,7 +274,10 @@ git std init --refresh    # merge config defaults without overwriting hooks
 4. Prompts which hooks to enable, writes shims.
 5. Generates `./bootstrap` script.
 6. Generates `.githooks/bootstrap.hooks`.
-7. Creates `.git-std.toml` with taplo schema directive (if absent).
+7. Creates `.git-std.toml` with taplo schema directive. If the file
+   exists without some default keys, adds them, removes the comments and saves
+   the old file as `.git-std.toml.backup`. With `--force`, replaces the file
+   without a backup.
 8. Appends post-clone section to `README.md` and `AGENTS.md` (if found).
 9. Stages all created files.
 
@@ -319,15 +332,22 @@ git std hook disable <hook>   # deactivate a hook (rename shim → .off)
 
 **Subcommands:**
 
-| Subcommand       | Description                                    |
-| ---------------- | ---------------------------------------------- |
-| `run <hook>`     | Execute a hook manually                        |
-| `list`           | Display all hooks with enabled/disabled status |
-| `enable <hook>`  | Activate a disabled hook                       |
-| `disable <hook>` | Deactivate an enabled hook                     |
+| Subcommand       | Description                            |
+| ---------------- | -------------------------------------- |
+| `run <hook>`     | Execute a hook manually                |
+| `list`           | Display the git hooks with their state |
+| `enable <hook>`  | Activate a disabled hook               |
+| `disable <hook>` | Deactivate an enabled hook             |
 
 **Known hook types:** `pre-commit`, `commit-msg`, `pre-push`,
 `post-commit`, `prepare-commit-msg`, `post-merge`.
+
+The `bootstrap` hook and the bump lifecycle hooks (`pre-bump`, `post-version`,
+`post-changelog`, `post-bump`) have no shim. `git std bootstrap` runs the first
+one, and a bump runs the others, when the `.hooks` file exists. `--dry-run` skips
+all bump hooks, `--no-commit` skips `post-bump`, and `--skip-changelog` skips
+`post-changelog`. `list` leaves these hooks out, and `enable` and `disable` exit
+`1` for them.
 
 For `pre-push`, commands skip pushes that contain only ref deletions. Add
 `[delete]` after the optional failure prefix when a command must also run for
@@ -395,11 +415,11 @@ git std doctor --format json  # machine-readable JSON on stdout
 
 **Sections:**
 
-| Section         | Contents                                                                                                    |
-| --------------- | ----------------------------------------------------------------------------------------------------------- |
-| `Status`        | Tool versions: `git`, `git-lfs` (if `.gitattributes` needs it), `git-std` with update notice if available   |
-| `Hooks`         | All `.githooks/*.hooks` files with commands and sigils (`!` required, `?` advisory), enabled/disabled state |
-| `Configuration` | All `.git-std.toml` keys; explicit values in bold, defaults plain/dim                                       |
+| Section         | Contents                                                                                                                                                        |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Status`        | Tool versions: `git`, `git-lfs` (if `.gitattributes` needs it), `git-std` with update notice if available                                                       |
+| `Hooks`         | The Git hooks and the bump hooks that have a `.hooks` file, with commands and sigils (`!` required, `~` fix, `?` advisory), enabled/disabled state of git hooks |
+| `Configuration` | The main `.git-std.toml` keys; explicit values in bold, defaults plain/dim                                                                                      |
 
 **Example output:**
 

@@ -150,6 +150,8 @@ fn main() {
                 cli::lint::run_file(&path, lint_ref, format)
             } else if let Some(range) = range {
                 cli::lint::run_range(&range, lint_ref, format)
+            } else if message.as_deref() == Some("-") {
+                cli::lint::run_stdin(lint_ref, format)
             } else if let Some(message) = message {
                 cli::lint::run(&message, lint_ref, format)
             } else {
@@ -164,6 +166,7 @@ fn main() {
                     LintOutputFormat::Text => {
                         ui::error("no input provided");
                         ui::info("usage: git std lint <message>");
+                        ui::info("       git std lint -");
                         ui::info("       git std lint --file <path>");
                         ui::info("       git std lint --range <from..to>");
                         2

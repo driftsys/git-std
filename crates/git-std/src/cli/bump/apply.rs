@@ -409,8 +409,8 @@ pub(super) fn finalize_bump(
     // The hook can check out another branch.
     let push_command = release_push_command(dir, opts, &[&format!("{tag_prefix}{new_version}")]);
 
-    // post-bump hook: runs after commit+tag are created (and after push if --push).
-    // Skipped when --no-commit is set (nothing was committed or tagged).
+    // post-bump hook: runs after the release commit, and after the tag and the push
+    // if the bump makes them. Skipped when --no-commit is set.
     if !opts.no_commit
         && let Err(code) = run_lifecycle_hook("post-bump", &[], opts.format)
     {

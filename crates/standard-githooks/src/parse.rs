@@ -24,7 +24,7 @@ pub enum Prefix {
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HookCommand {
-    /// The execution mode prefix (`!`, `?`, or none).
+    /// The execution mode prefix (`!`, `~`, `?`, or none).
     pub prefix: Prefix,
     /// The command text (without prefix or [`glob`](Self::glob)), possibly
     /// beginning with a marker interpreted by the caller.

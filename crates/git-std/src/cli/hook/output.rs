@@ -1,22 +1,31 @@
 use serde::Serialize;
 
+use super::LIFECYCLE_HOOKS;
 use crate::contract::ContractMetadata;
 use crate::ui;
 
 pub(super) fn print_failure_hints(hook: &str) {
-    let skip_flag = match hook {
-        "pre-commit" | "commit-msg" => "git commit --no-verify",
-        "pre-push" => "git push --no-verify",
-        _ => &format!(
-            "GIT_STD_SKIP_HOOKS=1 git {}",
-            hook.trim_start_matches("pre-").trim_start_matches("post-")
-        ),
-    };
-    ui::hint(&format!("to skip this hook:    {skip_flag}"));
+    if let Some(command) = skip_command(hook) {
+        ui::hint(&format!("to skip this hook:    {command}"));
+    }
     ui::hint("to skip all hooks:    GIT_STD_SKIP_HOOKS=1 git ...");
     ui::hint(&format!(
         "to disable a command: comment it out in .githooks/{hook}.hooks"
     ));
+}
+
+/// The command that runs the Git or git-std operation of `hook` without the
+/// hook, or `None` for a hook that git-std does not know.
+fn skip_command(hook: &str) -> Option<&'static str> {
+    match hook {
+        "pre-commit" | "commit-msg" => Some("git commit --no-verify"),
+        "pre-push" => Some("git push --no-verify"),
+        "prepare-commit-msg" | "post-commit" => Some("GIT_STD_SKIP_HOOKS=1 git commit"),
+        "post-merge" => Some("GIT_STD_SKIP_HOOKS=1 git merge"),
+        "bootstrap" => Some("GIT_STD_SKIP_HOOKS=1 git std bootstrap"),
+        _ if LIFECYCLE_HOOKS.contains(&hook) => Some("GIT_STD_SKIP_HOOKS=1 git std bump"),
+        _ => None,
+    }
 }
 
 pub(super) fn format_display(command_text: &str, glob: Option<&str>) -> String {

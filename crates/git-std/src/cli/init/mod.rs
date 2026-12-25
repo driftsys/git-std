@@ -1,6 +1,6 @@
 //! `git std init` — single maintainer setup command.
 //!
-//! Consolidates `hook install` and `bootstrap install` into one command.
+//! Sets up the hooks, the bootstrap script and the configuration.
 //! Steps:
 //! 1. Create `.githooks/` directory.
 //! 2. Set `core.hooksPath` to `.githooks`.
@@ -8,7 +8,9 @@
 //! 4. Prompt which hooks to enable, write shims.
 //! 5. Generate `./bootstrap` script.
 //! 6. Generate `.githooks/bootstrap.hooks`.
-//! 7. Create `.git-std.toml` with taplo schema directive (if absent).
+//! 7. Create `.git-std.toml` with taplo schema directive, or add missing default
+//!    keys and save the old file as `.git-std.toml.backup`. With `--force`,
+//!    replace the file without a backup.
 //! 8. Append post-clone section to README/AGENTS (if found).
 //! 9. Stage everything.
 
@@ -25,6 +27,7 @@ use yansi::Paint;
 
 use standard_githooks::{KNOWN_HOOKS, generate_hooks_template, generate_shim};
 
+use super::hook::LIFECYCLE_HOOKS;
 use crate::ui;
 
 use bootstrap::{append_bootstrap_marker, write_bootstrap_hooks, write_bootstrap_script};
@@ -38,8 +41,6 @@ const BOOTSTRAP_HOOKS_FILE: &str = ".githooks/bootstrap.hooks";
 const BOOTSTRAP_SCRIPT: &str = "bootstrap";
 const CONFIG_FILE: &str = ".git-std.toml";
 const MARKER: &str = "<!-- git-std:bootstrap -->";
-
-const LIFECYCLE_HOOKS: &[&str] = &["pre-bump", "post-version", "post-changelog", "post-bump"];
 
 // ---------------------------------------------------------------------------
 // Shared types
