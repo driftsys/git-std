@@ -57,7 +57,7 @@ fn front_matter(lines: &[&str]) -> usize {
     // With a release between them, the two lines are horizontal rules.
     let has_release = lines[1..=length]
         .iter()
-        .any(|line| is_version_heading(line));
+        .any(|line| is_version_heading(line) || line.starts_with("## ") && names_a_release(line));
     if has_release { 0 } else { length + 2 }
 }
 
@@ -184,8 +184,11 @@ mod tests {
             "# Version 0.8.21\n\n- a\n",
             "# Release 0.1.46 (2024-02-07)\n\n- a\n",
             "# [Unreleased]\n\n- a\n",
+            "# 1.2.0 (changelog)\n\n- a\n",
             "About.\n\n# Title below text\n",
             "---\n\n## 1.1.0\n\n- b\n\n---\n\n## 1.0.0\n\n- a\n",
+            "---\n\n## [Unreleased]\n\n- b\n\n---\n\n## 1.0.0\n\n- a\n",
+            "---\n\n## Version 1.1\n\n- b\n\n---\n\n## 1.0.0\n\n- a\n",
             "<!-- not closed\n# Title\n",
         ] {
             assert_eq!(insert(text), format!("# Changelog\n\n{NEW}\n{text}"));
@@ -242,7 +245,15 @@ mod tests {
             assert_replaced(LINKED, rest);
             let note = "### BREAKING CHANGES\n\n- first\n\n  second\n- other\n";
             if !rest.starts_with("  ") {
-                assert_replaced(&format!("{PLAIN}\n{note}"), rest);
+                let new = format!("{NEW}\n{note}");
+                assert_eq!(
+                    splice(
+                        &format!("# Changelog\n\n{PLAIN}\n{note}\n{rest}"),
+                        &new,
+                        "Changelog"
+                    ),
+                    format!("# Changelog\n\n{new}\n{rest}")
+                );
             }
         }
     }
@@ -320,6 +331,56 @@ mod tests {
                 format!("# Changelog\n\n{new}\n{text}\n{OLD}")
             );
         }
+    }
+
+    #[test]
+    fn a_changelog_title_can_have_a_number() {
+        for title in ["OAuth 2.0 library changelog", "Change Log for Python 3.12"] {
+            let text = insert(&format!("# {title}\n\n{OLD}"));
+            assert_eq!(text, format!("# {title}\n\n{NEW}\n{OLD}"));
+        }
+    }
+
+    #[test]
+    fn an_entry_without_a_hash_stays() {
+        let text = insert(&format!("# Changelog\n\n{PLAIN}- my entry\n\n{OLD}"));
+        assert_eq!(text, format!("# Changelog\n\n{NEW}\n- my entry\n\n{OLD}"));
+    }
+
+    #[test]
+    fn notes_stay_if_the_new_section_has_none() {
+        let notes = "### BREAKING CHANGES\n\n- move the file by hand\n";
+        let text = insert(&format!("# Changelog\n\n{PLAIN}\n{notes}\n{OLD}"));
+        assert_eq!(text, format!("# Changelog\n\n{NEW}\n{notes}\n{OLD}"));
+    }
+
+    #[test]
+    fn a_code_block_like_the_one_of_a_note_stays() {
+        let block = "```sh\nmy command\n```\n";
+        let note = "### BREAKING CHANGES\n\n- first\n\n  ```sh\n  x\n  ```\n";
+        let links = "\n[Unreleased]: https://x\n[abc1234]: https://y\n";
+        let linked = PLAIN
+            .replace("## Unreleased", "## [Unreleased]")
+            .replace("(abc1234)", "([abc1234])");
+        for new in [
+            format!("{PLAIN}\n{note}"),
+            format!("{linked}\n{note}{links}"),
+        ] {
+            let once = splice(&format!("# Changelog\n\n{block}\n{OLD}"), &new, "Changelog");
+            assert_eq!(once, format!("# Changelog\n\n{new}\n{block}\n{OLD}"));
+            assert_eq!(splice(&once, &new, "Changelog"), once);
+        }
+        // The old note had no code block. No note is below the links.
+        let old = format!("{linked}\n### BREAKING CHANGES\n\n- first\n{links}");
+        let new = format!("{linked}\n{note}{links}");
+        assert_eq!(
+            splice(
+                &format!("# Changelog\n\n{old}\n{block}\n{OLD}"),
+                &new,
+                "Changelog"
+            ),
+            format!("# Changelog\n\n{new}\n{block}\n{OLD}")
+        );
     }
 
     #[test]

@@ -8,7 +8,8 @@ use std::sync::OnceLock;
 static REMOVED_GIT_DIR: OnceLock<OsString> = OnceLock::new();
 
 /// Remove `GIT_DIR`, as Git sets it in a hook, if the work tree has a `.git` file
-/// and Git finds the same repository without the variable.
+/// and Git finds the same repository without the variable. `GIT_DIR` stays if
+/// `GIT_WORK_TREE` or `GIT_CEILING_DIRECTORIES` is set.
 ///
 /// Git sets `GIT_DIR` but not `GIT_WORK_TREE` in such a hook. A Git command then
 /// takes its current directory as the root of the work tree, which is wrong in a

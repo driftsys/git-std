@@ -12,7 +12,8 @@ use crate::render::{MAINTENANCE_NOTE, NOTES_HEADING};
 /// starts with `## `.
 ///
 /// `new` is the section that replaces it. It has the same breaking change notes,
-/// so it shows which lines without indentation are a part of an old note.
+/// so it shows if notes are generated, and which lines without indentation are a
+/// part of an old note.
 pub(crate) fn generated_section(lines: &[&str], new: &str) -> Option<usize> {
     if !is_generated_heading(lines.first()?) {
         return None;
@@ -20,11 +21,22 @@ pub(crate) fn generated_section(lines: &[&str], new: &str) -> Option<usize> {
     let mut end = 1;
     let mut last = Line::Heading;
     let mut is_note = false;
+    // Each line of a note counts once, so equal text below the notes stays.
+    let mut note_lines: Vec<&str> = new.lines().filter_map(note_line).collect();
     while let Some(blank) = lines[end..].iter().position(|line| !is_blank(line)) {
         let next = end + blank;
         let line = lines[next].trim_end();
         // Older versions wrote the notes without indentation.
-        if is_note && !line.starts_with("## ") && is_note_line(line, new) {
+        let note_line = note_line(line).unwrap_or(line);
+        let position = note_lines.iter().position(|other| *other == note_line);
+        let is_note_line = is_note
+            && last != Line::Definition
+            && !line.starts_with("## ")
+            && position.is_some_and(|position| {
+                note_lines.remove(position);
+                true
+            });
+        if is_note_line {
             last = Line::Continuation;
             end = next + 1;
             continue;
@@ -34,7 +46,9 @@ pub(crate) fn generated_section(lines: &[&str], new: &str) -> Option<usize> {
         }
         let kind = Line::of(line);
         let is_generated = match kind {
-            Line::Group => line == NOTES_HEADING || is_group(&lines[next + 1..]),
+            Line::Group if line == NOTES_HEADING => new.lines().any(|new| new == line),
+            Line::Group => is_group(&lines[next + 1..]),
+            Line::Item => is_note || has_hash(&lines[next..]),
             Line::Definition => is_used(line, &lines[..end]),
             _ => true,
         };
@@ -48,10 +62,9 @@ pub(crate) fn generated_section(lines: &[&str], new: &str) -> Option<usize> {
     Some(end)
 }
 
-/// Whether the section `new` has `line` with indentation.
-fn is_note_line(line: &str, new: &str) -> bool {
-    new.lines()
-        .any(|new| new.strip_prefix("  ").map(str::trim_end) == Some(line))
+/// The text of a line of a note after the first one, without its indentation.
+fn note_line(line: &str) -> Option<&str> {
+    line.strip_prefix("  ").map(str::trim_end)
 }
 
 /// Whether an entry with a hash follows the heading of a group.
@@ -107,8 +120,13 @@ pub(crate) fn is_section_start(line: &str) -> bool {
 }
 
 /// Whether the heading `line` of level 1 is the one of a release: it has a version,
-/// as in `# Version 1.0`, or starts with "Unreleased".
+/// as in `# Version 1.0`, or starts with "Unreleased". In the name of a changelog,
+/// as in `# Changelog for Python 3.12`, a number is not the version of a release.
 pub(crate) fn names_a_release(line: &str) -> bool {
+    let name = line.to_lowercase();
+    if !is_version_heading(line) && (name.contains("changelog") || name.contains("change log")) {
+        return false;
+    }
     let text = line.trim_start_matches(['#', ' ', '[']);
     let has_version = text
         .as_bytes()

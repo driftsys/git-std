@@ -1049,23 +1049,26 @@ introduction. The title is the first `#` heading, if only front matter, comments
 and empty lines come before it. The heading of a release is not a title, for
 example `# Version 1.0` or `# Unreleased`, except if it is the configured one. A
 file without a title gets the configured one, below the front matter. Front
-matter is a block between two `---` lines at the start of the file.
+matter is a block between two `---` lines at the start of the file, without the
+heading of a release.
 
 If the first section of the file is an "Unreleased" section that git-std wrote,
 `git std changelog -w` and `git std bump` remove it, and those directly after
 it. Such a section has a date in the heading: `## Unreleased (2026-01-01)`, or
 `## [Unreleased] (2026-01-01)` with a link. It ends at the first line that
-git-std does not write there: it writes only entries with a commit hash,
-breaking change notes, and the targets of links that the section uses. All other
-text stays in the file: an introduction, an "Unreleased" section without a date,
-and "Unreleased" sections below a release. Empty lines around the new and the
-removed sections become one.
+git-std does not write there: it writes only entries with a commit hash, the
+notes below `### BREAKING CHANGES` if the new section has notes too, and the
+targets of links that the section uses. All other text stays in the file: an
+introduction, an "Unreleased" section without a date, and "Unreleased" sections
+below a release. Empty lines around the new and the removed sections become one.
 
 Three cases need a check by hand. If you write text inside a generated section,
-the section ends there, and its entries below the text stay in the file.
-Indented text directly below breaking change notes is removed with them. Lines
-that a version up to 0.12.2 wrote for a breaking change note stay if the commit
-of the note was reworded since then.
+the section ends there, and its entries below the text stay in the file. But
+indented lines below an entry, and a list or indented text directly below the
+breaking change notes, are removed with them. Lines that a version up to 0.12.2
+wrote for a breaking change note can stay, if the note has a line that starts
+with `##` or was
+changed since then.
 
 If the command must add a section to a file that it cannot read, for example
 because it is not valid UTF-8, it ends with exit code `1` and changes no file.
