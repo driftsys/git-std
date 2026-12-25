@@ -36,11 +36,14 @@
 
 mod build;
 mod date;
+mod hidden;
 mod host;
 mod link;
 mod model;
 mod references;
 mod render;
+mod splice;
+mod unreleased;
 pub use build::{build_release, build_tagged_release};
 pub use date::{days_to_date, format_date};
 pub use host::detect_host;

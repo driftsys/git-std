@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use anyhow::Result;
 use standard_changelog::{ChangelogConfig, RepoHost, VersionRelease};
 
@@ -9,8 +11,9 @@ use crate::ui;
 pub struct ChangelogOptions {
     /// Regenerate the entire changelog from the first commit.
     pub full: bool,
-    /// Write to file. `None` = stdout, `Some(path)` = write to file.
-    pub write: Option<String>,
+    /// Write to file. `None` = stdout, `Some(None)` = `CHANGELOG.md` in the root
+    /// of the work tree or of the package, `Some(Some(path))` = `path`.
+    pub write: Option<Option<String>>,
     /// Optional git revision range (e.g. `v1.0.0..v2.0.0`).
     pub range: Option<String>,
     /// Generate changelog for a specific package (monorepo only).
@@ -21,6 +24,23 @@ pub struct ChangelogOptions {
     pub tag_template: String,
     /// Tag prefix for root tags.
     pub tag_prefix: String,
+}
+
+const DEFAULT_FILE: &str = "CHANGELOG.md";
+
+impl ChangelogOptions {
+    /// The file to write and its name in messages. `None` = stdout.
+    ///
+    /// Not for the changelog of a package, whose path is relative to the package.
+    fn output_file(&self) -> Option<(PathBuf, &str)> {
+        Some(match self.write.as_ref()? {
+            Some(path) => (PathBuf::from(path), path),
+            None => {
+                let root = git::workdir(Path::new(".")).unwrap_or_default();
+                (root.join(DEFAULT_FILE), DEFAULT_FILE)
+            }
+        })
+    }
 }
 
 /// Run the changelog subcommand. Returns the exit code.
@@ -98,15 +118,14 @@ fn run_incremental(
         }
     };
 
-    if opts.write.is_none() {
+    let Some((path, name)) = opts.output_file() else {
         let section = standard_changelog::render_version(&release, config, host);
         println!("# {}\n", config.title);
         print!("{section}");
         return 0;
-    }
+    };
 
-    let path = opts.write.as_deref().unwrap();
-    let Some(existing) = existing_or_error(std::path::Path::new(path), path) else {
+    let Some(existing) = existing_or_error(&path, name) else {
         return 1;
     };
     let output = standard_changelog::prepend_release(&existing, &release, config, host);
@@ -132,16 +151,16 @@ fn existing_or_error(path: &std::path::Path, name: &str) -> Option<String> {
 
 /// Write output to stdout or file.
 fn write_output(content: &str, opts: &ChangelogOptions) -> i32 {
-    match &opts.write {
+    match opts.output_file() {
         None => {
             print!("{content}");
         }
-        Some(path) => {
+        Some((path, name)) => {
             if let Err(e) = std::fs::write(path, content) {
-                ui::error(&format!("cannot write {path}: {e}"));
+                ui::error(&format!("cannot write {name}: {e}"));
                 return 1;
             }
-            ui::info(&format!("wrote {path}"));
+            ui::info(&format!("wrote {name}"));
         }
     }
     0
@@ -301,14 +320,13 @@ fn run_range(
         }
     };
 
-    if opts.write.is_none() {
+    let Some((path, name)) = opts.output_file() else {
         let section = standard_changelog::render_version(&release, config, host);
         print!("{section}");
         return 0;
-    }
+    };
 
-    let path = opts.write.as_deref().unwrap();
-    let Some(existing) = existing_or_error(std::path::Path::new(path), path) else {
+    let Some(existing) = existing_or_error(&path, name) else {
         return 1;
     };
     let output = standard_changelog::prepend_release(&existing, &release, config, host);
@@ -490,13 +508,13 @@ fn run_package_changelog(
         }
     };
 
-    if opts.write.is_none() {
+    let Some(filename) = &opts.write else {
         let section = standard_changelog::render_version(&release, config, host);
         print!("{section}");
         return 0;
-    }
+    };
 
-    let filename = opts.write.as_deref().unwrap();
+    let filename = filename.as_deref().unwrap_or(DEFAULT_FILE);
     let output_path = workdir.join(&pkg.path).join(filename);
     let name = output_path.strip_prefix(&workdir).unwrap_or(&output_path);
     let Some(existing) = existing_or_error(&output_path, &name.display().to_string()) else {
@@ -551,7 +569,7 @@ fn run_full_monorepo(
     for pkg in &packages {
         let pkg_opts = ChangelogOptions {
             full: false,
-            write: opts.write.as_ref().map(|_| "CHANGELOG.md".to_string()),
+            write: opts.write.as_ref().map(|_| None),
             range: None,
             package: Some(pkg.name.clone()),
             monorepo: true,

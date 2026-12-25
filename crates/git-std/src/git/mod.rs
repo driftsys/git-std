@@ -4,11 +4,13 @@
 //! calls to the `git` binary, removing the C dependency on libgit2.
 
 pub(crate) mod cmd;
+mod hook_environment;
 mod mutate;
 mod query;
 mod tag;
 
 pub use cmd::GitError;
+pub use hook_environment::{complete_hook_environment, restore_git_dir};
 pub use mutate::{
     CommitFlags, branch_exists, checkout_branch, commit_with_flags, create_annotated_tag,
     create_branch, create_commit, create_signed_commit, create_signed_tag, first_tag_on_remote,

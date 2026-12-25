@@ -974,6 +974,8 @@ qualified repository references (`owner/repo#123`), HTTP(S) URLs, and external
 tracker IDs such as `PROJ-123`. Commas or whitespace separate references;
 continuation lines are accepted until a blank line or non-reference prose.
 Pasted commit bodies after that boundary are not copied into changelog entries.
+An entry lists each reference once, in the order of its first occurrence. An issue
+that a commit both closes and references is listed only as closed.
 Qualified repository references remain plain text and never become local links.
 External tracker IDs continue to use the configured `bug_url` template.
 In commit descriptions, issue numbers inside URL fragments remain unchanged;
@@ -1034,12 +1036,40 @@ hint for the corrected range and exits 1.
 | `--range <range>`      | Generate changelog for a tag range (e.g. `v1.0..v2.0`) |
 | `-w`, `--write [path]` | Write to file (default: `CHANGELOG.md`)                |
 
-Output goes to stdout by default. Pass `-w` / `--write` to
-write to `CHANGELOG.md`, or `-w <path>` to write to a
-custom file. Without `--full` or `--range`, generates an
-incremental changelog (unreleased commits since the last
-tag) and prepends to the output file. `--range` and `--full`
-are mutually exclusive.
+Output goes to stdout by default. Pass `-w` / `--write` to write to
+`CHANGELOG.md` in the root of the work tree, or in the package with `--package`,
+or `-w <path>` to write to a custom file. A relative `<path>` starts at the
+current directory, or at the package with `--package`. In a monorepo with
+`--full`, `<path>` is only for the root changelog. Without `--full` or `--range`,
+generates an incremental changelog (unreleased commits since the last tag) and
+prepends to the output file. `--range` and `--full` are mutually exclusive.
+
+Without `--full`, a new section goes directly below the title, above an
+introduction. The title is the first `#` heading, if only front matter, comments
+and empty lines come before it. The heading of a release is not a title, for
+example `# Version 1.0` or `# Unreleased`, except if it is the configured one. A
+file without a title gets the configured one, below the front matter. Front
+matter is a block between two `---` lines at the start of the file, without the
+heading of a release.
+
+If the first section of the file is an "Unreleased" section that git-std wrote,
+`git std changelog -w` and `git std bump` remove it, and those directly after
+it. Such a section has a date in the heading: `## Unreleased (2026-01-01)`, or
+`## [Unreleased] (2026-01-01)` with a link. It ends at the first line that
+git-std does not write there: it writes only entries with a commit hash, the
+notes below `### BREAKING CHANGES` if the new section has notes too, and the
+targets of links that the section uses. All other text stays in the file: an
+introduction, an "Unreleased" section without a date, and "Unreleased" sections
+below a release. Empty lines around the new and the removed sections become one.
+
+Four cases need a check by hand. If you write text inside a generated section,
+the section ends there, and its entries below the text stay in the file. But
+indented lines below an entry, and a list or indented text directly below the
+breaking change notes, are removed with them. Lines that a version up to 0.12.2
+wrote for a breaking change note can stay, if the note has a line that starts
+with `##` or was changed since then. Entries of a release that has no section in
+the file, for example after `git std bump --skip-changelog`, are removed with
+the "Unreleased" section; `git std changelog --full` writes them again.
 
 If the command must add a section to a file that it cannot read, for example
 because it is not valid UTF-8, it ends with exit code `1` and changes no file.
@@ -1695,7 +1725,8 @@ regex = '<version>(.*)</version>'
 
 **Location:** git-std reads the file in the root of the work tree, also when a
 command runs in a subdirectory. In a linked worktree, that is the root of the
-linked worktree. `git std tag` reads the file from the target commit instead.
+linked worktree, also in a hook, where Git sets `GIT_DIR` but not
+`GIT_WORK_TREE`. `git std tag` reads the file from the target commit instead.
 Outside a work tree, commands that do not need a repository, such as
 `git std lint`, read the file in the current directory.
 

@@ -5,6 +5,8 @@ use std::process::Command;
 use support::TestRepo;
 
 const NOTE: &str = "SignalReader requires checkWith.\n\nKeep the last good value.";
+/// The note as a list item, with indented continuation lines.
+const NOTE_ITEM: &str = "- SignalReader requires checkWith.\n\n  Keep the last good value.\n";
 
 fn fixture() -> TestRepo {
     let mut repo = TestRepo::new()
@@ -27,7 +29,7 @@ fn fixture() -> TestRepo {
 fn assert_section(output: &str) {
     assert!(!output.contains("nested commit"), "{output}");
     assert!(!output.contains("Pasted discussion"), "{output}");
-    assert_eq!(output.matches(NOTE).count(), 1, "{output}");
+    assert_eq!(output.matches(NOTE_ITEM).count(), 1, "{output}");
     assert!(output.contains("refs [#106]"), "{output}");
     assert!(output.contains("adapt driftsys/ridl#1177"), "{output}");
     assert!(!output.contains("driftsys/ridl[#1177]"), "{output}");

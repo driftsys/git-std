@@ -148,7 +148,7 @@ fn assemble_release(
             description: parsed.description,
             hash: (*short_hash).to_string(),
             is_breaking: parsed.is_breaking,
-            refs,
+            refs: crate::references::without_repeats(refs),
         };
 
         groups_map.entry(section_title).or_default().push(entry);

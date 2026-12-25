@@ -199,6 +199,8 @@ qualified repository references (`owner/repo#123`), HTTP(S) URLs, and external
 tracker IDs such as `PROJ-123`. Commas or whitespace separate references;
 continuation lines are accepted until a blank line or non-reference prose.
 Pasted commit bodies after that boundary are not copied into changelog entries.
+An entry lists each reference once, in the order of its first occurrence. An issue
+that a commit both closes and references is listed only as closed.
 Qualified repository references remain plain text and never become local links.
 External tracker IDs continue to use the configured `bug_url` template.
 In commit descriptions, issue numbers inside URL fragments remain unchanged;
@@ -221,7 +223,10 @@ Generate or update the changelog from git history.
 | `-w`, `--write [path]` | Write to file (default: CHANGELOG.md)    |
 
 Output goes to stdout by default. Pass `-w` / `--write` to
-write to `CHANGELOG.md`, or `-w <path>` for a custom path.
+write to `CHANGELOG.md` in the root of the work tree, or in
+the package with `--package`, or `-w <path>` for a custom path.
+A new section goes directly below the title and replaces the
+"Unreleased" sections that git-std wrote at the top.
 `--full` and `--range` are mutually exclusive. Without
 either, generates an incremental changelog from unreleased
 commits since the last tag.

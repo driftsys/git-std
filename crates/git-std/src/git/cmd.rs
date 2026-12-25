@@ -17,7 +17,7 @@ impl std::fmt::Display for GitError {
 
 impl std::error::Error for GitError {}
 
-/// Run a git command in `dir`, returning trimmed stdout on success.
+/// Run a git command in `dir`, returning stdout without the line ends after it.
 pub fn git(dir: &Path, args: &[&str]) -> Result<String, GitError> {
     let output = Command::new("git")
         .current_dir(dir)
@@ -33,7 +33,7 @@ pub fn git(dir: &Path, args: &[&str]) -> Result<String, GitError> {
         });
     }
     Ok(String::from_utf8_lossy(&output.stdout)
-        .trim_end()
+        .trim_end_matches(['\r', '\n'])
         .to_string())
 }
 

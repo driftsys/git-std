@@ -207,9 +207,10 @@ pub enum Command {
         /// Regenerate the entire changelog from the first commit.
         #[arg(long)]
         full: bool,
-        /// Write to file instead of stdout. Optionally specify a path (default: CHANGELOG.md).
-        #[arg(short = 'w', long, num_args = 0..=1, default_missing_value = "CHANGELOG.md")]
-        write: Option<String>,
+        /// Write to file instead of stdout. Optionally specify a path (default:
+        /// CHANGELOG.md in the root of the work tree, or in the package).
+        #[arg(short = 'w', long, num_args = 0..=1)]
+        write: Option<Option<String>>,
         /// Git revision range (e.g. `v1.0.0..v2.0.0`).
         #[arg(long)]
         range: Option<String>,

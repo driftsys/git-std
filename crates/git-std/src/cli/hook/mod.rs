@@ -32,16 +32,20 @@ use crate::{
 };
 use crate::{git, ui};
 
+/// `sh -c` with the environment that git-std got, except `GIT_DIR` in a
+/// subdirectory (see [`git::restore_git_dir`]).
+fn shell() -> Command {
+    let mut command = Command::new("sh");
+    git::restore_git_dir(&mut command);
+    command.arg("-c");
+    command
+}
+
 /// Execute a shell command via `sh -c`, passing extra positional args.
 ///
 /// Returns the exit code, or `Some(127)` on spawn failure.
 pub(crate) fn exec_sh(command: &str, args: &[impl AsRef<std::ffi::OsStr>]) -> Option<i32> {
-    let status = Command::new("sh")
-        .arg("-c")
-        .arg(command)
-        .arg("_")
-        .args(args)
-        .status();
+    let status = shell().arg(command).arg("_").args(args).status();
     match status {
         Ok(s) => s.code(),
         Err(_) => Some(127),
@@ -54,8 +58,7 @@ pub(crate) fn exec_sh_with_stdin(
     args: &[impl AsRef<std::ffi::OsStr>],
     stdin: &[u8],
 ) -> Option<i32> {
-    let mut child = match Command::new("sh")
-        .arg("-c")
+    let mut child = match shell()
         .arg(command)
         .arg("_")
         .args(args)
@@ -83,12 +86,7 @@ pub(crate) fn exec_sh_capture(
     command: &str,
     args: &[impl AsRef<std::ffi::OsStr>],
 ) -> (Option<i32>, String) {
-    let output = Command::new("sh")
-        .arg("-c")
-        .arg(command)
-        .arg("_")
-        .args(args)
-        .output();
+    let output = shell().arg(command).arg("_").args(args).output();
     match output {
         Ok(o) => {
             let mut combined = String::from_utf8_lossy(&o.stdout).into_owned();
@@ -105,8 +103,7 @@ pub(crate) fn exec_sh_capture_with_stdin(
     args: &[impl AsRef<std::ffi::OsStr>],
     stdin: &[u8],
 ) -> (Option<i32>, String) {
-    let mut child = match Command::new("sh")
-        .arg("-c")
+    let mut child = match shell()
         .arg(command)
         .arg("_")
         .args(args)

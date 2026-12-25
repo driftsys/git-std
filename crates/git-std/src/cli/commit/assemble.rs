@@ -167,7 +167,8 @@ fn resolve_signoff(dir: &std::path::Path) -> Result<String> {
         .map_err(|e| anyhow::anyhow!("cannot read git user.name: {e}"))?;
     let email = crate::git::config_value(dir, "user.email")
         .map_err(|e| anyhow::anyhow!("cannot read git user.email: {e}"))?;
-    Ok(format!("Signed-off-by: {name} <{email}>"))
+    // Git writes the author without these blanks.
+    Ok(format!("Signed-off-by: {} <{}>", name.trim(), email.trim()))
 }
 
 #[cfg(test)]
