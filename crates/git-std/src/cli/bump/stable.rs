@@ -7,6 +7,7 @@ use crate::ui;
 use super::apply::finalize_bump;
 use super::current_version::{latest_release, project_version};
 use super::error::{read_changelog, refuse_existing_tag};
+use super::push::{push_command, refuse_submodule_only_push};
 use super::stable_config::with_patch_scheme;
 use super::{BumpOptions, FinalizeContext};
 
@@ -88,6 +89,10 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
         }
     };
 
+    if let Err(code) = refuse_submodule_only_push(dir, opts) {
+        return code;
+    }
+
     // The later bump of the original branch needs this version and this file.
     let tag_name = format!("{tag_prefix}{new_version}");
     if let Err(code) = refuse_existing_tag(dir, opts, [tag_name.as_str()]) {
@@ -141,7 +146,7 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
         ui::blank();
         ui::info("Push with:");
         ui::item("", &format!("git push origin {stable_branch_name}"));
-        ui::item("", "git push --follow-tags");
+        ui::item("", &push_command(Some(&original_branch), &[&tag_name]));
         ui::blank();
         return 0;
     }

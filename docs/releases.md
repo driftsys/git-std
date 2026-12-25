@@ -54,9 +54,10 @@ the remote has one identical effective fetch/push URL before using this recipe.
 
 `git std bump --push` is atomic too, but it pushes directly after the bump, and
 it also sends each other annotated tag in the history of the branch that the
-remote does not have. `git push --follow-tags` remains supported, but is not
-atomic. The agent skill uses the explicit atomic sequence so checks run after the
-bump and only the selected refs are sent.
+remote does not have. `git push --follow-tags` is not atomic, and it leaves out
+a release tag that the remote has on another object, without an error. The agent
+skill uses the explicit atomic sequence so checks run after the bump and only
+the selected refs are sent.
 
 ## Supported alternative: prepare, then tag
 

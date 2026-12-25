@@ -24,7 +24,9 @@ use super::lifecycle::run_lifecycle_hook;
 use super::monorepo_options::refused_level;
 use super::monorepo_root::{RootPlan, patch_level, plan_root};
 use super::plan::parse_release_level;
-use super::push::{print_planned_push, push_release, push_target};
+use super::push::{
+    print_planned_push, print_push_command, push_release, push_target, refuse_submodule_only_push,
+};
 use super::result::print_skipped;
 
 /// A per-package bump plan entry.
@@ -325,6 +327,9 @@ pub(super) fn plan_monorepo_bump(
             return git_failure(opts, "bare repository not supported");
         }
     };
+    if let Err(code) = refuse_submodule_only_push(dir, opts) {
+        return code;
+    }
 
     let all_packages = config.resolved_packages(&workdir);
     if all_packages.is_empty() {
@@ -708,10 +713,7 @@ fn finalize_monorepo_bump(
         return code;
     }
 
-    let root_tag = root_plan.iter().map(|root| root.tag.as_str());
-    let package_tags = package_plans.iter().map(|plan| plan.tag_name.as_str());
-    let tags: Vec<&str> = root_tag.chain(package_tags).collect();
-    if let Err(code) = push_release(dir, opts, &tags) {
+    if let Err(code) = push_release(dir, opts, &release_tags(root_plan, package_plans)) {
         return code;
     }
 
@@ -993,6 +995,16 @@ fn commit_and_tag(
     Ok(())
 }
 
+/// The tags of the release, in the order in which the bump creates them.
+fn release_tags<'a>(
+    root_plan: &'a Option<RootPlan>,
+    package_plans: &'a [PackageBumpPlan],
+) -> Vec<&'a str> {
+    let root_tag = root_plan.iter().map(|root| root.tag.as_str());
+    let package_tags = package_plans.iter().map(|plan| plan.tag_name.as_str());
+    root_tag.chain(package_tags).collect()
+}
+
 /// Emit the final result as JSON, or a push hint if `--push` is not given.
 fn emit_result(
     opts: &BumpOptions,
@@ -1041,9 +1053,11 @@ fn emit_result(
         );
     } else {
         ui::blank();
-        if opts.push.is_none() {
-            ui::info("Push with: git push --follow-tags");
-        }
+        print_push_command(
+            Path::new("."),
+            opts,
+            &release_tags(root_plan, package_plans),
+        );
         ui::blank();
     }
 }

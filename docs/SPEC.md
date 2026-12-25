@@ -521,7 +521,14 @@ diagnostic codes in monorepo mode.
 the remote rejects one of them, or does not support atomic pushes, the bump ends
 with exit code `2`. If the remote already has one of the release tags on another
 object, the bump ends with exit code `2` before the push. The local release
-commit and tags stay. This also holds in monorepo mode.
+commit and tags stay. This also holds in monorepo mode. With the Git setting
+`push.recurseSubmodules=only`, `git push` does not push the release, so the bump
+ends with exit code `2` before it changes anything, also in a dry run.
+
+Without `--push`, the bump prints a command that pushes the branch and each
+release tag to `origin`, all of them or none. It fails if the remote has one of
+the tags on another object. With `--no-tag` or `--no-commit` there is no such
+command.
 
 **Output:**
 
@@ -544,7 +551,7 @@ $ git std bump
   Committed: chore(release): 2.0.0
   Tagged:    v2.0.0
 
-  Push with: git push --follow-tags
+  Push with: git push --atomic --no-follow-tags --recurse-submodules=no origin refs/heads/main refs/tags/v2.0.0
 ```
 
 **Version file resolution:** git-std auto-detects
@@ -1793,8 +1800,7 @@ git std bump --dry-run
 **Execute:**
 
 ```bash
-git std bump
-git push --follow-tags
+git std bump --push
 ```
 
 **Pre-release:**

@@ -14,9 +14,13 @@ pub fn head_oid(dir: &Path) -> Result<String, GitError> {
     git(dir, &["rev-parse", "HEAD"])
 }
 
-/// Return the current branch name (e.g. `main`).
+/// Return the current branch name (e.g. `main`), or `HEAD` without a branch.
 pub fn current_branch(dir: &Path) -> Result<String, GitError> {
-    git(dir, &["rev-parse", "--abbrev-ref", "HEAD"])
+    let name = git(dir, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    // Git writes `heads/main` if a tag has the name of the branch.
+    let full_name = git(dir, &["symbolic-ref", "--quiet", "HEAD"]).unwrap_or_default();
+    let branch = full_name.strip_prefix("refs/heads/").map(String::from);
+    Ok(branch.unwrap_or(name))
 }
 
 /// Resolve an arbitrary revision spec to a full SHA.
