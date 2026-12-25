@@ -34,7 +34,7 @@ curl -fsSL https://raw.githubusercontent.com/driftsys/git-std/main/install.sh | 
 git add .
 git std commit                       # interactive commit
 git std lint --range main..HEAD     # validate commits
-git std changelog --stdout           # preview changelog
+git std changelog                    # preview changelog
 git std bump --push                  # bump + changelog + tag + push
 ```
 

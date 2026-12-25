@@ -9,7 +9,10 @@ use crate::ui;
 use standard_commit::LintConfig;
 
 mod diagnostics;
+mod input;
 mod sarif;
+
+pub use input::{run_file, run_stdin};
 
 use diagnostics::{lint_diagnostic, lint_diagnostics, parse_diagnostic};
 
@@ -162,28 +165,6 @@ fn build_valid_result(message: &str) -> LintResult {
             skipped: false,
         },
     }
-}
-
-/// Read a commit message from a file, strip comment lines, and validate.
-pub fn run_file(path: &Path, lint_config: Option<&LintConfig>, format: LintOutputFormat) -> i32 {
-    let content = match std::fs::read_to_string(path) {
-        Ok(c) => c,
-        Err(e) => {
-            let message = format!("cannot read {}: {e}", path.display());
-            return match format {
-                LintOutputFormat::Json => {
-                    print_json_error(Diagnostic::operational("GITSTD-IO-READ", message))
-                }
-                LintOutputFormat::Sarif => sarif::emit_operational("GITSTD-IO-READ", &message),
-                LintOutputFormat::Text => {
-                    ui::error(&message);
-                    2
-                }
-            };
-        }
-    };
-    let message = strip_comments(&content);
-    run(&message, lint_config, format)
 }
 
 /// Validate all commits in a git revision range.
@@ -456,15 +437,6 @@ fn run_range_sarif(commits: &[(String, String)], lint_config: Option<&LintConfig
     sarif::emit_findings(&diagnostics)
 }
 
-/// Strip lines starting with `#` (git comment convention).
-fn strip_comments(content: &str) -> String {
-    content
-        .lines()
-        .filter(|line| !line.starts_with('#'))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 fn print_diagnostic(message: &str, error: &standard_commit::ParseError) {
     ui::print(&format!(
         "{} {}",
@@ -477,23 +449,4 @@ fn print_diagnostic(message: &str, error: &standard_commit::ParseError) {
 
 fn first_line(s: &str) -> &str {
     s.lines().next().unwrap_or(s)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn strip_comments_removes_hash_lines() {
-        let input = "feat: add login\n# This is a comment\n\nBody text\n# Another comment";
-        let result = strip_comments(input);
-        assert_eq!(result, "feat: add login\n\nBody text");
-    }
-
-    #[test]
-    fn strip_comments_preserves_non_comment_lines() {
-        let input = "fix: handle error\n\nSome body";
-        let result = strip_comments(input);
-        assert_eq!(result, input);
-    }
 }

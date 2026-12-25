@@ -15,8 +15,8 @@ single, fast binary — zero runtime dependencies.
 
 - **Structured commits** — interactive prompt for type,
   scope, and description, or non-interactive with `--message`
-- **Commit validation** — lint messages inline, from file,
-  or across a revision range
+- **Commit validation** — lint messages inline, from a file,
+  from standard input, or across a revision range
 - **Version bumping** — semver, calver, and patch-only
   schemes, calculated automatically from commit history
 - **Changelog generation** — incremental or full, built
@@ -28,7 +28,7 @@ single, fast binary — zero runtime dependencies.
 - **Custom version files** — update any file during bump
   using regex patterns
 - **Configuration** — `.git-std.toml` with sensible
-  defaults, inspectable via `config list`/`get`
+  defaults, shown by `git std doctor`
 - **Shell completions** — bash, zsh, fish
 - **AI agent skills** — install commit and bump skills for your AI coding agent
   with `upskill add driftsys/git-std`

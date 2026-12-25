@@ -9,7 +9,7 @@ use crate::ui;
 
 /// Options for the changelog subcommand.
 pub struct ChangelogOptions {
-    /// Regenerate the entire changelog from the first commit.
+    /// Regenerate the root changelog from the history.
     pub full: bool,
     /// Write to file. `None` = stdout, `Some(None)` = `CHANGELOG.md` in the root
     /// of the work tree or of the package, `Some(Some(path))` = `path`.

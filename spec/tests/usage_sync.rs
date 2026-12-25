@@ -173,6 +173,7 @@ fn hook_help_states_the_argument_contract() {
         "commit-msg validates the commit message ($1 = message file)",
         "post-version runs after version files are updated ($1 = new version)",
         "A glob pattern at the end of a line decides whether the command runs. \
+         If no file matches, the command is skipped without a message. \
          Pre-commit commands receive all staged files except deletions in $@, including files \
          that do not match the glob. \
          Other hooks receive Git's original arguments; for pre-push, $1 is the remote name, $2 \

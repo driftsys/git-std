@@ -32,8 +32,8 @@ line with an optional prefix, delete marker, and trailing glob:
 [prefix] [delete] command [arguments] [glob]
 ```
 
-Prefixes: _(none)_ = hook default, `!` = fail fast,
-`?` = advisory.
+Prefixes: _(none)_ = hook default, `!` = fail fast, `~` = fix mode (only in
+`pre-commit`), `?` = advisory.
 
 For `pre-push`, unmarked commands skip deletion-only pushes. Add `[delete]`
 after the optional prefix when a command should also run for them.

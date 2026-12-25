@@ -12,7 +12,7 @@ use crate::{git, ui};
 ///
 /// - Missing hook file → silently skipped (not an error).
 /// - Advisory commands (`?`) → warning printed, bump continues.
-/// - Required commands (`!` or default) → non-zero exit aborts bump.
+/// - Every other command (`!`, `~` or default) → non-zero exit aborts the bump.
 /// - Fix commands (`~`) → treated as `!`, with a warning.
 /// - `[delete]` marker → ignored, but a `!` after it is an invalid line.
 /// - Trailing pattern → a part of the command, not a glob filter. The command

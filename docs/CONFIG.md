@@ -166,7 +166,7 @@ patch.
 
 | Field     | Type     | Default                                     | Description                      |
 | --------- | -------- | ------------------------------------------- | -------------------------------- |
-| `title`   | string   | _(none)_                                    | Custom changelog title           |
+| `title`   | string   | `"Changelog"`                               | Custom changelog title           |
 | `hidden`  | string[] | `["chore", "ci", "build", "style", "test"]` | Types excluded from changelog    |
 | `bug_url` | string   | _(none)_                                    | URL template for bug/issue links |
 

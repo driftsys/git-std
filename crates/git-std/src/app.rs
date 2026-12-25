@@ -104,7 +104,7 @@ pub enum Command {
     },
     /// Validate commit messages.
     Lint {
-        /// Commit message to validate (inline).
+        /// Commit message to validate (inline), or `-` to read it from standard input.
         message: Option<String>,
         /// Read commit message from a file (strips `#` comment lines).
         #[arg(long, short, conflicts_with = "message", conflicts_with = "range")]
@@ -204,7 +204,9 @@ pub enum Command {
     },
     /// Generate a changelog (incremental by default, --full to regenerate).
     Changelog {
-        /// Regenerate the entire changelog from the first commit.
+        /// Regenerate the root changelog from the history. In monorepo mode, the
+        /// changelog of each package only gets its unreleased section. With
+        /// --package, --full has no effect.
         #[arg(long)]
         full: bool,
         /// Write to file instead of stdout. Optionally specify a path (default:
@@ -255,11 +257,18 @@ pub enum Command {
     ///
     /// Bump lifecycle hooks (triggered by `git std bump`):
     ///
-    ///   pre-bump            gate before version detection — abort to cancel
+    ///   pre-bump            gate before version files change — abort to cancel
     ///   post-version        runs after version files are updated ($1 = new version)
     ///                       (monorepo: $1 = root version, or empty if it is unchanged)
     ///   post-changelog      runs after CHANGELOG.md is written
-    ///   post-bump           runs after commit + tag (use for publish, notify)
+    ///   post-bump           runs after the release commit (use for publish, notify)
+    ///
+    /// pre-bump runs after the new version is computed, before version files
+    /// change. With --stable, the stable branch and its configuration commit
+    /// already exist, and they stay if the hook fails.
+    /// post-bump runs after the release commit, and after the tag and the push
+    /// when the bump makes them (not with --no-commit or --dry-run). A command
+    /// that publishes a release must check for the tag itself.
     ///
     /// During a bump, a pattern at the end of a line is an argument of the
     /// command (`chmod +x bin/*`), not a glob that decides whether it runs. If
@@ -280,7 +289,8 @@ pub enum Command {
     /// For pre-push, `[delete]` may follow the optional prefix. It marks a
     /// command that also runs during deletion-only pushes.
     ///
-    /// A glob pattern at the end of a line decides whether the command runs.
+    /// A glob pattern at the end of a line decides whether the command runs. If
+    /// no file matches, the command is skipped without a message.
     /// Pre-commit commands receive all staged files except deletions in $@,
     /// including files that do not match the glob. Other hooks receive Git's
     /// original arguments; for pre-push, $1 is the remote name, $2 is the remote
@@ -304,6 +314,7 @@ pub enum Command {
     /// Examples (.githooks/commit-msg.hooks):
     ///
     ///   ! git std lint -f $1
+    #[command(verbatim_doc_comment, about = "Git hooks management")]
     Hook {
         #[command(subcommand)]
         subcommand: HookCommand,
@@ -351,6 +362,11 @@ pub enum LfsCommand {
 #[derive(Subcommand)]
 pub enum HookCommand {
     /// Execute all commands in a hook file.
+    ///
+    /// Unlike a bump, it does not stop a lifecycle hook at a failing command
+    /// without a prefix; a failing `!` or `~` command still stops it. It also
+    /// reads a pattern at the end of a line as a filter, which a bump passes to
+    /// the command.
     Run {
         /// Hook name (e.g. pre-commit, commit-msg, pre-push).
         hook: String,
@@ -361,7 +377,7 @@ pub enum HookCommand {
         #[arg(long, default_value = "text")]
         format: OutputFormat,
     },
-    /// Display all configured hooks and their commands.
+    /// Display the git hooks and their commands.
     List {
         /// Output format.
         #[arg(long, default_value = "text")]

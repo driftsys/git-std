@@ -32,6 +32,10 @@ use crate::{
 };
 use crate::{git, ui};
 
+/// Bump lifecycle hooks, which `git std bump` runs without a shim.
+pub(crate) const LIFECYCLE_HOOKS: &[&str] =
+    &["pre-bump", "post-version", "post-changelog", "post-bump"];
+
 /// `sh -c` with the environment that git-std got, except `GIT_DIR` in a
 /// subdirectory (see [`git::restore_git_dir`]).
 fn shell() -> Command {

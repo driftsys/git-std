@@ -9,6 +9,7 @@ use yansi::Paint;
 
 use standard_githooks::{HookCommand, KNOWN_HOOKS, Prefix};
 
+use super::hook::LIFECYCLE_HOOKS;
 use crate::app::OutputFormat;
 use crate::config::{self, ScopesConfig};
 use crate::contract::{ContractMetadata, Diagnostic, Severity, print_json_error};
@@ -18,9 +19,6 @@ use crate::ui;
 // ── constants ────────────────────────────────────────────────────────────────
 
 const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// Bump lifecycle hooks invoked directly by `git std bump` (not by git).
-const LIFECYCLE_HOOKS: &[&str] = &["pre-bump", "post-version", "post-changelog", "post-bump"];
 
 // ── Data model ───────────────────────────────────────────────────────────────
 
@@ -145,6 +143,8 @@ fn build_status_section(root: &Path) -> (Vec<ToolVersion>, Vec<Hint>) {
 /// A single hook entry for display.
 struct HookEntry {
     name: &'static str,
+    /// Whether the hook runs: its shim is active, or it is a lifecycle hook, which
+    /// has no shim.
     enabled: bool,
     commands: Vec<HookCommand>,
 }
@@ -223,7 +223,6 @@ fn build_hooks_section(root: &Path) -> (Vec<HookEntry>, Vec<Hint>) {
                 return None; // skip hooks with no .hooks file
             }
             let content = std::fs::read_to_string(&template).unwrap_or_default();
-            // Lifecycle hooks have no shim — always show as n/a (not enabled/disabled).
             let is_lifecycle = LIFECYCLE_HOOKS.contains(hook_name);
             // A bump runs their lines without a glob filter.
             let commands = if is_lifecycle {
@@ -231,7 +230,7 @@ fn build_hooks_section(root: &Path) -> (Vec<HookEntry>, Vec<Hint>) {
             } else {
                 standard_githooks::parse(&content)
             };
-            let enabled = !is_lifecycle && hooks_dir.join(hook_name).exists();
+            let enabled = is_lifecycle || hooks_dir.join(hook_name).exists();
             Some(HookEntry {
                 name: hook_name,
                 enabled,

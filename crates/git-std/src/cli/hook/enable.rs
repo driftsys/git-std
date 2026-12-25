@@ -1,14 +1,36 @@
 use standard_githooks::KNOWN_HOOKS;
 
+use super::LIFECYCLE_HOOKS;
 use crate::ui;
+
+/// Return `true` when `hook_name` has a shim that can be enabled or disabled.
+/// Otherwise report why it has none.
+fn check_has_shim(hook_name: &str) -> bool {
+    if KNOWN_HOOKS.contains(&hook_name) {
+        return true;
+    }
+    let message = if LIFECYCLE_HOOKS.contains(&hook_name) {
+        format!(
+            "{hook_name} has no shim to enable or disable: git std bump runs it when \
+             .githooks/{hook_name}.hooks exists"
+        )
+    } else if hook_name == "bootstrap" {
+        "bootstrap has no shim to enable or disable: git std bootstrap runs it when \
+         .githooks/bootstrap.hooks exists"
+            .to_string()
+    } else {
+        format!(
+            "unknown hook '{hook_name}' — known hooks: {}",
+            KNOWN_HOOKS.join(", ")
+        )
+    };
+    ui::error(&message);
+    false
+}
 
 /// Run the `hook enable <hook>` subcommand. Returns the process exit code.
 pub fn enable(hook_name: &str) -> i32 {
-    if !KNOWN_HOOKS.contains(&hook_name) {
-        ui::error(&format!(
-            "unknown hook '{hook_name}' — known hooks: {}",
-            KNOWN_HOOKS.join(", ")
-        ));
+    if !check_has_shim(hook_name) {
         return 1;
     }
 
@@ -49,11 +71,7 @@ pub fn enable(hook_name: &str) -> i32 {
 
 /// Run the `hook disable <hook>` subcommand. Returns the process exit code.
 pub fn disable(hook_name: &str) -> i32 {
-    if !KNOWN_HOOKS.contains(&hook_name) {
-        ui::error(&format!(
-            "unknown hook '{hook_name}' — known hooks: {}",
-            KNOWN_HOOKS.join(", ")
-        ));
+    if !check_has_shim(hook_name) {
         return 1;
     }
 

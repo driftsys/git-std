@@ -50,9 +50,9 @@ and commit them.
 This runs the environment checks and any project-specific bootstrap
 commands (via `git std bootstrap` under the hood).
 
-To set up only hooks without the rest of `init` — e.g. in a repo that
-already has a `.git-std.toml` and bootstrap script — run
-`git std hook install` directly.
+Do not run `git std init` for this: it writes the shims again from the hooks
+that you select in its prompt, and it can rewrite `.git-std.toml`. To change
+which hooks are active, use `git std hook enable` and `git std hook disable`.
 
 ## AI agent skills
 
@@ -92,7 +92,7 @@ Use `--strict` to enforce types and scopes from
 ## Preview changelog
 
 ```bash
-git std changelog --stdout
+git std changelog
 ```
 
 ## Bump, changelog, and tag

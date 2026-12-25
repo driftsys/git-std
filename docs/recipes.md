@@ -8,7 +8,7 @@ Shorten common commands with git aliases:
 git config --global alias.sc "std commit"
 git config --global alias.sb "std bump"
 git config --global alias.sl "std changelog"
-git config --global alias.sk "std check"
+git config --global alias.sk "std lint"
 ```
 
 Then use:
@@ -17,7 +17,7 @@ Then use:
 git sc           # interactive commit
 git sc -am "fix(auth): handle expired tokens"
 git sk --range main..HEAD
-git sl --stdout  # preview changelog
+git sl           # preview changelog
 git sb           # bump + changelog + tag
 ```
 
@@ -290,12 +290,13 @@ directory (e.g. `crates/core/CHANGELOG.md`). The root
 ### Setting up hooks
 
 ```bash
-git std hook install
+git std init
 ```
 
 This writes `.githooks/*.hooks` template files and shim
 scripts, sets `core.hooksPath`, and prompts which hooks to
-enable.
+enable. It also writes `./bootstrap` and `.git-std.toml`, adds a
+section to `README.md` and `AGENTS.md`, and stages these files.
 
 ### Hook types
 
@@ -397,7 +398,7 @@ mixed pushes run all four commands.
 ```bash
 git std hook enable pre-push
 git std hook disable post-commit
-git std hook list              # see status of all hooks
+git std hook list              # see status of the git hooks
 ```
 
 ## Release management
