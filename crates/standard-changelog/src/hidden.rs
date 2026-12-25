@@ -1,16 +1,22 @@
 //! Lines of a Markdown text that a code block or an HTML comment hides.
 
-/// For each line, whether it is part of a code block. A code block without an end
-/// hides nothing. Fences must be at the start of the line.
-pub(crate) fn in_code_block(lines: &[&str]) -> Vec<bool> {
-    hidden(lines, code_block)
-}
-
-/// For each line, whether it is part of a code block or starts in a comment.
+/// For each line, whether it is part of a code block or starts in a comment. A code
+/// block without an end hides nothing. Fences must be at the start of the line.
 pub(crate) fn in_code_block_or_comment(lines: &[&str]) -> Vec<bool> {
-    hidden(lines, |lines| {
-        code_block(lines).or_else(|| Some(1..comment(lines)?))
-    })
+    let mut hidden = vec![false; lines.len()];
+    let mut start = 0;
+    while start < lines.len() {
+        let block = &lines[start..];
+        match code_block(block).or_else(|| Some(1..comment(block)?)) {
+            Some(range) => {
+                let end = start + range.end;
+                hidden[start + range.start..end].fill(true);
+                start = end;
+            }
+            None => start += 1,
+        }
+    }
+    hidden
 }
 
 /// The number of lines of the HTML comment that starts with the first line.
@@ -21,23 +27,6 @@ pub(crate) fn comment(lines: &[&str]) -> Option<usize> {
     }
     let end = lines.iter().skip(1).position(|line| line.contains("-->"))?;
     Some(end + 2)
-}
-
-/// `block` gives the hidden lines of a block that starts with the first line.
-fn hidden(lines: &[&str], block: impl Fn(&[&str]) -> Option<std::ops::Range<usize>>) -> Vec<bool> {
-    let mut hidden = vec![false; lines.len()];
-    let mut start = 0;
-    while start < lines.len() {
-        match block(&lines[start..]) {
-            Some(range) => {
-                let end = start + range.end;
-                hidden[start + range.start..end].fill(true);
-                start = end;
-            }
-            None => start += 1,
-        }
-    }
-    hidden
 }
 
 fn code_block(lines: &[&str]) -> Option<std::ops::Range<usize>> {

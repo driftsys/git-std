@@ -1,7 +1,9 @@
 //! Insert a rendered section into an existing changelog.
 
 use crate::hidden::{comment, in_code_block_or_comment};
-use crate::unreleased::{generated_section, is_blank, is_section_start, is_version_heading};
+use crate::unreleased::{
+    generated_section, is_blank, is_section_start, is_version_heading, names_a_release,
+};
 
 /// Insert `section` directly below the title of `existing`, and remove the
 /// generated "Unreleased" sections at the top. All other text stays as it is,
@@ -19,7 +21,7 @@ pub(crate) fn splice(existing: &str, section: &str, title: &str) -> String {
     let generated = |text: &str| text.replace('\n', line_end);
 
     let front_matter = front_matter(&lines);
-    let title_end = title_end(&lines, front_matter);
+    let title_end = title_end(&lines, front_matter, title);
     let (head, rest) = lines.split_at(title_end.unwrap_or(front_matter));
     let mut out = head.concat();
     if !out.is_empty() {
@@ -33,7 +35,7 @@ pub(crate) fn splice(existing: &str, section: &str, title: &str) -> String {
     }
     out.push_str(&generated(section));
 
-    let (before, after) = without_generated_sections(rest);
+    let (before, after) = without_generated_sections(rest, section);
     for part in [before, after] {
         if !part.is_empty() {
             out.push_str(line_end);
@@ -49,18 +51,26 @@ fn front_matter(lines: &[&str]) -> usize {
     if !lines.first().is_some_and(is_fence) {
         return 0;
     }
-    let end = lines.iter().skip(1).position(is_fence);
-    end.map_or(0, |end| end + 2)
+    let Some(length) = lines.iter().skip(1).position(is_fence) else {
+        return 0;
+    };
+    // With a release between them, the two lines are horizontal rules.
+    let has_release = lines[1..=length]
+        .iter()
+        .any(|line| is_version_heading(line));
+    if has_release { 0 } else { length + 2 }
 }
 
 /// The number of lines up to the title and with it. Only comments and empty lines
-/// can come before the title, after the front matter.
-fn title_end(lines: &[&str], front_matter: usize) -> Option<usize> {
+/// can come before the title, after the front matter. The heading of a release is a
+/// title only if it is the configured `title`.
+fn title_end(lines: &[&str], front_matter: usize, title: &str) -> Option<usize> {
     let mut position = front_matter;
     loop {
         let line = lines.get(position)?;
-        if line.starts_with("# ") {
-            return (!is_version_heading(line)).then_some(position + 1);
+        if let Some(text) = line.strip_prefix("# ") {
+            let is_title = text.trim() == title.trim() || !names_a_release(line);
+            return is_title.then_some(position + 1);
         }
         position += if is_blank(line) {
             1
@@ -73,12 +83,15 @@ fn title_end(lines: &[&str], front_matter: usize) -> Option<usize> {
 /// The lines before and after the generated "Unreleased" sections, if the first
 /// section is one. Else, all lines are in the second part. The parts have no
 /// empty lines where they meet other text.
-fn without_generated_sections<'a, 'b>(lines: &'a [&'b str]) -> (&'a [&'b str], &'a [&'b str]) {
+fn without_generated_sections<'a, 'b>(
+    lines: &'a [&'b str],
+    new: &str,
+) -> (&'a [&'b str], &'a [&'b str]) {
     let hidden = in_code_block_or_comment(lines);
     let first = (0..lines.len()).find(|&i| !hidden[i] && is_section_start(lines[i]));
     let (before, mut after) = lines.split_at(first.unwrap_or(0));
     let mut is_removed = false;
-    while let Some(length) = generated_section(after) {
+    while let Some(length) = generated_section(after, new) {
         after = trim_start(&after[length..]);
         is_removed = true;
     }
@@ -168,7 +181,11 @@ mod tests {
             OLD,
             "# [1.2.0](https://x) (2026-01-01)\n\n- a\n",
             "# v1.2.0\n\n- a\n",
+            "# Version 0.8.21\n\n- a\n",
+            "# Release 0.1.46 (2024-02-07)\n\n- a\n",
+            "# [Unreleased]\n\n- a\n",
             "About.\n\n# Title below text\n",
+            "---\n\n## 1.1.0\n\n- b\n\n---\n\n## 1.0.0\n\n- a\n",
             "<!-- not closed\n# Title\n",
         ] {
             assert_eq!(insert(text), format!("# Changelog\n\n{NEW}\n{text}"));
@@ -195,6 +212,9 @@ mod tests {
             "## Unreleased (2026-01-01)\n\nMaintenance release with no user-facing changes.\n";
         assert_replaced(empty, OLD);
         assert_replaced(&PLAIN.replacen(")\n", ")  \n", 1), OLD);
+        // A formatter can change the list markers.
+        assert_replaced(&PLAIN.replace("- ", "* "), OLD);
+        assert_replaced(&LINKED.replace("- ", "+ "), OLD);
         // Without an empty line before the release.
         assert_eq!(
             insert(&format!("# Changelog\n{PLAIN}{OLD}")),
@@ -261,20 +281,45 @@ mod tests {
     }
 
     #[test]
-    fn a_note_without_indentation_is_replaced_if_link_definitions_follow() {
-        let note = "\n### BREAKING CHANGES\n\n- first\n\nsecond:\n\n```sh\n# install\nx\n```\n\n\
-            [note]: https://z\nthird\n";
+    fn the_configured_title_can_look_like_a_version() {
+        for title in ["2.0 Changelog", "Unreleased and released"] {
+            let once = splice(OLD, NEW, title);
+            assert_eq!(once, format!("# {title}\n\n{NEW}\n{OLD}"));
+            assert_eq!(splice(&once, NEW, title), once);
+        }
+    }
+
+    /// Older versions wrote the notes without indentation.
+    #[test]
+    fn a_note_without_indentation_is_replaced() {
+        let note = "- first\nline\n\nsecond:\n\n### Migration\n\n```sh\n# install\nx\n```\n\n\
+            [note]: https://z\nthird\n- other\n";
+        let indented = note.replace('\n', "\n  ").replace("\n  \n", "\n\n");
+        let indented = indented.trim_end().replace("\n  - other", "\n- other");
+        let new = format!("{NEW}\n### BREAKING CHANGES\n\n{indented}\n");
         let links = "\n[Unreleased]: https://x\n[abc1234]: https://y\n";
-        let linked = PLAIN.replace("(abc1234)", "([abc1234])");
-        assert_replaced(&format!("{linked}{note}{links}"), OLD);
-        // Without the definitions, the text can be an introduction.
-        assert_eq!(
-            insert(&format!("# Changelog\n\n{PLAIN}{note}\n{OLD}")),
-            format!(
-                "# Changelog\n\n{NEW}\n{}\n{OLD}",
-                &note[note.find("second").unwrap()..]
-            )
-        );
+        let linked = PLAIN
+            .replace("## Unreleased", "## [Unreleased]")
+            .replace("(abc1234)", "([abc1234])");
+        for old in [
+            format!("{PLAIN}\n### BREAKING CHANGES\n\n{note}"),
+            format!("{linked}\n### BREAKING CHANGES\n\n{note}{links}"),
+        ] {
+            assert_eq!(
+                splice(&format!("# Changelog\n\n{old}\n{OLD}"), &new, "Changelog"),
+                format!("# Changelog\n\n{new}\n{OLD}")
+            );
+            // Other text is not a part of the note.
+            let text = "Text of the user.\n";
+            assert_eq!(
+                splice(
+                    &format!("# Changelog\n\n{old}\n{text}\n{OLD}"),
+                    &new,
+                    "Changelog"
+                ),
+                format!("# Changelog\n\n{new}\n{text}\n{OLD}")
+            );
+        }
     }
 
     #[test]
@@ -284,6 +329,13 @@ mod tests {
         let note = "### BREAKING CHANGES\n\n- first\n\n```\nx\n";
         let text = insert(&format!("# Changelog\n\n{PLAIN}\n{note}\n{release}"));
         assert!(text.ends_with(release), "{text}");
+
+        // A note that has the line of a heading does not reach that heading.
+        let note = "### BREAKING CHANGES\n\n- first\n";
+        let new = format!("{NEW}\n{note}\n  ## 1.0.0\n");
+        let text = splice(&format!("{PLAIN}\n{note}\n{release}"), &new, "Changelog");
+        // Not the indented line of the new note.
+        assert!(text.ends_with(&format!("\n{release}")), "{text}");
     }
 
     #[test]

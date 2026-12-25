@@ -1,6 +1,5 @@
 //! Find the "Unreleased" sections that this crate wrote.
 
-use crate::hidden::in_code_block;
 use crate::render::{MAINTENANCE_NOTE, NOTES_HEADING};
 
 /// The number of lines of the generated "Unreleased" section that starts with the
@@ -11,7 +10,10 @@ use crate::render::{MAINTENANCE_NOTE, NOTES_HEADING};
 /// definition has a label that the section uses, so other groups and definitions
 /// are text of the user. In no case does the section go past the next line that
 /// starts with `## `.
-pub(crate) fn generated_section(lines: &[&str]) -> Option<usize> {
+///
+/// `new` is the section that replaces it. It has the same breaking change notes,
+/// so it shows which lines without indentation are a part of an old note.
+pub(crate) fn generated_section(lines: &[&str], new: &str) -> Option<usize> {
     if !is_generated_heading(lines.first()?) {
         return None;
     }
@@ -21,6 +23,12 @@ pub(crate) fn generated_section(lines: &[&str]) -> Option<usize> {
     while let Some(blank) = lines[end..].iter().position(|line| !is_blank(line)) {
         let next = end + blank;
         let line = lines[next].trim_end();
+        // Older versions wrote the notes without indentation.
+        if is_note && !line.starts_with("## ") && is_note_line(line, new) {
+            last = Line::Continuation;
+            end = next + 1;
+            continue;
+        }
         if is_section_heading(line) {
             break;
         }
@@ -30,23 +38,20 @@ pub(crate) fn generated_section(lines: &[&str]) -> Option<usize> {
             Line::Definition => is_used(line, &lines[..end]),
             _ => true,
         };
-        if is_generated && last.can_precede(kind, blank > 0, is_note) {
-            is_note |= line == NOTES_HEADING;
-            last = kind;
-            end = next + 1;
-            continue;
-        }
-        // Older versions wrote the notes without indentation.
-        if !is_note || last == Line::Definition || kind == Line::Group {
+        if !is_generated || !last.can_precede(kind, blank > 0, is_note) {
             break;
         }
-        let Some(definition) = generated_definition(&lines[next..]) else {
-            break;
-        };
-        last = Line::Definition;
-        end = next + definition + 1;
+        is_note |= line == NOTES_HEADING;
+        last = kind;
+        end = next + 1;
     }
     Some(end)
+}
+
+/// Whether the section `new` has `line` with indentation.
+fn is_note_line(line: &str, new: &str) -> bool {
+    new.lines()
+        .any(|new| new.strip_prefix("  ").map(str::trim_end) == Some(line))
 }
 
 /// Whether an entry with a hash follows the heading of a group.
@@ -101,6 +106,18 @@ pub(crate) fn is_section_start(line: &str) -> bool {
     line.starts_with("## ") || is_version_heading(line)
 }
 
+/// Whether the heading `line` of level 1 is the one of a release: it has a version,
+/// as in `# Version 1.0`, or starts with "Unreleased".
+pub(crate) fn names_a_release(line: &str) -> bool {
+    let text = line.trim_start_matches(['#', ' ', '[']);
+    let has_version = text
+        .as_bytes()
+        .windows(3)
+        .any(|part| part[0].is_ascii_digit() && part[1] == b'.' && part[2].is_ascii_digit());
+    let start = text.get(.."unreleased".len());
+    has_version || start.is_some_and(|start| start.eq_ignore_ascii_case("unreleased"))
+}
+
 /// Whether `line` is a heading of level 1 to 3 that starts with a version.
 pub(crate) fn is_version_heading(line: &str) -> bool {
     let text = line.trim_start_matches('#');
@@ -146,7 +163,11 @@ impl Line {
     fn of(line: &str) -> Self {
         if line.starts_with("### ") {
             Self::Group
-        } else if line.starts_with("- ") || line == "-" {
+        } else if line == "-"
+            || ["- ", "* ", "+ "]
+                .iter()
+                .any(|marker| line.starts_with(marker))
+        {
             Self::Item
         } else if line.starts_with("  ") {
             Self::Continuation
@@ -172,23 +193,6 @@ impl Line {
             Self::Heading | Self::Other => false,
         }
     }
-}
-
-/// The position of the first link definition that this crate writes, if no other
-/// section starts before it.
-fn generated_definition(lines: &[&str]) -> Option<usize> {
-    let next_section = lines.iter().position(|line| line.starts_with("## "));
-    let lines = &lines[..next_section.unwrap_or(lines.len())];
-    let hidden = in_code_block(lines);
-    let position = (0..lines.len()).find(|&i| {
-        !hidden[i] && (is_section_heading(lines[i]) || is_generated_definition(lines[i]))
-    })?;
-    is_generated_definition(lines[position]).then_some(position)
-}
-
-/// The label is "Unreleased" or the hash of a commit.
-fn is_generated_definition(line: &str) -> bool {
-    definition_label(line).is_some_and(|label| label == "Unreleased" || is_hash(label))
 }
 
 fn definition_label(line: &str) -> Option<&str> {
