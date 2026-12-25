@@ -93,7 +93,7 @@ fn changelog_range_invalid_missing_dotdot() {
         .current_dir(dir.path())
         .assert()
         .code(1)
-        .stderr(predicate::str::contains("range must contain '..'"));
+        .stderr(predicate::str::contains("range must have the form A..B"));
 }
 
 #[test]
@@ -428,6 +428,7 @@ fn changelog_range_start_as_full_tag_ref_links_compare_from_the_tag() {
     );
     create_tag(dir.path(), "v1.0.0");
     add_commit(dir.path(), "a.txt", "feat: add feature A");
+    create_tag(dir.path(), "v1.1.0");
 
     let short = changelog_in(dir.path(), &["--range", "v1.0.0..HEAD"]);
     let full = changelog_in(dir.path(), &["--range", "refs/tags/v1.0.0..HEAD"]);

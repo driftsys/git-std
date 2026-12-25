@@ -9,6 +9,7 @@ pub mod hook;
 pub mod init;
 pub mod lfs;
 pub mod lint;
+mod range;
 pub mod registry;
 pub mod tag;
 pub mod update_check;

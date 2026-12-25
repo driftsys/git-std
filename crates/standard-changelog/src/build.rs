@@ -1,3 +1,4 @@
+use crate::link::without_v;
 use crate::{ChangelogConfig, ChangelogEntry, VersionRelease};
 
 /// Build a [`VersionRelease`] from raw commit data.
@@ -164,7 +165,7 @@ fn assemble_release(
     VersionRelease {
         tag: version.to_string(),
         date: String::new(),
-        prev_tag: prev_tag.map(|t| t.strip_prefix('v').unwrap_or(t).to_string()),
+        prev_tag: prev_tag.map(|tag| without_v(tag).to_string()),
         groups,
         breaking_changes,
     }
@@ -445,7 +446,10 @@ mod squash_tests {
 
     #[test]
     fn hidden_type_listed_in_sections_keeps_breaking_note() {
-        let mut config = ChangelogConfig::default();
+        let mut config = ChangelogConfig {
+            hidden: vec!["chore".to_string()],
+            ..Default::default()
+        };
         config
             .sections
             .push(("chore".to_string(), "Chores".to_string()));

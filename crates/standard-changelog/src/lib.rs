@@ -48,5 +48,7 @@ mod unreleased;
 pub use build::{build_release, build_tagged_release};
 pub use date::{days_to_date, format_date};
 pub use host::detect_host;
+pub use link::without_v;
 pub use model::*;
 pub use render::{MAINTENANCE_NOTE, prepend_release, render, render_version};
+pub use splice::has_section;

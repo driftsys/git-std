@@ -229,11 +229,12 @@ Generate or update the changelog from git history.
 
 **Flags:**
 
-| Flag                   | Description                              |
-| ---------------------- | ---------------------------------------- |
-| `--full`               | Regenerate the root changelog            |
-| `--range <range>`      | Generate for a tag range (e.g. `v1..v2`) |
-| `-w`, `--write [path]` | Write to file (default: CHANGELOG.md)    |
+| Flag                     | Description                                                |
+| ------------------------ | ---------------------------------------------------------- |
+| `--full`                 | Regenerate the root changelog                              |
+| `--range <range>`        | Generate for a tag range (e.g. `v1..v2`)                   |
+| `-w`, `--write [path]`   | Write to file (default: CHANGELOG.md)                      |
+| `-p`, `--package <name>` | Generate the changelog of one package (only in a monorepo) |
 
 Output goes to stdout by default. Pass `-w` / `--write` to
 write to `CHANGELOG.md` in the root of the work tree, or in
@@ -242,18 +243,28 @@ A new section goes directly below the title and replaces the
 "Unreleased" sections that git-std wrote at the top.
 `--full` regenerates the root changelog from the history. In monorepo mode, the
 changelog of each package only gets its unreleased section. With `--package`,
-`--full` has no effect.
+the command writes the unreleased changes of the package, and ignores `--range`
+and `--full`.
 
 `--full` and `--range` are mutually exclusive. Without
 either, generates an incremental changelog from unreleased
 commits since the last tag.
 
-A `--range` that ends at a tag and contains at least one commit renders a
-section for that tag from the commits in the range, with the maintenance line
-when no commit is visible. A range that does not end at a tag, or an empty
-range, prints "no conventional commits found" when nothing is visible. A
-reversed range prints a warning with a hint for the corrected range and exits
-1.
+A `--range` has the form `A..B`. An omitted `A` or `B` is `HEAD`. If it ends at
+a commit with a tag and contains at least one commit, it renders a section for
+that tag from the commits in the range. If `A` is a commit with a tag too, the
+section has a compare link, and the maintenance line when no commit is visible.
+Any other range, and an empty one, prints "no conventional commits found" when
+nothing is visible. With `-w`, a release that has a section in the file already
+is an error.
+
+**Exit codes:** `0` = success, also when there is nothing new to write, `1` =
+error, for example `--full` in a repository without a release or a visible
+change, `2` = usage error, for example `--range` together with `--full`. An
+empty range that does not end at the checked-out commit, and whose inverse
+direction has commits, exits `1` with a hint naming the inverse range, as with
+`git std lint --range`. A range that Git cannot resolve exits `1` here, but `2`
+with `git std lint`.
 
 ## `git std init`
 
