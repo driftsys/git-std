@@ -4,15 +4,27 @@
 fn init_test_repo() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path();
-    git(p, &["init"]);
-    git(p, &["config", "user.name", "Test"]);
-    git(p, &["config", "user.email", "test@test.com"]);
+    init(p);
 
     std::fs::write(p.join("hello.txt"), "hello").unwrap();
     git(p, &["add", "hello.txt"]);
     git(p, &["commit", "-m", "feat: initial commit"]);
 
     dir
+}
+
+/// Helper: `git init` with settings that replace those of the user.
+fn init(dir: &std::path::Path) {
+    git(dir, &["init"]);
+    for (name, value) in [
+        ("user.name", "Test"),
+        ("user.email", "test@test.com"),
+        ("commit.gpgsign", "false"),
+        ("core.hooksPath", "/dev/null"),
+        ("core.excludesFile", "/dev/null"),
+    ] {
+        git(dir, &["config", name, value]);
+    }
 }
 
 fn git(dir: &std::path::Path, args: &[&str]) -> String {
@@ -38,9 +50,7 @@ fn head_message(dir: &std::path::Path) -> String {
 fn create_commit_writes_to_repo() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path();
-    git(p, &["init"]);
-    git(p, &["config", "user.name", "Test"]);
-    git(p, &["config", "user.email", "test@test.com"]);
+    init(p);
 
     std::fs::write(p.join("hello.txt"), "hello").unwrap();
     git(p, &["add", "hello.txt"]);

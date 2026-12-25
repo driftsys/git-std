@@ -12,6 +12,13 @@ mod unix {
             .status()
             .expect("git init");
         assert!(status.success());
+        // The ignore rules of the user can cover `.gitattributes`.
+        let status = Command::new("git")
+            .args(["config", "core.excludesFile", "/dev/null"])
+            .current_dir(repo.path())
+            .status()
+            .expect("git config");
+        assert!(status.success());
         repo
     }
 

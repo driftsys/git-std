@@ -1,7 +1,8 @@
-//! The versions written in the repository match the git-std package version.
+//! The versions of the workspace dependencies and of `project.toml` match the
+//! git-std package version.
 //!
-//! A release that leaves one of them at the old version still builds, because
-//! `0.1.0` as a dependency requirement also accepts `0.1.1`.
+//! The build does not find every difference: a dependency requirement of `0.1.0`
+//! also accepts `0.1.1`, and nothing in the build reads `project.toml`.
 
 use std::path::Path;
 
@@ -23,13 +24,14 @@ fn workspace_dependency_versions_match_the_package_version() {
     let dependencies = manifest["workspace"]["dependencies"]
         .as_table()
         .expect("[workspace.dependencies]");
-    let members: Vec<_> = dependencies
-        .iter()
-        .filter(|(_, dependency)| dependency.get("path").is_some())
-        .collect();
-
-    assert!(!members.is_empty(), "no workspace path dependencies found");
-    for (name, dependency) in members {
+    for name in [
+        "standard-commit",
+        "standard-version",
+        "standard-changelog",
+        "standard-githooks",
+    ] {
+        let dependency = &dependencies[name];
+        assert!(dependency.get("path").is_some(), "{name} has no path");
         assert_eq!(
             dependency
                 .get("version")

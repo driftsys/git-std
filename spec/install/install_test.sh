@@ -130,10 +130,11 @@ test_sha256_check_tampered_file_fails() {
             shasum -a 256 archive.tar.gz > archive.tar.gz.sha256
         fi
     )
+    # assert and assert_fails evaluate their argument inside parentheses. Do not add
+    # more: bash reads a leading "((" as arithmetic. The single quotes keep the path
+    # out of the evaluated text.
+    assert 'cd "$tmp" && sha256_check archive.tar.gz.sha256'
     echo "tampered content" > "$tmp/archive.tar.gz"
-    # assert_fails evaluates its argument inside parentheses. Do not add more: bash
-    # reads a leading "((" as arithmetic. The single quotes keep the path out of
-    # the evaluated text.
     assert_fails 'cd "$tmp" && sha256_check archive.tar.gz.sha256'
     rm -rf "$tmp"
 }
