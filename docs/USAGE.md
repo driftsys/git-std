@@ -225,6 +225,8 @@ Generate or update the changelog from git history.
 Output goes to stdout by default. Pass `-w` / `--write` to
 write to `CHANGELOG.md` in the root of the work tree, or in
 the package with `--package`, or `-w <path>` for a custom path.
+A new section goes directly below the title and replaces the
+"Unreleased" sections that git-std wrote at the top.
 `--full` and `--range` are mutually exclusive. Without
 either, generates an incremental changelog from unreleased
 commits since the last tag.

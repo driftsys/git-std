@@ -1,14 +1,16 @@
 //! Find the "Unreleased" sections that this crate wrote.
 
 use crate::hidden::in_code_block;
-use crate::render::MAINTENANCE_NOTE;
+use crate::render::{MAINTENANCE_NOTE, NOTES_HEADING};
 
 /// The number of lines of the generated "Unreleased" section that starts with the
 /// first line, without the empty lines after it.
 ///
 /// The section ends at the first line that [`crate::render_version`] does not write
-/// there, so text of the user below it is not part of the section. In no case
-/// does it go past the next line that starts with `## `.
+/// there. Each entry of a group has the hash of its commit, and each link
+/// definition has a label that the section uses, so other groups and definitions
+/// are text of the user. In no case does the section go past the next line that
+/// starts with `## `.
 pub(crate) fn generated_section(lines: &[&str]) -> Option<usize> {
     if !is_generated_heading(lines.first()?) {
         return None;
@@ -23,8 +25,13 @@ pub(crate) fn generated_section(lines: &[&str]) -> Option<usize> {
             break;
         }
         let kind = Line::of(line);
-        if last.can_precede(kind, blank > 0, is_note) {
-            is_note |= line == "### BREAKING CHANGES";
+        let is_generated = match kind {
+            Line::Group => line == NOTES_HEADING || is_group(&lines[next + 1..]),
+            Line::Definition => is_used(line, &lines[..end]),
+            _ => true,
+        };
+        if is_generated && last.can_precede(kind, blank > 0, is_note) {
+            is_note |= line == NOTES_HEADING;
             last = kind;
             end = next + 1;
             continue;
@@ -42,8 +49,54 @@ pub(crate) fn generated_section(lines: &[&str]) -> Option<usize> {
     Some(end)
 }
 
-/// Whether `line` starts a section: `## `, or a version in a heading of another
-/// level, as other tools write it.
+/// Whether an entry with a hash follows the heading of a group.
+fn is_group(lines: &[&str]) -> bool {
+    let entry = lines.iter().position(|line| !is_blank(line));
+    entry.is_some_and(|entry| has_hash(&lines[entry..]))
+}
+
+/// Whether the entry that starts with the first line has the hash of a commit:
+/// `(abc1234)`, or `([abc1234])` with a link.
+fn has_hash(lines: &[&str]) -> bool {
+    let is_entry = lines
+        .first()
+        .is_some_and(|line| Line::of(line.trim_end()) == Line::Item);
+    let others = lines
+        .iter()
+        .skip(1)
+        .take_while(|line| line.starts_with("  "));
+    is_entry
+        && lines.iter().take(1).chain(others).any(|line| {
+            line.split_whitespace().any(|word| {
+                let word = word.trim_end_matches(',');
+                word.strip_prefix('(')
+                    .and_then(|word| word.strip_suffix(')'))
+                    .map(|word| {
+                        let label = word
+                            .strip_prefix('[')
+                            .and_then(|word| word.strip_suffix(']'));
+                        label.unwrap_or(word)
+                    })
+                    .is_some_and(is_hash)
+            })
+        })
+}
+
+/// Whether `lines` use the label of the link definition `line`.
+fn is_used(line: &str, lines: &[&str]) -> bool {
+    definition_label(line).is_some_and(|label| {
+        let link = format!("[{label}]");
+        lines.iter().any(|line| line.contains(&link))
+    })
+}
+
+/// Whether `text` can be the hash of a commit.
+fn is_hash(text: &str) -> bool {
+    (7..=64).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Whether `line` starts a section: `## `, or a version in a heading of level 1
+/// to 3, as other tools write it.
 pub(crate) fn is_section_start(line: &str) -> bool {
     line.starts_with("## ") || is_version_heading(line)
 }
@@ -93,7 +146,7 @@ impl Line {
     fn of(line: &str) -> Self {
         if line.starts_with("### ") {
             Self::Group
-        } else if line.starts_with("- ") {
+        } else if line.starts_with("- ") || line == "-" {
             Self::Item
         } else if line.starts_with("  ") {
             Self::Continuation
@@ -135,10 +188,7 @@ fn generated_definition(lines: &[&str]) -> Option<usize> {
 
 /// The label is "Unreleased" or the hash of a commit.
 fn is_generated_definition(line: &str) -> bool {
-    definition_label(line).is_some_and(|label| {
-        label == "Unreleased"
-            || (7..=40).contains(&label.len()) && label.bytes().all(|b| b.is_ascii_hexdigit())
-    })
+    definition_label(line).is_some_and(|label| label == "Unreleased" || is_hash(label))
 }
 
 fn definition_label(line: &str) -> Option<&str> {

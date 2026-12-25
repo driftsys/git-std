@@ -7,9 +7,8 @@ use std::sync::OnceLock;
 
 static REMOVED_GIT_DIR: OnceLock<OsString> = OnceLock::new();
 
-/// Remove `GIT_DIR` if Git started this process in a hook, the work tree has a
-/// `.git` file, as a linked worktree has, and Git finds the same repository
-/// without the variable.
+/// Remove `GIT_DIR`, as Git sets it in a hook, if the work tree has a `.git` file
+/// and Git finds the same repository without the variable.
 ///
 /// Git sets `GIT_DIR` but not `GIT_WORK_TREE` in such a hook. A Git command then
 /// takes its current directory as the root of the work tree, which is wrong in a
@@ -19,7 +18,9 @@ static REMOVED_GIT_DIR: OnceLock<OsString> = OnceLock::new();
 ///
 /// No other thread may run, because this changes the environment of the process.
 pub unsafe fn complete_hook_environment() {
-    if std::env::var_os("GIT_WORK_TREE").is_some() {
+    // With these variables, Git can find another root, or none.
+    let others = ["GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES"];
+    if others.iter().any(|name| std::env::var_os(name).is_some()) {
         return;
     }
     let Some(git_dir) = std::env::var_os("GIT_DIR") else {
@@ -43,7 +44,7 @@ pub fn restore_git_dir(command: &mut Command) {
 }
 
 /// Whether Git finds `git_dir` from `current_dir` through a `.git` file, as in a
-/// linked worktree. In a main worktree, `.git` is a directory.
+/// linked worktree, a submodule or a repository with a separate Git directory.
 fn is_found_through_file(git_dir: &Path, current_dir: &Path) -> bool {
     // The first `.git` can be the one of a nested repository.
     let Some(dot_git) = current_dir

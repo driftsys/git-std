@@ -7,6 +7,10 @@ use crate::unreleased::{generated_section, is_blank, is_section_start, is_versio
 /// generated "Unreleased" sections at the top. All other text stays as it is,
 /// except empty lines around these places. A file without a title gets `title`.
 pub(crate) fn splice(existing: &str, section: &str, title: &str) -> String {
+    if let Some(text) = existing.strip_prefix('\u{feff}') {
+        // The byte order mark is not part of the first line.
+        return format!("\u{feff}{}", splice(text, section, title));
+    }
     let lines: Vec<&str> = existing.split_inclusive('\n').collect();
     let line_end = match lines.first() {
         Some(line) if line.ends_with("\r\n") => "\r\n",
@@ -41,7 +45,7 @@ pub(crate) fn splice(existing: &str, section: &str, title: &str) -> String {
 
 /// The number of lines of the front matter, or 0.
 fn front_matter(lines: &[&str]) -> usize {
-    let is_fence = |line: &&str| line.trim_start_matches('\u{feff}').trim_end() == "---";
+    let is_fence = |line: &&str| line.trim_end() == "---";
     if !lines.first().is_some_and(is_fence) {
         return 0;
     }
@@ -54,7 +58,7 @@ fn front_matter(lines: &[&str]) -> usize {
 fn title_end(lines: &[&str], front_matter: usize) -> Option<usize> {
     let mut position = front_matter;
     loop {
-        let line = lines.get(position)?.trim_start_matches('\u{feff}');
+        let line = lines.get(position)?;
         if line.starts_with("# ") {
             return (!is_version_heading(line)).then_some(position + 1);
         }
@@ -101,8 +105,8 @@ mod tests {
 
     const NEW: &str = "## Unreleased (2026-01-02)\n\n### Features\n\n- new (abc1234)\n";
     const OLD: &str = "## 1.0.0 (2026-01-01)\n\n- old\n";
-    const PLAIN: &str = "## Unreleased (2026-01-01)\n\n### Features\n\n- a\n  b\n";
-    const LINKED: &str = "## [Unreleased] (2026-01-01)\n\n### Features\n\n- a\n\n\
+    const PLAIN: &str = "## Unreleased (2026-01-01)\n\n### Features\n\n- a\n  (abc1234)\n";
+    const LINKED: &str = "## [Unreleased] (2026-01-01)\n\n### Features\n\n- a ([abc1234])\n\n\
         [Unreleased]: https://x\n[abc1234]: https://y\n";
 
     /// Insert `NEW` two times, and check that the second time changes nothing.
@@ -208,6 +212,11 @@ mod tests {
             "# Old title\n\nAbout.\n\n## 1.0.0\n",
             "### 1.0.1\n\n- b\n",
             "```\n## 1.0.0\n```\n",
+            "[semver]: https://semver.org\n\nWe follow [semver].\n\n## 1.0.0\n",
+            "[//]: # (A comment)\n\n## 1.0.0\n",
+            "### Version 1.2\n\n- b (added)\n- c\n\n### 2024-03-01\n\n- d\n",
+            "### How to read this file\n\nText.\n\n## 1.0.0\n",
+            "### Notes\n",
         ] {
             assert_replaced(PLAIN, rest);
             assert_replaced(LINKED, rest);
@@ -216,6 +225,22 @@ mod tests {
                 assert_replaced(&format!("{PLAIN}\n{note}"), rest);
             }
         }
+    }
+
+    /// Older versions wrapped a line before a long first word.
+    #[test]
+    fn an_entry_with_an_empty_first_line_is_replaced() {
+        let word = "x".repeat(100);
+        let section = PLAIN.replace("- a\n", &format!("- b (abc1235)\n-\n  {word}\n"));
+        assert_replaced(&section, OLD);
+    }
+
+    #[test]
+    fn a_byte_order_mark_stays_at_the_start() {
+        assert_eq!(
+            insert(&format!("\u{feff}{OLD}")),
+            format!("\u{feff}# Changelog\n\n{NEW}\n{OLD}")
+        );
     }
 
     #[test]
@@ -240,7 +265,8 @@ mod tests {
         let note = "\n### BREAKING CHANGES\n\n- first\n\nsecond:\n\n```sh\n# install\nx\n```\n\n\
             [note]: https://z\nthird\n";
         let links = "\n[Unreleased]: https://x\n[abc1234]: https://y\n";
-        assert_replaced(&format!("{PLAIN}{note}{links}"), OLD);
+        let linked = PLAIN.replace("(abc1234)", "([abc1234])");
+        assert_replaced(&format!("{linked}{note}{links}"), OLD);
         // Without the definitions, the text can be an introduction.
         assert_eq!(
             insert(&format!("# Changelog\n\n{PLAIN}{note}\n{OLD}")),

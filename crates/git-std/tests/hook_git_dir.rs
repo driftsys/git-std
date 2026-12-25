@@ -149,6 +149,24 @@ fn another_git_dir_or_work_tree_is_not_changed() {
     }
 }
 
+/// Git finds the repository only with `GIT_DIR` if it must not look in the root.
+#[test]
+fn git_dir_stays_if_the_search_for_the_repository_is_limited() {
+    let linked = linked_worktree();
+    git(&linked.root, &["tag", "v1.2.3"]);
+    let output = assert_cmd::Command::cargo_bin("git-std")
+        .unwrap()
+        .arg("version")
+        .envs(GIT_ENVIRONMENT)
+        .env("GIT_DIR", &linked.git_dir)
+        .env("GIT_CEILING_DIRECTORIES", &linked.root)
+        .env_remove("GIT_WORK_TREE")
+        .current_dir(linked.root.join("sub"))
+        .output()
+        .unwrap();
+    assert_eq!(output.stdout, b"1.2.3\n", "{output:?}");
+}
+
 /// A hook command can use `$GIT_DIR`, and can go to another repository after
 /// `unset GIT_DIR`.
 #[cfg(unix)]

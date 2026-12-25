@@ -1038,22 +1038,32 @@ hint for the corrected range and exits 1.
 
 Output goes to stdout by default. Pass `-w` / `--write` to write to
 `CHANGELOG.md` in the root of the work tree, or in the package with `--package`,
-or `-w <path>` to write to a custom file. Without `--full` or `--range`,
+or `-w <path>` to write to a custom file. A relative `<path>` starts at the
+current directory, or at the package with `--package`. In a monorepo with
+`--full`, `<path>` is only for the root changelog. Without `--full` or `--range`,
 generates an incremental changelog (unreleased commits since the last tag) and
 prepends to the output file. `--range` and `--full` are mutually exclusive.
 
 Without `--full`, a new section goes directly below the title, above an
 introduction. The title is the first `#` heading, if only front matter, comments
 and empty lines come before it and it does not start with a version. A file
-without a title gets the configured one, below the front matter.
+without a title gets the configured one, below the front matter. Front matter is
+a block between two `---` lines at the start of the file.
 
 If the first section of the file is an "Unreleased" section that git-std wrote,
-`git std changelog -w` and `git std bump` remove it, and those directly after it.
-Such a section has a date in the heading: `## Unreleased (2026-01-01)`, or
+`git std changelog -w` and `git std bump` remove it, and those directly after
+it. Such a section has a date in the heading: `## Unreleased (2026-01-01)`, or
 `## [Unreleased] (2026-01-01)` with a link. It ends at the first line that
-git-std does not write there. All other text stays in the file: an introduction,
-an "Unreleased" section without a date, and "Unreleased" sections below a
-release. Empty lines around the new and the removed sections become one.
+git-std does not write there: it writes only entries with a commit hash,
+breaking change notes, and the targets of links that the section uses. All other
+text stays in the file: an introduction, an "Unreleased" section without a date,
+and "Unreleased" sections below a release. Empty lines around the new and the
+removed sections become one.
+
+Two cases need a check by hand. Indented text directly below breaking change
+notes is removed with them. After an update from version 0.12.2 or older, a part
+of a breaking change note with more than one paragraph can stay in the file if
+the section has no links.
 
 If the command must add a section to a file that it cannot read, for example
 because it is not valid UTF-8, it ends with exit code `1` and changes no file.

@@ -5,6 +5,9 @@ use crate::model::{ChangelogConfig, ChangelogEntry, RepoHost, VersionRelease};
 /// entries.
 pub const MAINTENANCE_NOTE: &str = "Maintenance release with no user-facing changes.";
 
+/// The heading of the breaking change notes.
+pub(crate) const NOTES_HEADING: &str = "### BREAKING CHANGES";
+
 /// Wrap a changelog entry across multiple lines at word boundaries.
 ///
 /// `prefix` is the first part (e.g. `- **scope:** description`).
@@ -34,7 +37,8 @@ fn wrap_words(text: &str, indent: &str, max_width: usize) -> String {
             line.push_str(word);
         } else {
             let candidate_len = line.len() + 1 + word.len();
-            if candidate_len <= max_width {
+            // A line with only `-` would be an empty list item.
+            if candidate_len <= max_width || line == "-" {
                 line.push(' ');
                 line.push_str(word);
             } else {
@@ -130,7 +134,7 @@ pub fn render_version(
 
     if !release.breaking_changes.is_empty() {
         out.push('\n');
-        out.push_str("### BREAKING CHANGES\n");
+        out.push_str(&format!("{NOTES_HEADING}\n"));
         out.push('\n');
         for bc in &release.breaking_changes {
             // Indented, so that no line of the note can start a new section.
@@ -160,7 +164,8 @@ pub fn render_version(
 ///
 /// The section goes directly below the title. If the first section of the file is
 /// an "Unreleased" section with a date in the heading, as this crate writes it,
-/// it is removed. All other text is preserved, also an "Unreleased" section
+/// it is removed, together with those directly after it. All other text is
+/// preserved, also an "Unreleased" section
 /// without a date. A file without a title gets `# <title>`.
 ///
 /// Returns the updated changelog content as a string, ready to write
@@ -244,6 +249,15 @@ fn filter_release(release: &VersionRelease, _config: &ChangelogConfig) -> Versio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_first_word_stays_in_the_first_line() {
+        let word = "x".repeat(100);
+        assert_eq!(
+            wrap_entry(&format!("- {word}"), &["(abc1234)".to_string()], 80),
+            format!("- {word}\n  (abc1234)\n")
+        );
+    }
 
     #[test]
     fn render_version_with_github_links() {
