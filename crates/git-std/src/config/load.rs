@@ -293,7 +293,7 @@ fn parse_changelog_from_table(table: &toml::Table) -> ChangelogConfig {
     let title = table
         .get("title")
         .and_then(|v| v.as_str())
-        .map(String::from);
+        .map(|title| title.trim().replace("\r\n", "\n"));
 
     let hidden = table.get("hidden").and_then(|v| v.as_array()).map(|arr| {
         arr.iter()
