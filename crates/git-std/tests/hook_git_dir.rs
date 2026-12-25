@@ -149,6 +149,35 @@ fn another_git_dir_or_work_tree_is_not_changed() {
     }
 }
 
+/// Git can refuse a repository that it finds itself, but not one in `GIT_DIR`.
+#[test]
+fn git_dir_stays_if_git_refuses_the_repository_without_it() {
+    let parent = tempfile::tempdir().unwrap();
+    let root = parent.path();
+    git(root, &["init", "-q", "--bare", ".bare"]);
+    std::fs::write(root.join(".git"), "gitdir: ./.bare\n").unwrap();
+    let bare = root.join(".bare");
+    git(&bare, &["config", "user.name", "Test"]);
+    git(&bare, &["config", "user.email", "test@example.com"]);
+    let tree = git(&bare, &["mktree"]);
+    let commit = git(&bare, &["commit-tree", &tree, "-m", "feat: start"]);
+    git(&bare, &["tag", "v1.2.3", &commit]);
+    git(&bare, &["update-ref", "HEAD", &commit]);
+    let config = parent.path().join("config");
+    std::fs::write(&config, "[safe]\n\tbareRepository = explicit\n").unwrap();
+    let output = assert_cmd::Command::cargo_bin("git-std")
+        .unwrap()
+        .arg("version")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", &config)
+        .env("GIT_DIR", ".")
+        .env_remove("GIT_WORK_TREE")
+        .current_dir(&bare)
+        .output()
+        .unwrap();
+    assert_eq!(output.stdout, b"1.2.3\n", "{output:?}");
+}
+
 /// Git finds the repository only with `GIT_DIR` if it must not look in the root.
 #[test]
 fn git_dir_stays_if_the_search_for_the_repository_is_limited() {

@@ -438,6 +438,39 @@ fn commit_dry_run_with_signoff() {
         ));
 }
 
+/// Git writes the author without these blanks.
+#[test]
+fn a_signoff_has_no_blanks_at_the_ends_of_the_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    init_commit_repo(dir.path());
+    for (key, value) in [("user.name", "Test "), ("user.email", " test@test.com ")] {
+        let status = std::process::Command::new("git")
+            .args(["config", key, value])
+            .current_dir(dir.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
+    Command::cargo_bin("git-std")
+        .unwrap()
+        .current_dir(dir.path())
+        .args([
+            "commit",
+            "--type",
+            "fix",
+            "-m",
+            "x",
+            "--signoff",
+            "--dry-run",
+        ])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains(
+            "Signed-off-by: Test <test@test.com>",
+        ));
+}
+
 #[test]
 fn commit_dry_run_with_signoff_short_flag() {
     let dir = tempfile::tempdir().unwrap();
