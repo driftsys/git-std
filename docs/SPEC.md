@@ -568,7 +568,10 @@ be declared via `[[version_files]]` in
 the global `scheme = "patch"` in `.git-std.toml`. A package with its own scheme
 gets `patch` too, except a package with `calver`, which keeps it. A configuration
 that is not valid TOML stops the command before it creates the branch. The
-configuration of the original branch does not change.
+configuration of the original branch does not change. Without a checked-out
+branch, the command stops with exit code `1` before any change. It does not push
+the new branch, also with `--push`, but prints a command that does. The command
+uses the remote of `--push`, or else the one for the original branch.
 
 **Calver support:** when `scheme = "calver"`, date-based
 segments are computed from the current date. Default

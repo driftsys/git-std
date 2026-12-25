@@ -130,7 +130,10 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
         }
     };
 
-    let remote = git::push_remote(dir, Some(&original_branch));
+    let remote = opts
+        .push
+        .clone()
+        .unwrap_or_else(|| git::push_remote(dir, Some(&original_branch)));
     let push_stable = push_command(&remote, Some(&stable_branch_name), &[]);
 
     if opts.dry_run {

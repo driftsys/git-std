@@ -36,17 +36,20 @@ pub(super) fn refuse_submodule_only_push(dir: &Path, opts: &BumpOptions) -> Resu
     }
 }
 
-/// After a bump without `--push` that created a release tag, print the command
-/// that pushes the release.
-pub(super) fn print_push_command(dir: &Path, opts: &BumpOptions, tags: &[&str]) {
-    if needs_push_command(opts) {
+/// After a bump without `--push` that created a release tag, the command that
+/// pushes the current branch and `tags`.
+pub(super) fn release_push_command(
+    dir: &Path,
+    opts: &BumpOptions,
+    tags: &[&str],
+) -> Option<String> {
+    needs_push_command(opts).then(|| {
         let branch = git::current_branch(dir)
             .ok()
             .filter(|name| name.as_str() != "HEAD");
         let remote = git::push_remote(dir, branch.as_deref());
-        let command = push_command(&remote, branch.as_deref(), tags);
-        ui::info(&format!("Push with: {command}"));
-    }
+        push_command(&remote, branch.as_deref(), tags)
+    })
 }
 
 /// Whether the bump creates a release tag and does not push it.

@@ -25,7 +25,7 @@ use super::monorepo_options::refused_level;
 use super::monorepo_root::{RootPlan, patch_level, plan_root};
 use super::plan::parse_release_level;
 use super::push::{
-    print_planned_push, print_push_command, push_release, push_target, refuse_submodule_only_push,
+    print_planned_push, push_release, push_target, refuse_submodule_only_push, release_push_command,
 };
 use super::result::print_skipped;
 
@@ -713,9 +713,12 @@ fn finalize_monorepo_bump(
         return code;
     }
 
-    if let Err(code) = push_release(dir, opts, &release_tags(root_plan, package_plans)) {
+    let tags = release_tags(root_plan, package_plans);
+    if let Err(code) = push_release(dir, opts, &tags) {
         return code;
     }
+    // The hook can check out another branch.
+    let push_command = release_push_command(dir, opts, &tags);
 
     if !opts.no_commit
         && let Err(code) = run_lifecycle_hook("post-bump", &[], opts.format)
@@ -723,7 +726,13 @@ fn finalize_monorepo_bump(
         return lifecycle_failure(opts, "post-bump", code);
     }
 
-    emit_result(opts, root_plan, package_plans, all_synced_locks);
+    emit_result(
+        opts,
+        root_plan,
+        package_plans,
+        all_synced_locks,
+        push_command,
+    );
     0
 }
 
@@ -1005,13 +1014,13 @@ fn release_tags<'a>(
     root_tag.chain(package_tags).collect()
 }
 
-/// Emit the final result as JSON, or else the push command (see
-/// [`print_push_command`]).
+/// Emit the final result as JSON, or else the push command, if there is one.
 fn emit_result(
     opts: &BumpOptions,
     root_plan: &Option<RootPlan>,
     package_plans: &[PackageBumpPlan],
     all_synced_locks: Vec<String>,
+    push_command: Option<String>,
 ) {
     if opts.format == OutputFormat::Json {
         let commit_msg = if !opts.no_commit {
@@ -1054,11 +1063,9 @@ fn emit_result(
         );
     } else {
         ui::blank();
-        print_push_command(
-            Path::new("."),
-            opts,
-            &release_tags(root_plan, package_plans),
-        );
+        if let Some(command) = push_command {
+            ui::info(&format!("Push with: {command}"));
+        }
         ui::blank();
     }
 }

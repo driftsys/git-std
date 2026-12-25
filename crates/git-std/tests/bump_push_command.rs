@@ -172,6 +172,34 @@ fn stable_prints_a_command_for_each_branch() {
     }
 }
 
+#[test]
+fn the_stable_branch_goes_to_the_remote_of_the_release() {
+    for dry_run in [&["--dry-run"][..], &[]] {
+        let Fixture { repo, .. } = &fixture("");
+        let options = ["--stable", "--first-major-release", "--push", "other"];
+        let output = bump(repo, &[&options, dry_run].concat());
+        let text = stderr(&output);
+        assert_eq!(output.status.code(), Some(0), "{text}");
+        let command = PUSH.replace("origin", "other") + " refs/heads/stable-v1.0";
+        assert!(text.lines().any(|line| line.ends_with(&command)), "{text}");
+    }
+}
+
+#[test]
+fn a_hook_that_changes_the_branch_does_not_change_the_command() {
+    for (config, _) in MODES {
+        let Fixture { repo, .. } = &fixture(config);
+        let hook = "! git checkout -q -b later\n";
+        std::fs::write(repo.join(".githooks/post-bump.hooks"), hook).unwrap();
+        git(repo, &["add", "."]);
+        git(repo, &["commit", "-q", "-m", "chore: change the hook"]);
+        let text = stderr(&bump(repo, &[]));
+        assert_eq!(git(repo, &["branch", "--show-current"]).trim(), "later");
+        let expected = format!("{PUSH} refs/heads/main refs/tags/v1.1.0");
+        assert!(printed_command(&text).starts_with(&expected), "{text}");
+    }
+}
+
 /// The release would go to the stable branch.
 #[test]
 fn stable_needs_a_branch() {
@@ -203,6 +231,7 @@ fn push_stops_if_git_pushes_only_submodules() {
             &["--push", "--dry-run"],
             &["--push", "--format", "json"],
             &["--push", "--stable", "--first-major-release"],
+            &["--push", "--stable", "--first-major-release", "--dry-run"],
         ] {
             if arguments.contains(&"--stable") && !config.is_empty() {
                 continue;
@@ -236,5 +265,51 @@ fn the_setting_does_not_matter_without_a_push() {
     for arguments in [&["--dry-run"][..], &["--push", "--no-tag"], &[]] {
         let output = bump(repo, arguments);
         assert_eq!(output.status.code(), Some(0), "{arguments:?}: {output:?}");
+    }
+}
+
+/// A configuration with the packages `a` and `b`, and other names for the tags.
+#[cfg(unix)]
+const NAMES: &str = "monorepo = true\n[versioning]\ntag_prefix = \"r;$&-\"\n\
+    tag_template = \"{name}-v{version}\"\n[[packages]]\nname = \"a\"\npath = \"a\"\n\
+    [[packages]]\nname = \"b\"\npath = \"b\"\n";
+
+#[cfg(unix)]
+#[test]
+fn the_command_pushes_all_tags_under_their_configured_names() {
+    let single = "[versioning]\ntag_prefix = \"r;$&-\"\n";
+    for (config, tags) in [
+        (single, "r;$&-1.1.0\n"),
+        (NAMES, "a-v1.1.0\nb-v1.1.0\nr;$&-1.1.0\n"),
+    ] {
+        let Fixture { repo, remote, .. } = &fixture(config);
+        for tag in ["r;$&-1.0.0", "a-v1.0.0", "b-v1.0.0"] {
+            git(repo, &["tag", tag, "HEAD~"]);
+        }
+        std::fs::create_dir(repo.join("b")).unwrap();
+        std::fs::write(repo.join("b/file"), "new\n").unwrap();
+        git(repo, &["add", "."]);
+        git(repo, &["commit", "-q", "-m", "feat: add b"]);
+        let text = stderr(&bump(repo, &[]));
+        assert!(run(repo, printed_command(&text)), "{text}");
+        assert_eq!(git(remote, &["tag"]), tags);
+    }
+}
+
+#[test]
+fn the_refusal_names_the_remote_and_runs_no_hook() {
+    for (config, _) in MODES {
+        let Fixture { repo, .. } = &fixture(config);
+        let hook = "! touch .git/pre-bump-ran\n";
+        std::fs::write(repo.join(".githooks/pre-bump.hooks"), hook).unwrap();
+        git(repo, &["add", "."]);
+        git(repo, &["commit", "-q", "-m", "chore: add a hook"]);
+        git(repo, &["config", "push.recurseSubmodules", "only"]);
+        let output = bump(repo, &["--push", "other", "--format", "json"]);
+        let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let text = json.to_string();
+        assert!(text.contains("GITSTD-GIT-OPERATION"), "{text}");
+        assert!(text.contains("cannot push to other: "), "{text}");
+        assert!(!repo.join(".git/pre-bump-ran").exists(), "{text}");
     }
 }

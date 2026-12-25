@@ -16,7 +16,7 @@ use super::error::{
 };
 use super::lifecycle::run_lifecycle_hook;
 use super::push::{
-    print_planned_push, print_push_command, push_release, push_target, refuse_submodule_only_push,
+    print_planned_push, push_release, push_target, refuse_submodule_only_push, release_push_command,
 };
 use super::result::{BumpResultJson, UpdatedFileJson};
 use super::version_facts::collect_version_facts;
@@ -406,6 +406,9 @@ pub(super) fn finalize_bump(
         return code;
     }
 
+    // The hook can check out another branch.
+    let push_command = release_push_command(dir, opts, &[&format!("{tag_prefix}{new_version}")]);
+
     // post-bump hook: runs after commit+tag are created (and after push if --push).
     // Skipped when --no-commit is set (nothing was committed or tagged).
     if !opts.no_commit
@@ -465,7 +468,9 @@ pub(super) fn finalize_bump(
         println!("{}", serde_json::to_string(&result).unwrap());
     } else {
         ui::blank();
-        print_push_command(dir, opts, &[&format!("{tag_prefix}{new_version}")]);
+        if let Some(command) = push_command {
+            ui::info(&format!("Push with: {command}"));
+        }
         ui::blank();
     }
 
