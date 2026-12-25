@@ -1,11 +1,11 @@
-//! The command that a bump without `--push` prints, and the Git setting that
-//! makes `--push` leave out the release.
+//! The command that a bump without `--push` prints, and the Git setting with which
+//! `--push` stops, because `git push` would leave out the release.
 
 mod bump_push_support;
 
 use bump_push_support::{Fixture, MODES, bump, fixture, git, stderr};
 
-const PUSH: &str = "git push --atomic --no-follow-tags --recurse-submodules=no origin";
+const PUSH: &str = "git push --atomic --no-follow-tags --recurse-submodules=check origin";
 
 /// The printed command, without the text before it.
 fn printed_command(text: &str) -> &str {
@@ -105,6 +105,93 @@ fn without_a_release_tag_there_is_no_command() {
             assert_eq!(output.status.code(), Some(0), "{output:?}");
             assert!(!stderr(&output).contains("Push with"), "{output:?}");
         }
+    }
+}
+
+/// `git push` without a remote uses the same one.
+#[test]
+fn the_command_uses_the_remote_of_the_branch() {
+    let command = |settings: &[&[&str]]| {
+        let Fixture { repo, .. } = &fixture("");
+        for setting in settings {
+            git(repo, setting);
+        }
+        let text = stderr(&bump(repo, &["--yes"]));
+        let command = printed_command(&text).to_string();
+        let (_, target) = command.split_once("=check ").expect(&command);
+        target.split(' ').next().unwrap().to_string()
+    };
+    let upstream: &[&str] = &["remote", "add", "upstream", "https://example.com/r.git"];
+    let rename: &[&str] = &["remote", "rename", "origin", "company"];
+    // The hook of the fixture needs `origin`.
+    let remove_hook: &[&str] = &["rm", "-q", ".githooks/post-bump.hooks"];
+    let commit: &[&str] = &["commit", "-q", "-m", "chore: remove the hook"];
+    let remove: &[&str] = &["remote", "remove", "other"];
+    let branch: &[&str] = &["config", "branch.main.remote", "upstream"];
+    let push: &[&str] = &["config", "remote.pushDefault", "origin"];
+    let local: &[&str] = &["config", "branch.main.remote", "."];
+    let detach: &[&str] = &["checkout", "-q", "--detach"];
+    let push_upstream: &[&str] = &["config", "remote.pushDefault", "upstream"];
+    assert_eq!(command(&[remove_hook, commit, remove, rename]), "company");
+    assert_eq!(command(&[upstream]), "origin");
+    assert_eq!(command(&[upstream, branch]), "upstream");
+    assert_eq!(command(&[upstream, branch, push]), "origin");
+    assert_eq!(command(&[upstream, local]), "origin");
+    assert_eq!(command(&[upstream, push_upstream, detach]), "upstream");
+}
+
+#[test]
+fn stable_prints_a_command_for_each_branch() {
+    let release = format!("{PUSH} refs/heads/main refs/tags/v2.0.0");
+    let stable = format!("{PUSH} refs/heads/stable-v1.0");
+    for (options, has_release_command) in [
+        (&["--dry-run"][..], true),
+        (&["--dry-run", "--no-tag"], false),
+        (&["--dry-run", "--push"], false),
+        (&[], true),
+    ] {
+        let Fixture { repo, .. } = &fixture("");
+        let output = bump(
+            repo,
+            &[&["--stable", "--first-major-release"], options].concat(),
+        );
+        let text = stderr(&output);
+        assert_eq!(output.status.code(), Some(0), "{options:?}: {text}");
+        let has_command = |command: &str| text.lines().any(|line| line.ends_with(command));
+        assert!(has_command(&stable), "{options:?}: {text}");
+        assert_eq!(
+            has_command(&release),
+            has_release_command,
+            "{options:?}: {text}"
+        );
+        assert_eq!(
+            text.contains("Would push to origin"),
+            options.contains(&"--push"),
+            "{text}"
+        );
+    }
+}
+
+/// The release would go to the stable branch.
+#[test]
+fn stable_needs_a_branch() {
+    let Fixture { repo, .. } = &fixture("");
+    git(repo, &["checkout", "-q", "--detach"]);
+    let before = git(repo, &["for-each-ref"]);
+    let output = bump(repo, &["--yes", "--stable", "--first-major-release"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(stderr(&output).contains("without a branch"), "{output:?}");
+    assert_eq!(git(repo, &["for-each-ref"]), before);
+}
+
+#[test]
+fn a_bump_without_a_release_does_not_check_the_setting() {
+    for (config, _) in MODES {
+        let Fixture { repo, .. } = &fixture(config);
+        bump(repo, &[]);
+        git(repo, &["config", "push.recurseSubmodules", "only"]);
+        let output = bump(repo, &["--push"]);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
     }
 }
 

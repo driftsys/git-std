@@ -23,6 +23,34 @@ pub fn current_branch(dir: &Path) -> Result<String, GitError> {
     Ok(branch.unwrap_or(name))
 }
 
+/// The remote to which `git push` pushes `branch`, or the only remote. `origin` if
+/// there is no such remote.
+pub fn push_remote(dir: &Path, branch: Option<&str>) -> String {
+    let configured = match branch {
+        Some(branch) => {
+            let branch = format!("refs/heads/{branch}");
+            git(
+                dir,
+                &["for-each-ref", "--format=%(push:remotename)", &branch],
+            )
+        }
+        None => config_value(dir, "remote.pushDefault"),
+    };
+    if let Ok(remote) = configured
+        // The branch can follow another local branch.
+        && !remote.is_empty()
+        && remote != "."
+    {
+        return remote;
+    }
+    let remotes = git(dir, &["remote"]).unwrap_or_default();
+    let mut remotes = remotes.lines();
+    match (remotes.next(), remotes.next()) {
+        (Some(remote), None) => remote.to_string(),
+        _ => "origin".to_string(),
+    }
+}
+
 /// Resolve an arbitrary revision spec to a full SHA.
 pub fn resolve_rev(dir: &Path, rev: &str) -> Result<String, GitError> {
     git(dir, &["rev-parse", "--verify", rev])

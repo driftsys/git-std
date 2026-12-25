@@ -36,22 +36,32 @@ pub(super) fn refuse_submodule_only_push(dir: &Path, opts: &BumpOptions) -> Resu
     }
 }
 
-/// After a bump without `--push`, print the command that pushes the release.
+/// After a bump without `--push` that created a release tag, print the command
+/// that pushes the release.
 pub(super) fn print_push_command(dir: &Path, opts: &BumpOptions, tags: &[&str]) {
-    if opts.push.is_none() && !opts.no_commit && !opts.no_tag {
+    if needs_push_command(opts) {
         let branch = git::current_branch(dir)
             .ok()
             .filter(|name| name.as_str() != "HEAD");
-        let command = push_command(branch.as_deref(), tags);
+        let remote = git::push_remote(dir, branch.as_deref());
+        let command = push_command(&remote, branch.as_deref(), tags);
         ui::info(&format!("Push with: {command}"));
     }
 }
 
-/// The command that pushes `branch` and `tags` to `origin`, all of them or none.
-/// It fails if the remote has one of the tags on another object.
-pub(super) fn push_command(branch: Option<&str>, tags: &[&str]) -> String {
+/// Whether the bump creates a release tag and does not push it.
+pub(super) fn needs_push_command(opts: &BumpOptions) -> bool {
+    opts.push.is_none() && !opts.no_commit && !opts.no_tag
+}
+
+/// The command that pushes `branch` and `tags` to `remote`, all of them or none.
+/// It fails if the remote has one of the tags on another object, or if a commit
+/// of a submodule is on no remote.
+pub(super) fn push_command(remote: &str, branch: Option<&str>, tags: &[&str]) -> String {
     let mut command =
-        String::from("git push --atomic --no-follow-tags --recurse-submodules=no origin ");
+        String::from("git push --atomic --no-follow-tags --recurse-submodules=check ");
+    command.push_str(&shell_word(remote));
+    command.push(' ');
     match branch {
         Some(branch) => command.push_str(&shell_word(&format!("refs/heads/{branch}"))),
         None => command.push_str("HEAD:refs/heads/<branch>"),
@@ -65,7 +75,7 @@ pub(super) fn push_command(branch: Option<&str>, tags: &[&str]) -> String {
 
 /// `text` as one word of a shell command.
 fn shell_word(text: &str) -> String {
-    let is_plain = |c: char| c.is_ascii_alphanumeric() || "._/@+=-".contains(c);
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || "._/@+=:-".contains(c);
     if text.chars().all(is_plain) {
         text.to_string()
     } else {

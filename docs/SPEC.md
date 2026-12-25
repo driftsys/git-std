@@ -522,13 +522,16 @@ the remote rejects one of them, or does not support atomic pushes, the bump ends
 with exit code `2`. If the remote already has one of the release tags on another
 object, the bump ends with exit code `2` before the push. The local release
 commit and tags stay. This also holds in monorepo mode. With the Git setting
-`push.recurseSubmodules=only`, `git push` does not push the release, so the bump
-ends with exit code `2` before it changes anything, also in a dry run.
+`push.recurseSubmodules=only`, `git push` does not push the release, so a bump
+that would push one ends with exit code `2` before it changes anything, also in
+a dry run.
 
-Without `--push`, the bump prints a command that pushes the branch and each
-release tag to `origin`, all of them or none. It fails if the remote has one of
-the tags on another object. With `--no-tag` or `--no-commit` there is no such
-command.
+Without `--push`, a bump with text output prints a command that pushes the
+branch and each release tag, all of them or none. The command uses the remote to
+which `git push` pushes the branch, or else the only remote, or `origin`. It
+fails if the remote has one of the tags on another object, or if a commit of a
+submodule is on no remote. With `--no-tag` or `--no-commit` there is no such
+command. A dry run prints it only with `--stable`.
 
 **Output:**
 
@@ -551,7 +554,7 @@ $ git std bump
   Committed: chore(release): 2.0.0
   Tagged:    v2.0.0
 
-  Push with: git push --atomic --no-follow-tags --recurse-submodules=no origin refs/heads/main refs/tags/v2.0.0
+  Push with: git push --atomic --no-follow-tags --recurse-submodules=check origin refs/heads/main refs/tags/v2.0.0
 ```
 
 **Version file resolution:** git-std auto-detects

@@ -327,9 +327,6 @@ pub(super) fn plan_monorepo_bump(
             return git_failure(opts, "bare repository not supported");
         }
     };
-    if let Err(code) = refuse_submodule_only_push(dir, opts) {
-        return code;
-    }
 
     let all_packages = config.resolved_packages(&workdir);
     if all_packages.is_empty() {
@@ -457,6 +454,9 @@ pub(super) fn plan_monorepo_bump(
         return 0;
     }
 
+    if let Err(code) = refuse_submodule_only_push(dir, opts) {
+        return code;
+    }
     let root_tag = root_plan.iter().map(|plan| plan.tag.as_str());
     let package_tags = package_plans.iter().map(|plan| plan.tag_name.as_str());
     if let Err(code) = refuse_existing_tag(dir, opts, root_tag.chain(package_tags)) {
@@ -1005,7 +1005,8 @@ fn release_tags<'a>(
     root_tag.chain(package_tags).collect()
 }
 
-/// Emit the final result as JSON, or a push hint if `--push` is not given.
+/// Emit the final result as JSON, or else the push command (see
+/// [`print_push_command`]).
 fn emit_result(
     opts: &BumpOptions,
     root_plan: &Option<RootPlan>,
