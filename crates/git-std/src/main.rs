@@ -15,7 +15,10 @@ use cli::project_config::report_format;
 
 fn main() {
     // SAFETY: the process has only this thread.
-    unsafe { git::complete_hook_environment() };
+    unsafe {
+        git::resolve_work_tree();
+        git::complete_hook_environment();
+    }
 
     // Handle hidden background update-check mode before clap parsing.
     if std::env::args().any(|a| a == "--update-check-bg") {

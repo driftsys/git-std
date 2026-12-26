@@ -944,7 +944,7 @@ its directory or above it, up to the root of the repository, is synced too. So
 a workspace in a subdirectory gets its lock file synced. A Node lock file is
 synced only if a `package.json` is in the same directory; a pnpm workspace root
 needs one too. With `GIT_DIR` set by hand, also set `GIT_WORK_TREE` to the
-absolute path of the root of the work tree: otherwise the search that selects
+root of the work tree: otherwise the search that selects
 the package manager does not go above the directory of a package, and the bump
 can run npm in a yarn workspace. If the bump writes dependencies into a
 manifest, each `Cargo.lock` in its directory or above it is synced too, also
@@ -2089,11 +2089,13 @@ command runs in a subdirectory. In a linked worktree, that is the root of the
 linked worktree, also in a hook, where Git sets `GIT_DIR` but not
 `GIT_WORK_TREE`. A `GIT_DIR` of another repository stays in effect. If you set
 `GIT_DIR` to the Git directory of the main worktree by hand, also set
-`GIT_WORK_TREE` to the absolute path of the root of the work tree: without it,
-Git and git-std take the current directory as the root of the work tree. `git
-std tag` reads the file from the target commit instead. Outside a work tree,
-commands that do not need a repository, such as `git std lint`, read the file
-in the current directory.
+`GIT_WORK_TREE` to the root of the work tree: without it, Git and git-std take
+the current directory as the root of the work tree, unless the repository sets
+`core.worktree`. With `GIT_WORK_TREE`, a relative path in either variable counts
+from the directory in which git-std starts, and the hook commands that git-std
+runs get the absolute paths. `git std tag` reads the file from the target commit
+instead. Outside a work tree, commands that do not need a repository, such as
+`git std lint`, read the file in the current directory.
 
 Paths in the file are relative to the root, except in `packages.version_files`,
 where they are relative to the package. A file path given to `--file` or
