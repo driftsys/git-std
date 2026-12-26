@@ -121,7 +121,7 @@ version file detection and updates.
 | `inquire`       | Interactive terminal prompts (type/scope/description selection) |
 | `yansi`         | Terminal colours and `--color` flag support                     |
 | `toml`          | `.git-std.toml` reading and version updates in TOML files       |
-| `jsonc-parser`  | Versions in `deno.json`, `deno.jsonc` and `project.json`        |
+| `jsonc-parser`  | `deno.json`, `deno.jsonc` and `project.json`                    |
 | `semver`        | Semantic version parsing and bumping                            |
 
 **Binary size target:** ~5-8 MB statically linked
@@ -592,11 +592,12 @@ version files in a directory that cannot be read: the bump treats them as
 missing, and releases without them. A changelog that it must update in such a
 directory stops it. A version file that is not valid UTF-8 and has no version is
 skipped, except a `VERSION` file, the `Cargo.toml` of a workspace,
-`pyproject.toml` next to a `poetry.lock`, and a file that the next paragraph
-names. If a `pre-bump` or `post-version` hook makes the changelog unreadable,
-the bump stops before the release commit. A lock file that cannot be updated
-gives only a warning. Failures have the same exit codes and diagnostic codes in
-monorepo mode.
+`pyproject.toml` next to a `poetry.lock`, a manifest that decides the packages
+of a monorepo (section 2.3.3), and a file that the next paragraph names. If a
+`pre-bump` or `post-version` hook makes the changelog unreadable, the bump stops
+before the release commit. A lock file that cannot be updated gives only a
+warning. Failures have the same exit codes and diagnostic codes in monorepo
+mode.
 
 A `Cargo.toml`, `pyproject.toml` or `project.toml` that is not valid TOML, or a
 `package.json`, `deno.json`, `deno.jsonc` or `project.json` that is not valid
@@ -625,6 +626,10 @@ of a workspace member that is not a package, if the parser can still read its
 `publish = false`. The version in a file that is not valid is not known. If the
 last tag of a package is outside the history, as after a squash merge, the
 package can then count as changed, and its file stops the bump.
+
+The manifests that decide the packages of a monorepo have no such exceptions
+(section 2.3.3): one that is not valid also stops the bump if it has no version,
+if Git ignores it, or if its package is not released.
 
 **Push:** with `--push`, the remote gets the branch and the tags, or nothing. If
 the remote rejects one of them, or does not support atomic pushes, the bump ends
@@ -993,14 +998,40 @@ also without a manifest. The rules were compared with Deno 2.9.8:
   with "no packages found" and exit code `2`, also with `--stable`. For an empty
   list, step 3 is used.
 
-A member of an npm workspace whose `package.json` is not valid UTF-8 or not
-valid JSON is not discovered by step 2, and there is no message. Correct such a
-manifest. A Cargo member whose `Cargo.toml` is not valid TOML is not discovered
-either, but it stops a bump of the root, except if the parser can still read its
-`publish = false`. A Deno member whose manifest is not strict JSON is discovered
-under the name of its directory, also if it only has a comment, which the bump
-accepts. If the manifest of a Deno or Cargo member, or of a listed package, is
-not valid UTF-8 and has a version, the bump stops with an error.
+A `deno.json` or `deno.jsonc` can have comments, trailing commas and the other
+extensions that Deno accepts. A `package.json` must be strict JSON. Each of them
+can start with a byte order mark. This applies to the list of the members, to
+their names and to their dependencies.
+
+Step 2 reads the manifests in the root in the given order, until one of them
+gives members. If one that it reads is not valid or cannot be read, the packages
+are not known. The name of a member is not known if this applies to the
+`package.json` of an npm member, or to the `deno.json` or `deno.jsonc` of a Deno
+member. In both cases the bump stops with exit code `2` before it changes any
+file, and names the manifest. This also holds with `--dry-run`, `--stable` and
+`--package`, and for a member that has no new commit. Without `--stable`, the
+bump reads the manifests again after a `pre-bump` hook. The other commands do
+not stop and print no message: they use the directory name of such a Deno
+member, and leave out such an npm member.
+
+These manifests do not cause this stop:
+
+- any manifest, if `[[packages]]` lists the packages;
+- a manifest in the root that step 2 does not read;
+- the `package.json` of a Deno member, because it does not give the name. But a
+  bump that writes the version in it stops (section 2.3);
+- a `package.json` that an entry of `workspaces` matches, if it is outside of
+  the root, or if npm ignores it: below `node_modules`, in a directory with a
+  hidden name that a wildcard matched, or in a directory that an entry with `!`
+  excludes, at any position in the list. If it is not valid, it is left out
+  without a message. An entry with `!` that has `(`, `[`, `{`, `\` or `..`, or
+  that is not a valid pattern, such as `!a**`, counts here as one that excludes
+  each directory.
+
+A Cargo member whose `Cargo.toml` is not valid TOML is not discovered, but it
+stops a bump of the root, except if the parser can still read `publish = false`
+in it. If the manifest of a Cargo member, or of a listed package, is not valid
+UTF-8 and has a version, the bump stops with an error.
 
 **Per-package bump algorithm:**
 

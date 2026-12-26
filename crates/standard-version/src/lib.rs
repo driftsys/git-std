@@ -40,6 +40,7 @@ pub mod calver;
 pub mod cargo;
 pub mod gradle;
 pub mod json;
+pub mod jsonc;
 pub mod project;
 pub mod pubspec;
 pub mod pyproject;

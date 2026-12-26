@@ -115,7 +115,7 @@ fn syntax_error(content: &str, error: serde_json::Error) -> PackageJsonError {
 
 /// The bytes of a JSON string. They do not have to be valid UTF-8.
 #[derive(PartialEq, Eq, Hash)]
-struct JsonString(Vec<u8>);
+pub(crate) struct JsonString(pub(crate) Vec<u8>);
 
 impl<'de> Deserialize<'de> for JsonString {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -148,14 +148,14 @@ pub fn is_valid_jsonc(content: &str) -> bool {
 }
 
 /// The parser accepts what Deno accepts, such as comments and a trailing comma.
-fn parse_jsonc(content: &str) -> Result<Option<Value<'_>>, ParseError> {
+pub(crate) fn parse_jsonc(content: &str) -> Result<Option<Value<'_>>, ParseError> {
     let text = without_mark(content);
     let parsed = jsonc_parser::parse_to_ast(text, &Default::default(), &Default::default());
     parsed.map(|parsed| parsed.value)
 }
 
 /// `content` without a byte order mark, which the parser does not accept.
-fn without_mark(content: &str) -> &str {
+pub(crate) fn without_mark(content: &str) -> &str {
     content.strip_prefix('\u{feff}').unwrap_or(content)
 }
 

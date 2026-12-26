@@ -87,13 +87,7 @@ pub(super) fn check_file(path: &Path) -> Result<(), VersionFileFailure> {
         return Ok(());
     }
     let format = if is_toml { "TOML" } else { "JSON" };
-    let advice = if is_package_json && is_valid_jsonc(&content) {
-        ": remove comments, trailing commas and other extensions of JSON, also if the package \
-         manager accepts them"
-    } else {
-        ""
-    };
-    let cause = format!("it is not a valid {format} file{advice}");
+    let cause = crate::config::syntax_cause(path, &content, format);
     Err(VersionFileFailure::other(path.to_path_buf(), &cause))
 }
 

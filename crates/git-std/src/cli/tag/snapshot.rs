@@ -229,10 +229,9 @@ fn validate_workspace_paths(root: &Path) -> Result<()> {
         if !path.exists() {
             continue;
         }
-        // Match the discovery parser: JSONC that it cannot parse is not followed.
-        let Ok(manifest) =
-            serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(path)?)
-        else {
+        // The discovery does not follow a manifest that it cannot parse.
+        let content = std::fs::read_to_string(&path)?;
+        let Some(manifest) = crate::config::parse_json(&path, &content) else {
             continue;
         };
         let members = manifest.get(if name == "package.json" {

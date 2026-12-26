@@ -282,6 +282,14 @@ entries gives no package, the bump stops, also with
 `--stable`: the subdirectories are not searched for version
 files. SPEC section 2.3.3 has the exact rules.
 
+The bump stops with exit code `2` and names the file if a
+manifest that decides the packages is not valid. This is a
+workspace manifest in the root, the `package.json` of an npm
+member, or the `deno.json` or `deno.jsonc` of a Deno member.
+The `package.json` of a Deno member must be valid if the
+bump writes the version in it. SPEC section 2.3.3 has the
+exceptions.
+
 ```toml
 [[packages]]
 name = "core"

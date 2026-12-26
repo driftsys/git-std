@@ -43,7 +43,7 @@ impl VersionFileFailure {
         }
     }
 
-    fn read(path: &Path, source: io::Error) -> Self {
+    pub(crate) fn read(path: &Path, source: io::Error) -> Self {
         Self {
             path: path.to_path_buf(),
             action: Action::Read,

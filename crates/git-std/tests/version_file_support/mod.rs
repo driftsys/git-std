@@ -64,6 +64,7 @@ pub fn std_command(repo: &Path, args: &[&str]) -> std::process::Output {
         .envs(NO_USER_CONFIG)
         .env("GIT_STD_NO_UPDATE_CHECK", "1")
         .env("CARGO_NET_OFFLINE", "true")
+        .env("npm_config_offline", "true")
         .current_dir(repo)
         .output()
         .unwrap()

@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use super::PackageConfig;
 use super::cargo_workspace::without_dots;
-use super::workspace::read_json_name;
+use super::manifest::ManifestReader;
 
 /// The options with which Deno matches a pattern.
 const OPTIONS: MatchOptions = MatchOptions {
@@ -27,9 +27,8 @@ pub(super) fn root_manifest(root: &Path) -> Option<&'static str> {
 /// `None` if there is no such file, if it cannot be read or parsed, if it has no such list,
 /// or if the list is empty or has an entry that is not a string. Another list can give no
 /// package.
-pub(super) fn members(root: &Path) -> Option<Vec<PackageConfig>> {
-    let content = std::fs::read_to_string(root.join(root_manifest(root)?)).ok()?;
-    let manifest: Value = serde_json::from_str(&content).ok()?;
+pub(super) fn members(root: &Path, manifests: &mut ManifestReader) -> Option<Vec<PackageConfig>> {
+    let manifest = manifests.json(&root.join(root_manifest(root)?))?;
     let workspace = manifest.get("workspace")?;
     let entries = workspace.as_array();
     let entries = entries.or_else(|| workspace.get("members")?.as_array())?;
@@ -53,7 +52,7 @@ pub(super) fn members(root: &Path) -> Option<Vec<PackageConfig>> {
     let mut packages = Vec::new();
     for entry in entries.iter().filter(|entry| !entry.starts_with('!')) {
         if !has_wildcard(entry) {
-            packages.push(package(root, entry));
+            packages.push(package(root, entry, manifests));
         } else if let Some(pattern) = MemberPattern::new(entry) {
             let mut directories = Vec::new();
             walk(
@@ -66,18 +65,18 @@ pub(super) fn members(root: &Path) -> Option<Vec<PackageConfig>> {
             directories.retain(|dir| pattern.matches(dir) && has_manifest(root, dir));
             directories.retain(|dir| !is_excluded(dir));
             directories.sort();
-            packages.extend(directories.iter().map(|dir| package(root, dir)));
+            packages.extend(directories.iter().map(|dir| package(root, dir, manifests)));
         }
     }
     Some(packages)
 }
 
 /// The package in `path`. A `package.json` does not give its name.
-fn package(root: &Path, path: &str) -> PackageConfig {
+fn package(root: &Path, path: &str, manifests: &mut ManifestReader) -> PackageConfig {
     let directory = root.join(path);
     let name = ["deno.json", "deno.jsonc"]
         .iter()
-        .find_map(|file| read_json_name(&directory.join(file)));
+        .find_map(|file| manifests.json_name(&directory.join(file)));
     let directory_name = || Path::new(path).file_name()?.to_str();
     PackageConfig {
         name: name.unwrap_or_else(|| directory_name().unwrap_or(path).to_string()),

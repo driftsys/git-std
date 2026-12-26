@@ -10,6 +10,8 @@ pub(crate) mod deps;
 #[cfg(test)]
 mod glob_root_tests;
 mod load;
+mod manifest;
+mod npm_ignored;
 mod scope_hint;
 mod version_files;
 mod workspace;
@@ -19,6 +21,7 @@ pub use load::load;
 pub(crate) use load::load_with_raw;
 pub(crate) use load::parse_config;
 pub(crate) use load::read;
+pub(crate) use manifest::{InvalidManifest, parse_json, syntax_cause};
 pub use scope_hint::{meta_scope_suggested, unmatched_scope_dir};
 pub(crate) use version_files::{
     check_version_file_patterns, expand_braces, find_custom_version_files, is_glob,
@@ -324,6 +327,16 @@ impl ProjectConfig {
             discover_packages(repo_root)
         } else {
             Vec::new()
+        }
+    }
+
+    /// The first manifest that is not valid and from which the discovery needs the
+    /// packages or a name. `None` if the configuration lists the packages.
+    pub fn invalid_manifest(&self, repo_root: &Path) -> Option<InvalidManifest> {
+        if self.monorepo && self.packages.is_empty() {
+            workspace::invalid_manifest(repo_root)
+        } else {
+            None
         }
     }
 
