@@ -10,7 +10,7 @@ use standard_version::{CustomVersionFile, RegexVersionFile};
 
 use crate::config::{PackageConfig, ProjectConfig, Scheme, find_custom_version_files};
 use crate::ecosystem::{
-    self, CrateVersions, PackageVersions, VersionFileFailure, dry_run_version_files,
+    self, CrateVersions, PackageVersions, TrackedNames, VersionFileFailure, dry_run_version_files,
 };
 use crate::git;
 
@@ -60,23 +60,31 @@ pub(super) fn check_readable(
 }
 
 /// Check that no version file of the packages with a new version, in `released`, or
-/// of the root, if it gets one, is a symbolic link or is behind one.
-pub(super) fn refuse_links(
+/// of the root, if it gets one, is a symbolic link or is behind one, and that no entry
+/// of them names a file with another case than Git.
+pub(super) fn check_release_paths(
     root: &Path,
     config: &ProjectConfig,
     released: &[&str],
     is_root_released: bool,
 ) -> Result<(), VersionFileFailure> {
+    let tracked = TrackedNames::new(root);
     let packages = written_packages(root, config);
     for package in &config.resolved_packages(root) {
         if released.contains(&package.name.as_str()) {
             let dir = root.join(&package.path);
-            ecosystem::refuse_links(root, &dir, &custom_files(&dir, package), &packages)?;
+            ecosystem::check_release_paths(
+                root,
+                &dir,
+                &custom_files(&dir, package),
+                &packages,
+                &tracked,
+            )?;
         }
     }
     if is_root_released {
         let custom = find_custom_version_files(root, &config.version_files);
-        ecosystem::refuse_links(root, root, &custom, &packages)?;
+        ecosystem::check_release_paths(root, root, &custom, &packages, &tracked)?;
     }
     Ok(())
 }
@@ -115,14 +123,14 @@ fn with_configured_files(
     packages
 }
 
-/// Check that a bump that writes one version into all files writes no symbolic link, and
-/// no file behind one.
-pub(super) fn refuse_project_links(
+/// Like [`check_release_paths`], for a bump that writes one version into all files.
+pub(super) fn check_project_paths(
     root: &Path,
     config: &ProjectConfig,
 ) -> Result<(), VersionFileFailure> {
     let custom = find_custom_version_files(root, &config.version_files);
-    ecosystem::refuse_links(root, root, &custom, &project_files(root, config))
+    let packages = project_files(root, config);
+    ecosystem::check_release_paths(root, root, &custom, &packages, &TrackedNames::new(root))
 }
 
 /// The version of a project whose files all get the same version.

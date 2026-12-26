@@ -32,6 +32,15 @@ impl VersionFileFailure {
         }
     }
 
+    /// A file that the bump must not write, because of `cause`.
+    pub(super) fn update(path: &Path, cause: &str) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            action: Action::Update,
+            source: io::Error::other(cause),
+        }
+    }
+
     fn read(path: &Path, source: io::Error) -> Self {
         Self {
             path: path.to_path_buf(),
@@ -74,11 +83,7 @@ pub(super) fn refuse_link(repository: &Path, path: &Path) -> Result<(), VersionF
         .skip(1)
         .take_while(|dir| *dir != repository && dir.starts_with(repository));
     if path.is_symlink() || directories.any(Path::is_symlink) {
-        return Err(VersionFileFailure {
-            path: path.to_path_buf(),
-            action: Action::Update,
-            source: io::Error::other("symbolic link"),
-        });
+        return Err(VersionFileFailure::update(path, "symbolic link"));
     }
     Ok(())
 }

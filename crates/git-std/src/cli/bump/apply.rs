@@ -8,7 +8,7 @@ use crate::contract::ContractMetadata;
 use crate::git;
 use crate::ui;
 
-use super::current_version::{project_files, refuse_project_links};
+use super::current_version::{check_project_paths, project_files};
 use super::error::{
     lifecycle_failure, machine_or_human_error, plan_diverged, read_changelog, refuse_existing_tag,
     version_file_failure,
@@ -89,7 +89,7 @@ pub(super) fn finalize_bump(
         return code;
     }
 
-    if let Err(failure) = refuse_project_links(workdir, config) {
+    if let Err(failure) = check_project_paths(workdir, config) {
         return version_file_failure(opts, workdir, &failure);
     }
 
