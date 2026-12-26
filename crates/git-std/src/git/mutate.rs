@@ -27,6 +27,28 @@ pub fn stage_files(dir: &Path, paths: &[&str]) -> Result<(), GitError> {
     git_ok(dir, &args)
 }
 
+/// Stage the untracked files `paths`. Git refuses an ignored one.
+pub fn add(dir: &Path, paths: &[&str]) -> Result<(), GitError> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    git_ok(dir, &[&["add", "--"], paths].concat())
+}
+
+/// Stage the changes and removals of the tracked files `paths`, also of those in an
+/// ignored directory, which `git add` without `--update` refuses.
+pub fn add_tracked(dir: &Path, paths: &[&str]) -> Result<(), GitError> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    git_ok(dir, &[&["add", "--update", "--"], paths].concat())
+}
+
+/// Whether the index has the file `path`.
+pub fn is_tracked(dir: &Path, path: &str) -> bool {
+    git_success(dir, &["ls-files", "--error-unmatch", "--", path]).unwrap_or(false)
+}
+
 /// Whether `path` is an untracked file that Git does not ignore.
 pub fn is_untracked(dir: &Path, path: &str) -> bool {
     let args = ["ls-files", "--others", "--exclude-standard", "--", path];

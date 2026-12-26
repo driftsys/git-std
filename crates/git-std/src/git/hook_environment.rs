@@ -1,4 +1,4 @@
-//! The environment that Git gives to a hook.
+//! The variables that tell Git where the repository is, by hand or in a hook.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -7,6 +7,30 @@ use std::sync::OnceLock;
 
 /// The removed `GIT_DIR`, if git-std started at the root of the work tree.
 static REMOVED_GIT_DIR: OnceLock<OsString> = OnceLock::new();
+
+/// If `GIT_WORK_TREE` is set, make a relative `GIT_WORK_TREE` and `GIT_DIR` absolute.
+///
+/// Git reads a relative value from the current directory of each process, and
+/// git-std runs its Git commands in the root of the work tree. Without
+/// `GIT_WORK_TREE`, as in most hooks, a `GIT_DIR` makes the current directory that
+/// root, so a relative value stays valid. This is not so if the repository sets
+/// `core.worktree`; that case is not handled.
+///
+/// # Safety
+///
+/// No other thread may run, because this changes the environment of the process.
+pub unsafe fn resolve_work_tree() {
+    if std::env::var_os("GIT_WORK_TREE").is_none() {
+        return;
+    }
+    for name in ["GIT_WORK_TREE", "GIT_DIR"] {
+        // An empty value has no absolute path. Git reports it.
+        if let Some(Ok(path)) = std::env::var_os(name).map(std::path::absolute) {
+            // SAFETY: the caller guarantees that no other thread runs.
+            unsafe { std::env::set_var(name, path) };
+        }
+    }
+}
 
 /// Remove `GIT_DIR`, as Git sets it in a hook, if the work tree has a `.git` file
 /// and Git finds the same repository without the variable. `GIT_DIR` stays if

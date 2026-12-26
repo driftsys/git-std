@@ -5,64 +5,47 @@
 
 use std::path::Path;
 
-use crate::ui;
-
-use super::{BOOTSTRAP_HOOKS_FILE, BOOTSTRAP_SCRIPT, FileResult, MARKER};
+use super::{
+    BOOTSTRAP_HOOKS_FILE, BOOTSTRAP_SCRIPT, FileResult, MARKER, make_executable, write_file,
+};
 
 // ---------------------------------------------------------------------------
 // Writers
 // ---------------------------------------------------------------------------
 
 /// Write the `./bootstrap` shell wrapper.
-pub fn write_bootstrap_script(root: &Path, force: bool) -> FileResult {
-    let path = root.join(BOOTSTRAP_SCRIPT);
-    if path.exists() && !force {
-        return FileResult::Skipped;
-    }
-
+pub fn write_bootstrap_script(root: &Path, force: bool, changed: &mut Vec<String>) -> FileResult {
     let script = generate_bootstrap_script();
-    if let Err(e) = std::fs::write(&path, &script) {
-        ui::error(&format!("cannot write {BOOTSTRAP_SCRIPT}: {e}"));
+    let result = write_file(root, BOOTSTRAP_SCRIPT, &script, force, changed);
+    if matches!(result, FileResult::Created)
+        && make_executable(&root.join(BOOTSTRAP_SCRIPT), BOOTSTRAP_SCRIPT).is_err()
+    {
         return FileResult::Error;
     }
-
-    // Make executable
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let perms = std::fs::Permissions::from_mode(0o755);
-        if let Err(e) = std::fs::set_permissions(&path, perms) {
-            ui::error(&format!(
-                "cannot set permissions on {BOOTSTRAP_SCRIPT}: {e}"
-            ));
-            return FileResult::Error;
-        }
-    }
-
-    FileResult::Created
+    result
 }
 
 /// Write `.githooks/bootstrap.hooks` template.
-pub fn write_bootstrap_hooks(root: &Path, force: bool) -> FileResult {
-    let path = root.join(BOOTSTRAP_HOOKS_FILE);
-    if path.exists() && !force {
-        return FileResult::Skipped;
-    }
-
+pub fn write_bootstrap_hooks(root: &Path, force: bool, changed: &mut Vec<String>) -> FileResult {
     let template = generate_bootstrap_hooks_template();
-    if let Err(e) = std::fs::write(&path, &template) {
-        ui::error(&format!("cannot write {BOOTSTRAP_HOOKS_FILE}: {e}"));
-        return FileResult::Error;
-    }
-
-    FileResult::Created
+    write_file(root, BOOTSTRAP_HOOKS_FILE, &template, force, changed)
 }
 
-/// Append a post-clone reminder to a documentation file, idempotently.
-pub fn append_bootstrap_marker(path: &Path) -> std::io::Result<()> {
-    let content = std::fs::read_to_string(path).unwrap_or_default();
-    if content.contains(MARKER) {
-        return Ok(());
+/// Append a post-clone reminder to the documentation file `name` in `root`, if the
+/// file exists and does not have it. Returns whether the file changed.
+///
+/// The name must be exact, also on a file system that ignores the case: Git knows
+/// the file by that name. A link stays as it is.
+pub fn append_bootstrap_marker(root: &Path, name: &str) -> std::io::Result<bool> {
+    let mut is_file = false;
+    for entry in std::fs::read_dir(root)? {
+        let entry = entry?;
+        is_file |= entry.file_name() == name && entry.file_type()?.is_file();
+    }
+    let path = root.join(name);
+    // The text can be in another encoding, such as Latin-1.
+    if !is_file || String::from_utf8_lossy(&std::fs::read(&path)?).contains(MARKER) {
+        return Ok(false);
     }
 
     use std::io::Write;
@@ -73,7 +56,8 @@ pub fn append_bootstrap_marker(path: &Path) -> std::io::Result<()> {
          Run `./bootstrap` after `git clone` or `git worktree add`.\n"
     );
     let mut file = std::fs::OpenOptions::new().append(true).open(path)?;
-    file.write_all(note.as_bytes())
+    file.write_all(note.as_bytes())?;
+    Ok(true)
 }
 
 // ---------------------------------------------------------------------------

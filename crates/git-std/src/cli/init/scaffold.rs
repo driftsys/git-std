@@ -6,7 +6,7 @@ use std::path::Path;
 
 use crate::ui;
 
-use super::{CONFIG_FILE, FileResult};
+use super::{CONFIG_FILE, FileResult, write_file};
 
 // ---------------------------------------------------------------------------
 // Writers
@@ -16,19 +16,9 @@ use super::{CONFIG_FILE, FileResult};
 ///
 /// When the file does not exist, or `force` is true, writes the full template.
 /// Else leaves the file as it is.
-pub fn write_config_file(root: &Path, force: bool) -> FileResult {
-    let path = root.join(CONFIG_FILE);
-
-    if path.exists() && !force {
-        return FileResult::Skipped;
-    }
-
+pub fn write_config_file(root: &Path, force: bool, changed: &mut Vec<String>) -> FileResult {
     let template = generate_config_template();
-    if let Err(e) = std::fs::write(&path, &template) {
-        ui::error(&format!("cannot write {CONFIG_FILE}: {e}"));
-        return FileResult::Error;
-    }
-    FileResult::Created
+    write_file(root, CONFIG_FILE, &template, force, changed)
 }
 
 /// Whether `.git-std.toml` can be read, or does not exist. If not, report why.
