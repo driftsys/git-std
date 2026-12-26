@@ -50,8 +50,8 @@ and commit them.
 This runs the environment checks and any project-specific bootstrap
 commands (via `git std bootstrap` under the hood).
 
-Do not run `git std init` for this: it writes the shims again from the hooks
-that you select in its prompt. To change which hooks are active, use `git std
+Do not run `git std init` for this: it enables and disables the hooks as you
+select them in its prompt. To change which hooks are active, use `git std
 hook enable` and `git std hook disable`.
 
 ## AI agent skills
