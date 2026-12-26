@@ -696,6 +696,7 @@ fn write_versions(
         }
         all_modified.push(path);
     }
+    lock_syncs.add_node(workdir, &all_modified);
 
     Ok((all_modified, lock_syncs.run(workdir)))
 }
@@ -928,13 +929,14 @@ fn commit_and_tag(
 
     let commit_msg = build_commit_message(root_plan, package_plans);
 
-    if opts.sign {
-        git::create_signed_commit(dir, &commit_msg)
-            .map_err(|e| git_failure(opts, e.to_string()))?;
-    } else {
-        git::create_commit(dir, &commit_msg)
-            .map_err(|e| git_failure(opts, format!("cannot create commit: {e}")))?;
-    }
+    let flags = git::CommitFlags {
+        sign: opts.sign,
+        // A release can change no file.
+        allow_empty: true,
+        ..Default::default()
+    };
+    git::commit_with_flags(dir, &commit_msg, &flags)
+        .map_err(|e| git_failure(opts, format!("cannot create commit: {e}")))?;
 
     if opts.format != OutputFormat::Json {
         ui::blank();

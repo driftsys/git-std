@@ -19,6 +19,8 @@ pub struct VersionFiles {
     /// The new content of the manifests with changed dependencies on local
     /// crates.
     dependencies: BTreeMap<String, String>,
+    /// The lock files in the root that the plan names.
+    root_locks: Vec<String>,
     /// The warnings about dependencies that the bump cannot update.
     pub(super) warnings: Vec<String>,
 }
@@ -70,6 +72,7 @@ impl VersionFiles {
             .map(|(manifest, content)| (normal(&manifest), content))
             .collect();
         Self {
+            root_locks: ecosystem::dry_run_lock_file_names(root, custom_files),
             detected,
             versions,
             dependencies,
@@ -94,9 +97,10 @@ impl VersionFiles {
             .filter(|(manifest, _)| !self.versions.contains_key(*manifest))
     }
 
-    /// The lock files that the bump syncs in `root`.
+    /// The lock files that the plan names: the ones of the ecosystems in the root, and
+    /// the nested `Cargo.lock` files of changed dependencies.
     pub(super) fn lock_files(&self, root: &Path) -> Vec<String> {
-        let mut files = ecosystem::dry_run_lock_file_names(root);
+        let mut files = self.root_locks.clone();
         let manifests: Vec<PathBuf> = self.dependencies.keys().map(PathBuf::from).collect();
         files.extend(ecosystem::nested_lock_files(root, &manifests));
         files

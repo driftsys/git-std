@@ -38,16 +38,6 @@ pub fn stage_tracked_modified(dir: &Path) -> Result<(), GitError> {
     git_ok(dir, &["add", "-u"])
 }
 
-/// Create a new commit with the given message.
-pub fn create_commit(dir: &Path, message: &str) -> Result<(), GitError> {
-    git_ok(dir, &["commit", "-m", message])
-}
-
-/// Create a GPG-signed commit.
-pub fn create_signed_commit(dir: &Path, message: &str) -> Result<(), GitError> {
-    git_ok(dir, &["commit", "-S", "-m", message])
-}
-
 /// Flags that change how `git commit` records a commit.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct CommitFlags {

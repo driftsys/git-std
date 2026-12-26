@@ -65,10 +65,15 @@ pub(super) fn write(path: &Path, content: &str) -> Result<(), VersionFileFailure
     })
 }
 
-/// Fail if `path` is a symbolic link. The bump would change its target, and the
-/// release commit would not contain that change.
-pub(super) fn refuse_link(path: &Path) -> Result<(), VersionFileFailure> {
-    if path.is_symlink() {
+/// Fail if `path` is a symbolic link, or is behind one inside `repository`. The bump
+/// would change the target, and Git cannot add it at `path` to the release commit.
+pub(super) fn refuse_link(repository: &Path, path: &Path) -> Result<(), VersionFileFailure> {
+    // Links above the repository are no problem.
+    let mut directories = path
+        .ancestors()
+        .skip(1)
+        .take_while(|dir| *dir != repository && dir.starts_with(repository));
+    if path.is_symlink() || directories.any(Path::is_symlink) {
         return Err(VersionFileFailure {
             path: path.to_path_buf(),
             action: Action::Update,
@@ -111,4 +116,23 @@ pub(super) fn read_if(
         return Ok(None);
     }
     Err(VersionFileFailure::read(path, source))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    #[test]
+    fn only_links_inside_the_repository_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("real/repo/sub")).unwrap();
+        symlink("real", dir.path().join("link")).unwrap();
+        let repository = dir.path().join("link/repo");
+        symlink("sub", repository.join("inside")).unwrap();
+
+        assert!(refuse_link(&repository, &repository.join("sub/a.txt")).is_ok());
+        assert!(refuse_link(&repository, &repository.join("inside/a.txt")).is_err());
+    }
 }

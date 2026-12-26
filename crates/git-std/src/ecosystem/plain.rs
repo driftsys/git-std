@@ -31,7 +31,8 @@ pub(super) fn configured_in(dir: &Path, custom_files: &[CustomVersionFile]) -> V
         .collect()
 }
 
-fn matches(path: &Path, file: &CustomVersionFile) -> bool {
+/// Whether the pattern of `file` matches the content of `path`.
+pub(super) fn matches(path: &Path, file: &CustomVersionFile) -> bool {
     std::fs::read_to_string(path).is_ok_and(|content| {
         RegexVersionFile::new(file).is_ok_and(|engine| engine.detect(&content))
     })

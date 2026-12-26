@@ -60,8 +60,10 @@ pub(crate) fn expand_braces(pattern: &str) -> Vec<String> {
 fn expand_file_glob(root: &Path, pattern: &str, warn: fn(&str)) -> (Vec<PathBuf>, bool) {
     let mut results = Vec::new();
     let mut had_error = false;
+    // A `[` in the path of the repository is not a part of the pattern.
+    let escaped = PathBuf::from(glob::Pattern::escape(&root.to_string_lossy()));
     for sub_pattern in expand_braces(pattern) {
-        let full_pattern = root.join(&sub_pattern);
+        let full_pattern = escaped.join(&sub_pattern);
         let pattern_str = full_pattern.to_string_lossy();
 
         match glob::glob(&pattern_str) {

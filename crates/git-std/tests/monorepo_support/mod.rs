@@ -40,6 +40,7 @@ pub fn repository(files: &[(&str, &str)], commit: &str, changed: &[&str]) -> tem
     git(path, &["init", "--quiet", "--initial-branch=main"]);
     git(path, &["config", "user.name", "Test"]);
     git(path, &["config", "user.email", "test@test.com"]);
+    git(path, &["config", "core.excludesFile", "/dev/null"]);
     write(".git-std.toml", "monorepo = true\n");
     for (name, content) in files {
         write(name, content);

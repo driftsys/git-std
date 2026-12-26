@@ -27,7 +27,9 @@ pub(crate) fn member_manifests(root: &Path) -> Vec<PathBuf> {
         .into_iter()
         .flatten()
         .filter_map(toml::Value::as_str);
-    let patterns = members.map(|member| root.join(member).join("Cargo.toml"));
+    // A `[` in the path of the repository is not a part of the pattern.
+    let escaped = PathBuf::from(glob::Pattern::escape(&root.to_string_lossy()));
+    let patterns = members.map(|member| escaped.join(member).join("Cargo.toml"));
     patterns
         .filter_map(|pattern| glob::glob(&pattern.to_string_lossy()).ok())
         .flat_map(|paths| paths.flatten())

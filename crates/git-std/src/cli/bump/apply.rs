@@ -341,8 +341,8 @@ pub(super) fn finalize_bump(
 
         let flags = git::CommitFlags {
             sign: opts.sign,
-            // The version files can have the version of a first release already.
-            allow_empty: opts.first_release && ctx.prev_version.is_none(),
+            // A release can change no file.
+            allow_empty: true,
             ..Default::default()
         };
         if let Err(e) = git::commit_with_flags(workdir, &commit_msg, &flags) {
