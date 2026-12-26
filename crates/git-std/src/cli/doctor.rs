@@ -315,38 +315,26 @@ fn build_config_section(root: &Path) -> (Vec<ConfigRow>, Vec<Hint>) {
 
     // Try to load config file to get both effective config and raw table.
     // We need to detect parse errors to show as hints.
-    let config_path = root.join(".git-std.toml");
-    let has_file = config_path.exists();
+    let content = config::read(root);
+    let has_file = !matches!(content, Ok(None));
     if !has_file {
         hints.push(Hint(".git-std.toml not found — using defaults".to_owned()));
     }
 
-    // Check for invalid TOML — if so, add a hint but still display defaults.
-    // We parse the file ourselves to avoid load_with_raw emitting an eprintln!
-    // warning to stderr (which would break JSON output).
-    let mut toml_is_valid = true;
-    if has_file {
-        let problem = match std::fs::read_to_string(&config_path) {
-            Ok(content) => content
-                .parse::<toml::Table>()
-                .err()
-                .map(|e| format!(".git-std.toml invalid: {e}")),
-            Err(e) => Some(format!("cannot read .git-std.toml: {e}")),
-        };
-        if let Some(problem) = problem {
-            hints.push(Hint(problem));
-            toml_is_valid = false;
-        }
+    // Report a file that cannot be used as a hint, and show the defaults.
+    let problem = match content {
+        Ok(Some(content)) => content
+            .parse::<toml::Table>()
+            .err()
+            .map(|e| format!(".git-std.toml invalid: {e}")),
+        Ok(None) => None,
+        Err(message) => Some(message),
+    };
+    if let Some(problem) = problem {
+        hints.push(Hint(problem));
     }
 
-    // When TOML is invalid we use defaults directly to avoid the warning
-    // eprintln! inside load_with_raw/load. When valid (or absent) call normally.
-    let (cfg, raw) = if toml_is_valid {
-        config::load_with_raw(root)
-    } else {
-        // Return defaults without any stderr output.
-        (config::ProjectConfig::default(), None)
-    };
+    let (cfg, raw) = config::load_with_raw(root);
     let raw = raw.unwrap_or_default();
 
     let has_key = |key: &str| has_file && raw.contains_key(key);

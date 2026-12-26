@@ -6,9 +6,9 @@ use anyhow::Result;
 pub(super) fn parse(content: &str, diagnostics: &mut Vec<String>) -> Result<ProjectConfig> {
     let table: toml::Table = content
         .parse()
-        .map_err(|e| refuse(format!("invalid target configuration: {e}")))?;
+        .map_err(|e| refuse(format!("invalid .git-std.toml: {e}")))?;
     validate(&table, "root", diagnostics)?;
-    Ok(config::parse_config(content))
+    Ok(config::parse_config(content)?)
 }
 
 fn validate(table: &toml::Table, kind: &str, diagnostics: &mut Vec<String>) -> Result<()> {

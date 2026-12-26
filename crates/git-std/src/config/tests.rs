@@ -1,10 +1,15 @@
-use super::load::{DEFAULT_TYPES, default_types, load, parse_config};
+use super::load::{DEFAULT_TYPES, default_types, load};
 use super::{DEFAULT_TAG_TEMPLATE, ProjectConfig, Scheme, ScopesConfig, discover_scopes};
+
+/// The configuration of a content that is valid TOML.
+fn parse_config(content: &str) -> ProjectConfig {
+    super::load::parse_config(content).expect("valid TOML")
+}
 
 #[test]
 fn default_types_when_no_config() {
     let dir = tempfile::tempdir().unwrap();
-    let config = load(dir.path());
+    let config = load(dir.path()).unwrap();
     assert_eq!(config.types.len(), DEFAULT_TYPES.len());
     assert!(config.types.contains(&"feat".to_string()));
     assert_eq!(config.scopes, ScopesConfig::None);
@@ -35,12 +40,6 @@ fn scopes_auto() {
 fn no_scopes_means_none() {
     let config = parse_config(r#"types = ["feat"]"#);
     assert_eq!(config.scopes, ScopesConfig::None);
-}
-
-#[test]
-fn invalid_toml_uses_defaults() {
-    let config = parse_config("not valid toml {{{{");
-    assert_eq!(config.types.len(), DEFAULT_TYPES.len());
 }
 
 #[test]
@@ -545,11 +544,9 @@ fn empty_toml_uses_defaults() {
 }
 
 #[test]
-fn malformed_toml_warns_and_uses_defaults() {
-    let config = parse_config("{{invalid toml content!!");
-    assert_eq!(config.types.len(), DEFAULT_TYPES.len());
-    assert_eq!(config.scheme, Scheme::Semver);
-    assert!(!config.strict);
+fn malformed_toml_is_an_error() {
+    let error = super::load::parse_config("{{invalid toml content!!");
+    assert!(error.is_err());
 }
 
 #[test]
@@ -636,7 +633,7 @@ fn monorepo_false_explicit() {
 #[test]
 fn monorepo_missing_defaults_false() {
     let dir = tempfile::tempdir().unwrap();
-    let config = load(dir.path());
+    let config = load(dir.path()).unwrap();
     assert!(!config.monorepo);
 }
 

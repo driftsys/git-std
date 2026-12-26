@@ -50,7 +50,9 @@ git std bump --push                  # bump + changelog + tag + push
 
 ## Configuration
 
-Optional `.git-std.toml` in the project root:
+Optional `.git-std.toml` in the project root. Without the file, the defaults
+apply. A file that exists and cannot be read or is not valid TOML is an error.
+An example of a valid file:
 
 ```toml
 types = ["feat", "fix", "docs", "chore"]

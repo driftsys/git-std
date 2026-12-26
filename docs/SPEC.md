@@ -59,7 +59,8 @@ dependencies.
 6. **Zero-config sensible defaults.** Every subcommand
    works without `.git-std.toml`. Missing config means
    conventional commit standard types, semver, `v` tag
-   prefix, and default changelog sections.
+   prefix, and default changelog sections. A file that
+   exists and cannot be used is an error (section 3.1).
 
 ### 1.3 Scope
 
@@ -224,8 +225,9 @@ well-formed conventional commit message and runs
 | `--sign` / `-S`    | Pass `--gpg-sign` to `git commit`                                         |
 | `--all` / `-a`     | Pass `--all` to `git commit` (stage tracked changes)                      |
 
-**Exit codes:** `0` = committed, `1` = validation failed
-or git error, `2` = usage error.
+**Exit codes:** `0` = committed, `1` = validation failed,
+git error, or a configuration that cannot be used (section
+3.1), `2` = usage error.
 
 **Example — interactive:**
 
@@ -314,12 +316,13 @@ code is `2`, as for a `--file` that cannot be read.
 | `--file <path>`   | Read message from file                                                                      |
 | `--range <range>` | Validate all commits in a git revision range                                                |
 | `--strict`        | Enforce: known type, header of at most 100 characters, known scope (if `scopes` is defined) |
-| `--format <fmt>`  | Output format: `text` (default), `json`                                                     |
+| `--format <fmt>`  | Output format: `text` (default), `json`, `sarif`                                            |
 
 **Exit codes:** `0` = all valid, `1` = one or more invalid, or the `--range`
 is empty while its inverse direction has commits, `2` = usage or I/O error
 (unresolvable range, unreadable `--file` or standard input, `-` when standard
-input is a terminal, or no input given).
+input is a terminal, no input given, or a configuration that cannot be used, see
+section 3.1).
 
 An empty `--range` is a no-op: there is nothing to lint, so no commit
 violates the convention and the command exits `0`. This makes
@@ -388,6 +391,9 @@ hooks, version writes, or stable-branch creation. Return exit 1 and the diagnost
 This applies to `--no-commit` as well. Read-only `--dry-run` accepts dirty input.
 A guarded apply rejects changes introduced after its preview before mutation.
 This replaces the previous behavior that allowed unrelated staged changes.
+A `.git-std.toml` that cannot be used (section 3.1) is checked first: the bump
+ends with exit code `2` and `GITSTD-IO-READ`, also if the same edit made the tree
+dirty or changed an input of `--expect-plan`.
 
 Calculate the next version from conventional commits
 since the last tag, update version files, generate
@@ -544,16 +550,17 @@ the version bump of the original branch give `1`. A version file or changelog
 that cannot be written stops the bump before the release commit and the tag.
 Files that were written before the failure stay changed. If the bump cannot read
 a version file of the project or of a package, or a changelog that it must
-update, it stops before it changes any file, also with `--dry-run`. With
-`--stable`, this applies to `.git-std.toml` too. This does not apply to version
-files in a directory that cannot be read: the bump treats them as missing, and
-releases without them. A changelog that it must update in such a directory stops
-it. A version file that is not valid UTF-8 and has no version is skipped, except
-a `VERSION` file, the `Cargo.toml` of a workspace, and `pyproject.toml` next to
-a `poetry.lock`. If a `pre-bump` or `post-version` hook makes the changelog
-unreadable, the bump stops before the release commit. A lock file that cannot be
-updated gives only a warning. Failures have the same exit codes and diagnostic
-codes in monorepo mode.
+update, it stops before it changes any file, also with `--dry-run`. For a
+`.git-std.toml` that cannot be used, see section 3.1: the exit code is `2`, also
+with `--stable`. The stop for a file that cannot be read does not apply to
+version files in a directory that cannot be read: the bump treats them as
+missing, and releases without them. A changelog that it must update in such a
+directory stops it. A version file that is not valid UTF-8 and has no version is
+skipped, except a `VERSION` file, the `Cargo.toml` of a workspace, and
+`pyproject.toml` next to a `poetry.lock`. If a `pre-bump` or `post-version` hook
+makes the changelog unreadable, the bump stops before the release commit. A lock
+file that cannot be updated gives only a warning. Failures have the same exit
+codes and diagnostic codes in monorepo mode.
 
 **Push:** with `--push`, the remote gets the branch and the tags, or nothing. If
 the remote rejects one of them, or does not support atomic pushes, the bump ends
@@ -1236,11 +1243,13 @@ warning with a hint for the inverse range and ends with exit code `1`, as `git
 std lint --range` does (section 2.2).
 
 **Exit codes:** `0` = success, also when there is nothing new to write; `1` =
-any error, for example a range in the wrong order, a file that cannot be read,
+any error, for example a range in the wrong order, a file that cannot be read
+(also `.git-std.toml`, see section 3.1),
 or `--full` in a repository without a release or a visible change; `2` = usage
 error, for example `--range` together with `--full` or `--package`. There are
-two differences from `git std lint --range`: a range that Git cannot resolve
-gives `1`, not `2`, and `A` alone and `A...B` give `1`.
+three differences from `git std lint --range`: a range that Git cannot resolve
+gives `1`, not `2`, `A` alone and `A...B` give `1`, and a `.git-std.toml` that
+cannot be used gives `1`, not `2`.
 
 **Flags:**
 
@@ -1842,6 +1851,9 @@ calver, it is the one of the newest tag of the repository.
 | `--code`         | Integer version code (see §2.8.1)                                     |
 | `--format <fmt>` | `text` (default) or `json`                                            |
 
+**Exit codes:** `0` = success, `1` = error, `2` = usage error, or an error with
+`--format json`.
+
 Multiple flags may be combined. With `--format json` all fields are always
 included regardless of which other flags are set.
 
@@ -2050,6 +2062,37 @@ Paths in the file are relative to the root, except in `packages.version_files`,
 where they are relative to the package. A file path given to `--file` or
 `--write` stays relative to the current directory, except with
 `changelog --package`, where it is relative to the package.
+
+**A file that cannot be used:** if `.git-std.toml` exists and cannot be read,
+for example because it is not valid UTF-8 or is in a directory without search
+permission, is a link whose target is missing, or is not valid TOML, `lint`,
+`commit`, `bump`, `changelog`, `version`, `registry` and `--context` stop before
+any change with an error that names the file and the cause. They do not use the
+defaults.
+In a JSON format, the error document has the code `GITSTD-IO-READ` and the exit
+code is `2`; `lint --format sarif` writes the same code to SARIF. In a text
+format, the exit codes are:
+
+| Command                                           | Exit code |
+| ------------------------------------------------- | --------- |
+| `lint`, `bump` (also with `--stable`), `registry` | `2`       |
+| `--context`                                       | `2`       |
+| `commit`, `changelog`, `version`                  | `1`       |
+
+The default `commit-msg` hook runs `git std lint`, so it refuses each commit
+until the file is repaired; `git commit --no-verify` skips the hook. `doctor`
+reports the file as a hint and shows the defaults. `init` stops if it cannot
+read the file as UTF-8 text, except with `--force` (section 2.8). `hook`,
+`bootstrap`, `lfs install` and `--completions` do not use the file.
+
+`git std tag` reads the file of the target commit, not of the work tree. It
+refuses a commit in which the file is not a regular file (for example a link or
+a directory), is not valid UTF-8 or is not valid TOML. The error names the file,
+the exit code is `1` and the code in JSON is `GITSTD-TAG-REFUSED`.
+
+Make `.git-std.toml` a regular file. In a clone with `core.symlinks=false`, Git
+writes a tracked link as a text file that holds the path of the target. That
+text is not valid TOML, so the commands stop.
 
 **Defaults when `.git-std.toml` is absent:**
 

@@ -139,12 +139,12 @@ fn a_project_can_have_the_patch_scheme_already() {
 fn a_configuration_that_is_not_valid_stops_the_bump() {
     let repo = repository(Some("#:schema https://example.com\nscheme = semver\n"));
     let output = bump(repo.path(), &["--stable"])
-        .code(1)
+        .code(2)
         .get_output()
         .stderr
         .clone();
     let output = String::from_utf8(output).unwrap();
-    let (_, error) = output.split_once("cannot parse .git-std.toml: ").unwrap();
+    let (_, error) = output.split_once("invalid .git-std.toml: ").unwrap();
     assert!(error.contains("line 2"), "{output}");
     let branches = git(repo.path(), &["branch", "--format", "%(refname:short)"]);
     assert_eq!(branches, "main\n");

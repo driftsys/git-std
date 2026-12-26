@@ -4,6 +4,20 @@
 fields are optional — sensible defaults are used when the
 file is absent or a field is omitted.
 
+A file that exists but cannot be used is an error, not a reason to use the
+defaults. This is a file that cannot be read (also one that is not valid UTF-8),
+a link whose target is missing, or a file that is not valid TOML. `lint`,
+`commit`, `bump`, `changelog`, `version`, `registry` and `--context` stop and
+name the file. So the default `commit-msg` hook refuses each commit until the
+file is repaired; `git commit --no-verify` skips the hook. `git std doctor`
+reports the problem. `git std tag` reads the file of the target commit and
+refuses one that it cannot use.
+
+Make `.git-std.toml` a regular file, not a link. In a clone with
+`core.symlinks=false`, Git writes a tracked link as a text file that holds the
+path of the target. That text is not valid TOML, so the commands stop. `git std
+tag` refuses a link in every clone.
+
 ## Editor schema
 
 A [JSON Schema](../schemas/v1/git-std.schema.json) is available

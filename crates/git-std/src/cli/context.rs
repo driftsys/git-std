@@ -8,6 +8,7 @@ use std::path::Path;
 
 use crate::app::OutputFormat;
 use crate::cli::bump::latest_release;
+use crate::cli::project_config;
 use crate::config::{self, ProjectConfig, Scheme, ScopesConfig};
 use crate::git;
 use crate::git::workdir;
@@ -412,7 +413,10 @@ pub fn run(cwd: &Path, format: OutputFormat) -> i32 {
         }
     };
 
-    let cfg = config::load(&root);
+    let cfg = match project_config::load(&root, project_config::report_format(format), 2) {
+        Ok(cfg) => cfg,
+        Err(code) => return code,
+    };
     let project = build_project_info(&root, &cfg);
     let workspace = build_workspace_groups(&root, &cfg);
 

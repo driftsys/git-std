@@ -317,3 +317,32 @@ fn real_operational_failures_validate_against_published_schemas() {
         assert_output_valid(name, &output);
     }
 }
+
+/// The error documents of the commands that read `.git-std.toml`, and the report
+/// of `doctor`, with a file that is not valid TOML.
+#[test]
+fn output_with_a_broken_configuration_validates() {
+    let fixture = fixture();
+    std::fs::write(fixture.path().join(".git-std.toml"), "[[broken\n").expect("broken file");
+    git(fixture.path(), &["add", "."]);
+    git(
+        fixture.path(),
+        &["commit", "-q", "-m", "chore(release): 1.0.0"],
+    );
+    for (name, args) in [
+        ("version", &["version", "--format", "json"][..]),
+        ("bump", &["bump", "--dry-run", "--format", "json"][..]),
+        ("lint", &["lint", "feat: valid", "--format", "json"][..]),
+        (
+            "lint",
+            &["lint", "--range", "HEAD~1..HEAD", "--format", "json"][..],
+        ),
+        ("registry", &["registry"][..]),
+        ("doctor", &["doctor", "--format", "json"][..]),
+        ("tag", &["tag", "HEAD", "--format", "json"][..]),
+    ] {
+        let output = run(fixture.path(), args);
+        assert!(!output.status.success(), "{name} unexpectedly succeeded");
+        assert_output_valid(name, &output);
+    }
+}

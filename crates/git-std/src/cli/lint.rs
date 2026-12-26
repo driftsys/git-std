@@ -90,6 +90,11 @@ pub fn run_usage_error_sarif(message: &str) -> i32 {
     sarif::emit_operational("GITSTD-INVALID-ARGUMENT", message)
 }
 
+/// Emit SARIF for an input that cannot be read.
+pub fn run_read_error_sarif(message: &str) -> i32 {
+    sarif::emit_operational("GITSTD-IO-READ", message)
+}
+
 /// Run lint with JSON output.
 fn run_json(message: &str, lint_config: Option<&LintConfig>) -> i32 {
     let result = if let Some(config) = lint_config {
