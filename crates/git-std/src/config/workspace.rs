@@ -11,6 +11,7 @@ use std::path::{Component, Path, PathBuf};
 
 use super::PackageConfig;
 use super::cargo_workspace::{self, remove_excluded_crates, without_dots};
+use super::deno_workspace;
 
 /// Discover packages from workspace manifests.
 ///
@@ -43,19 +44,29 @@ fn is_root(package: &PackageConfig) -> bool {
         .all(|part| part == Component::CurDir)
 }
 
-/// Tries each ecosystem in priority order and returns the first non-empty
-/// result. Falls back to scanning subdirectories for version files.
+/// Tries each ecosystem in priority order. Falls back to scanning subdirectories for
+/// version files, except if Deno has a `workspace` list with entries.
 fn discover_members(root: &Path) -> Vec<PackageConfig> {
-    if let Some(pkgs) = cargo_workspace::members(root, false).filter(|p| !p.is_empty()) {
-        return pkgs;
+    cargo_or_node(root)
+        .or_else(|| deno_workspace::members(root))
+        .unwrap_or_else(|| discover_plain(root))
+}
+
+/// The members of the Cargo workspace, or else of the npm workspace. `None` if neither
+/// has a member.
+fn cargo_or_node(root: &Path) -> Option<Vec<PackageConfig>> {
+    cargo_workspace::members(root, false)
+        .filter(|members| !members.is_empty())
+        .or_else(|| discover_node(root).filter(|members| !members.is_empty()))
+}
+
+/// The name of the Deno manifest in `root`, if its `workspace` list has entries and decides
+/// the packages, but gives none.
+pub fn deno_list_without_package(root: &Path) -> Option<&'static str> {
+    if cargo_or_node(root).is_some() || !deno_workspace::members(root)?.iter().all(is_root) {
+        return None;
     }
-    if let Some(pkgs) = discover_node(root).filter(|p| !p.is_empty()) {
-        return pkgs;
-    }
-    if let Some(pkgs) = discover_deno(root).filter(|p| !p.is_empty()) {
-        return pkgs;
-    }
-    discover_plain(root)
+    deno_workspace::root_manifest(root)
 }
 
 /// Discover npm/yarn/pnpm workspace members from `package.json`.
@@ -87,51 +98,10 @@ fn discover_node(root: &Path) -> Option<Vec<PackageConfig>> {
 }
 
 /// Read `"name"` from a `package.json` or `deno.json`.
-fn read_json_name(path: &Path) -> Option<String> {
+pub(super) fn read_json_name(path: &Path) -> Option<String> {
     let content = std::fs::read_to_string(path).ok()?;
     let json: serde_json::Value = serde_json::from_str(&content).ok()?;
     json.get("name")?.as_str().map(String::from)
-}
-
-/// Discover Deno workspace members from `deno.json` or `deno.jsonc`.
-fn discover_deno(root: &Path) -> Option<Vec<PackageConfig>> {
-    let deno_path = ["deno.json", "deno.jsonc"]
-        .iter()
-        .map(|f| root.join(f))
-        .find(|p| p.exists())?;
-
-    let content = std::fs::read_to_string(&deno_path).ok()?;
-    let json: serde_json::Value = serde_json::from_str(&content).ok()?;
-
-    let workspace = json.get("workspace")?;
-    let members = workspace.as_array().or_else(|| {
-        workspace
-            .as_object()
-            .and_then(|o| o.get("members"))
-            .and_then(|m| m.as_array())
-    })?;
-
-    let mut packages = Vec::new();
-    for member in members {
-        let path = member.as_str()?;
-        let deno_json = root.join(path).join("deno.json");
-        let deno_jsonc = root.join(path).join("deno.jsonc");
-        let name = read_json_name(&deno_json)
-            .or_else(|| read_json_name(&deno_jsonc))
-            .unwrap_or_else(|| {
-                Path::new(path)
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or(path)
-                    .to_string()
-            });
-        packages.push(PackageConfig {
-            name,
-            path: path.to_string(),
-            ..Default::default()
-        });
-    }
-    Some(packages)
 }
 
 /// Version files that indicate a package directory.

@@ -3,6 +3,9 @@ use std::path::Path;
 use serde::Serialize;
 
 mod cargo_workspace;
+#[cfg(test)]
+mod deno_pattern_tests;
+mod deno_workspace;
 pub(crate) mod deps;
 #[cfg(test)]
 mod glob_root_tests;
@@ -321,6 +324,16 @@ impl ProjectConfig {
             discover_packages(repo_root)
         } else {
             Vec::new()
+        }
+    }
+
+    /// The Deno manifest in the root, if its `workspace` list has to give the packages
+    /// and gives none.
+    pub fn deno_list_without_package(&self, repo_root: &Path) -> Option<&'static str> {
+        if self.monorepo && self.packages.is_empty() {
+            workspace::deno_list_without_package(repo_root)
+        } else {
+            None
         }
     }
 

@@ -952,7 +952,7 @@ version bump.
 2. Auto-discovery from workspace manifests:
    - `Cargo.toml` `[workspace] members`
    - `package.json` `workspaces`
-   - `deno.json` `workspace`
+   - `deno.json` or `deno.jsonc` `workspace` (see below)
 
    The root is not a package here, even if the workspace
    lists it as a member (`"."`): its version is the root
@@ -964,6 +964,34 @@ version bump.
    `path = "."`, together with all other packages: this
    list replaces the discovery.
 3. Fallback: subdirectories containing version files.
+
+**Patterns in a Deno workspace:** in the `workspace` list of the root
+`deno.json` or `deno.jsonc`, an entry with `*` or `?`, or with `!` at its start,
+is a pattern or an exclusion. Each other entry is a path, and it is a package
+also without a manifest. The rules were compared with Deno 2.9.8:
+
+- `*` and `?` match inside one directory name. `**` as a whole name matches any
+  number of levels, also none. Letter case is ignored for ASCII letters.
+- A pattern gives each matching directory with a `deno.json`, a `deno.jsonc` or
+  a `package.json`.
+- A wildcard does not match a name that starts with `.`. Below the part before
+  the first wildcard, links to directories and the directories `node_modules`
+  and `.git` are not searched. With `"vendor": true` in the root manifest,
+  `vendor` in the root is not searched either.
+- Write the part before the first wildcard exactly as Git tracks it. With
+  another letter case or through a link, git-std can find a package but not its
+  commits.
+- An exclusion removes only directories that patterns give, not a path entry.
+  Its position in the list has no effect. `!x` removes `x` and not the
+  directories below it; `!x/**` removes both. `!x` without a wildcard needs the
+  exact letter case.
+- An invalid pattern such as `a**`, a pattern with `[` or `]`, and a pattern
+  with `..` before the first wildcard give no package. There is no message.
+- The name of a package comes from its `deno.json` or `deno.jsonc`, or else from
+  its directory. The name in a `package.json` is not used.
+- If a list with entries gives no package, step 3 is not used and the bump stops
+  with "no packages found" and exit code `2`, also with `--stable`. For an empty
+  list, step 3 is used.
 
 A member of an npm workspace whose `package.json` is not valid UTF-8 or not
 valid JSON is not discovered by step 2, and there is no message. Correct such a

@@ -274,6 +274,14 @@ version. To give it a package version too, list it with
 `path = "."`, together with all other packages: this list
 replaces the discovery.
 
+In the `workspace` list of a `deno.json`, the patterns `*`,
+`?` and `**` and exclusions such as `!packages/old` select
+the packages. A directory with only a `package.json` is a
+package too, with the name of its directory. If a list with
+entries gives no package, the bump stops, also with
+`--stable`: the subdirectories are not searched for version
+files. SPEC section 2.3.3 has the exact rules.
+
 ```toml
 [[packages]]
 name = "core"
