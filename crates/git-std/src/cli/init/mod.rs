@@ -8,11 +8,11 @@
 //! 4. Prompt which hooks to enable, write shims.
 //! 5. Generate `./bootstrap` script.
 //! 6. Generate `.githooks/bootstrap.hooks`.
-//! 7. Create `.git-std.toml` with taplo schema directive, or add missing default
-//!    keys and save the old file as `.git-std.toml.backup`. With `--force`,
-//!    replace the file without a backup.
+//! 7. Create `.git-std.toml` with taplo schema directive. An existing file
+//!    stays as it is, except with `--force`, which replaces it. One that cannot
+//!    be read stops `init`, except with `--force`.
 //! 8. Append post-clone section to README/AGENTS (if found).
-//! 9. Stage everything.
+//! 9. Stage these files, and an untracked `.git-std.toml` that is not ignored.
 
 mod bootstrap;
 mod scaffold;
@@ -31,7 +31,7 @@ use super::hook::LIFECYCLE_HOOKS;
 use crate::ui;
 
 use bootstrap::{append_bootstrap_marker, write_bootstrap_hooks, write_bootstrap_script};
-use scaffold::{generate_lifecycle_hook_template, write_config_file};
+use scaffold::{generate_lifecycle_hook_template, is_config_readable, write_config_file};
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -113,8 +113,8 @@ fn resolve_enabled_hooks() -> Result<Vec<&'static str>, i32> {
 
 /// Run `git std init`. Returns the process exit code.
 ///
-/// When `refresh` is true, only merges config defaults — skips hook setup,
-/// bootstrap, and README markers.
+/// When `refresh` is true, only creates a missing `.git-std.toml` — skips hook
+/// setup, bootstrap, and README markers.
 pub fn run(force: bool, refresh: bool) -> i32 {
     let cwd = std::env::current_dir().unwrap_or_default();
     let root = match crate::git::workdir(&cwd) {
@@ -125,6 +125,11 @@ pub fn run(force: bool, refresh: bool) -> i32 {
         }
     };
 
+    // `--force` replaces the file, but `--refresh` never does.
+    if (refresh || !force) && !is_config_readable(&root) {
+        return 1;
+    }
+
     if refresh {
         match write_config_file(&root, false) {
             FileResult::Created => {
@@ -132,10 +137,10 @@ pub fn run(force: bool, refresh: bool) -> i32 {
                     .current_dir(&root)
                     .args(["add", "--", CONFIG_FILE])
                     .status();
-                ui::info(&format!("{}  {CONFIG_FILE} updated", ui::pass()));
+                ui::info(&format!("{}  {CONFIG_FILE} created", ui::pass()));
             }
             FileResult::Skipped => {
-                ui::info(&format!("{}  {CONFIG_FILE} up to date", ui::pass()));
+                ui::info(&format!("{}  {CONFIG_FILE} unchanged", ui::pass()));
             }
             FileResult::Error => return 1,
         }
@@ -154,7 +159,7 @@ pub fn run(force: bool, refresh: bool) -> i32 {
     let has_lfs = match super::lfs::has_declarations(&root) {
         Ok(has_lfs) => has_lfs,
         Err(error) => {
-            ui::error(&format!("cannot inspect .gitattributes: {error}"));
+            ui::error(&format!("cannot inspect LFS rules: {error}"));
             return 1;
         }
     };
@@ -303,14 +308,20 @@ pub fn run(force: bool, refresh: bool) -> i32 {
         FileResult::Error => return 1,
     }
 
-    // ── Step 7: create or merge .git-std.toml ──────────────────────────────
+    // ── Step 7: create .git-std.toml ───────────────────────────────────────
+    let had_config = root.join(CONFIG_FILE).exists();
     match write_config_file(&root, force) {
         FileResult::Created => {
             staged.push(CONFIG_FILE);
-            ui::info(&format!("{}  {CONFIG_FILE} updated", ui::pass()));
+            let done = if had_config { "updated" } else { "created" };
+            ui::info(&format!("{}  {CONFIG_FILE} {done}", ui::pass()));
         }
         FileResult::Skipped => {
-            ui::info(&format!("{}  {CONFIG_FILE} up to date", ui::pass()));
+            // The edits of a tracked file are not part of this setup.
+            if crate::git::is_untracked(&root, CONFIG_FILE) {
+                staged.push(CONFIG_FILE);
+            }
+            ui::info(&format!("{}  {CONFIG_FILE} unchanged", ui::pass()));
         }
         FileResult::Error => return 1,
     }

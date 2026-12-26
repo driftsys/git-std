@@ -4,6 +4,7 @@ use std::path::Path;
 
 use crate::app::OutputFormat;
 use crate::git;
+use crate::git::cmd::{git, git_success};
 use crate::ui;
 
 use super::BumpOptions;
@@ -44,12 +45,17 @@ pub(super) fn release_push_command(
     tags: &[&str],
 ) -> Option<String> {
     needs_push_command(opts).then(|| {
-        let branch = git::current_branch(dir)
-            .ok()
-            .filter(|name| name.as_str() != "HEAD");
+        let branch = branch_name(dir);
         let remote = git::push_remote(dir, branch.as_deref());
         push_command(&remote, branch.as_deref(), tags)
     })
+}
+
+/// The current branch, or `None` for a detached HEAD.
+fn branch_name(dir: &Path) -> Option<String> {
+    git::current_branch(dir)
+        .ok()
+        .filter(|name| name.as_str() != "HEAD")
 }
 
 /// Whether the bump creates a release tag and does not push it.
@@ -66,14 +72,40 @@ pub(super) fn push_command(remote: &str, branch: Option<&str>, tags: &[&str]) ->
     command.push_str(&shell_word(remote));
     command.push(' ');
     match branch {
-        Some(branch) => command.push_str(&shell_word(&format!("refs/heads/{branch}"))),
+        Some(branch) => command.push_str(&same_name(&format!("refs/heads/{branch}"))),
         None => command.push_str("HEAD:refs/heads/<branch>"),
     }
     for tag in tags {
         command.push(' ');
-        command.push_str(&shell_word(&format!("refs/tags/{tag}")));
+        command.push_str(&same_name(&format!("refs/tags/{tag}")));
     }
     command
+}
+
+/// The refspec that pushes `name` to the ref of the same name, as one word of a
+/// shell command. Without a destination, `remote.<name>.push` and
+/// `push.default=upstream` can choose another one, or force the push.
+fn same_name(name: &str) -> String {
+    shell_word(&format!("{name}:{name}"))
+}
+
+/// Whether `branch` on `remote` has a commit that `head` does not have. `false`
+/// if the remote cannot be queried.
+fn has_other_commits(dir: &Path, remote: &str, branch: &str, head: &str) -> bool {
+    // The push URLs can be other than the URL that `git ls-remote` reads.
+    let urls = git(dir, &["remote", "get-url", "--push", "--all", remote])
+        .unwrap_or_else(|_| remote.to_string());
+    let name = format!("refs/heads/{branch}");
+    urls.lines().any(|url| {
+        let refs = git(dir, &["ls-remote", url, &name]).unwrap_or_default();
+        refs.lines()
+            .filter_map(|line| line.split_once('\t'))
+            // Git cannot answer for a commit that is not in this repository.
+            .any(|(oid, found)| {
+                let is_ancestor = ["merge-base", "--is-ancestor", oid, head];
+                found == name && !git_success(dir, &is_ancestor).unwrap_or(false)
+            })
+    })
 }
 
 /// `text` as one word of a shell command.
@@ -100,6 +132,10 @@ pub(super) fn print_planned_push(opts: &BumpOptions) {
 /// Push the release commit and its `tags` to the [`push_target`]. If `--push` is
 /// given but has no target, only print a warning.
 ///
+/// After a failed push, the text output names the command that pushes the
+/// release. If the remote already has a release tag, or its branch has other
+/// commits, the command would fail too: there is no command then.
+///
 /// Returns the exit code of a reported error.
 pub(super) fn push_release(dir: &Path, opts: &BumpOptions, tags: &[&str]) -> Result<(), i32> {
     let Some(remote) = push_target(opts) else {
@@ -108,18 +144,38 @@ pub(super) fn push_release(dir: &Path, opts: &BumpOptions, tags: &[&str]) -> Res
         }
         return Ok(());
     };
-    let pushed = match git::first_tag_on_remote(dir, remote, tags) {
+    // A `pre-push` hook can switch the branch during the push.
+    let branch = branch_name(dir);
+    let head = git::head_oid(dir);
+    let taken = git::first_tag_on_remote(dir, remote, tags);
+    let is_taken = matches!(taken, Ok(Some(_)));
+    let pushed = match taken {
         Ok(Some(tag)) => Err(format!("the remote already has the tag {tag}")),
         Ok(None) => git::push_follow_tags(dir, remote).map_err(|e| e.to_string()),
         Err(e) => Err(e.to_string()),
     };
     pushed.map_err(|e| {
-        machine_or_human_error(
+        let code = machine_or_human_error(
             opts,
             "GITSTD-GIT-OPERATION",
             format!("cannot push to {remote}: {e}"),
             2,
-        )
+        );
+        if opts.format != OutputFormat::Json && !is_taken {
+            match (&branch, &head) {
+                (Some(branch), Ok(head)) if has_other_commits(dir, remote, branch, head) => {
+                    ui::hint(&format!(
+                        "{remote}/{branch} has other commits: a rebase leaves the release tag \
+                         on the old commit, so make the release again on top of them"
+                    ));
+                }
+                _ => {
+                    let command = push_command(remote, branch.as_deref(), tags);
+                    ui::hint(&format!("to push the release: {command}"));
+                }
+            }
+        }
+        code
     })?;
     if opts.format != OutputFormat::Json {
         ui::info(&format!("Pushed to {remote}"));

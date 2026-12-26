@@ -16,10 +16,13 @@ pub(super) fn print_failure_hints(hook: &str) {
 
 /// The command that runs the Git or git-std operation of `hook` without the
 /// hook, or `None` for a hook that git-std does not know.
+///
+/// For `pre-push`, only the option is named: a `git push --no-verify` without
+/// the refs of the failed push can push a release commit without its tag.
 fn skip_command(hook: &str) -> Option<&'static str> {
     match hook {
         "pre-commit" | "commit-msg" => Some("git commit --no-verify"),
-        "pre-push" => Some("git push --no-verify"),
+        "pre-push" => Some("add --no-verify to the git push command"),
         "prepare-commit-msg" | "post-commit" => Some("GIT_STD_SKIP_HOOKS=1 git commit"),
         "post-merge" => Some("GIT_STD_SKIP_HOOKS=1 git merge"),
         "bootstrap" => Some("GIT_STD_SKIP_HOOKS=1 git std bootstrap"),

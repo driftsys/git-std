@@ -27,6 +27,12 @@ pub fn stage_files(dir: &Path, paths: &[&str]) -> Result<(), GitError> {
     git_ok(dir, &args)
 }
 
+/// Whether `path` is an untracked file that Git does not ignore.
+pub fn is_untracked(dir: &Path, path: &str) -> bool {
+    let args = ["ls-files", "--others", "--exclude-standard", "--", path];
+    git(dir, &args).is_ok_and(|names| !names.is_empty())
+}
+
 /// Whether Git ignores the untracked file `path`. A tracked file is never
 /// ignored.
 pub fn is_ignored(dir: &Path, path: &str) -> bool {

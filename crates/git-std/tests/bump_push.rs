@@ -236,9 +236,42 @@ fn a_failed_push_is_an_error_and_keeps_the_release() {
             assert!(printed.contains("cannot push to missing: "), "{printed}");
             assert!(printed.contains("'missing'"), "{printed}");
             assert!(!stderr(&output).contains("Pushed to"), "{output:?}");
+            let has_command = stderr(&output).contains("to push the release: git push ");
+            assert_eq!(has_command, format == "text", "{output:?}");
             assert_eq!(git(repo, &["tag", "--points-at", "HEAD"]), tags);
             assert!(!repo.join(".git/tags-at-post-bump").exists());
         }
+    }
+}
+
+/// A `git push --no-verify` without refs would push the commit without its tag.
+#[cfg(unix)]
+#[test]
+fn a_failed_pre_push_hook_prints_the_command_that_pushes_the_tags() {
+    use std::os::unix::fs::PermissionsExt;
+
+    for ((config, tags), remote) in MODES.into_iter().zip(["origin", "other"]) {
+        let Fixture { repo, .. } = &fixture(config);
+        let hook = repo.join(".git/hooks/pre-push");
+        std::fs::create_dir_all(repo.join(".git/hooks")).unwrap();
+        std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let output = bump(repo, &["--push", remote]);
+
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let text = stderr(&output);
+        let options = "--atomic --no-follow-tags --recurse-submodules=check";
+        let start = format!("git push {options} {remote} refs/heads/main:refs/heads/main ");
+        let (_, refs) = text
+            .split_once(&start)
+            .unwrap_or_else(|| panic!("no push command: {text}"));
+        let refs = refs.lines().next().unwrap().split(' ');
+        let mut pushed: Vec<_> = refs
+            .map(|refspec| refspec.split(':').next().unwrap().replace("refs/tags/", ""))
+            .collect();
+        pushed.sort();
+        assert_eq!(pushed, tags.lines().collect::<Vec<_>>(), "{text}");
     }
 }
 

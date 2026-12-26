@@ -148,6 +148,7 @@ fn doctor_hooks_section_shows_configured_hooks() {
     init_full_repo(dir.path());
     let hooks_dir = dir.path().join(".githooks");
     std::fs::write(hooks_dir.join("pre-commit.hooks"), "! cargo fmt --check\n").unwrap();
+    std::fs::write(hooks_dir.join("pre-commit.off"), "").unwrap();
 
     git_std()
         .args(["doctor"])
@@ -165,7 +166,7 @@ fn doctor_hooks_shows_disabled_label() {
     init_full_repo(dir.path());
     let hooks_dir = dir.path().join(".githooks");
     std::fs::write(hooks_dir.join("pre-commit.hooks"), "! cargo fmt\n").unwrap();
-    // No shim file → hook is disabled
+    std::fs::write(hooks_dir.join("pre-commit.off"), "").unwrap();
 
     git_std()
         .args(["doctor"])
@@ -181,6 +182,7 @@ fn doctor_hooks_shows_fail_fast_sigil() {
     init_full_repo(dir.path());
     let hooks_dir = dir.path().join(".githooks");
     std::fs::write(hooks_dir.join("pre-commit.hooks"), "! cargo clippy\n").unwrap();
+    std::fs::write(hooks_dir.join("pre-commit.off"), "").unwrap();
 
     git_std()
         .args(["doctor"])
@@ -196,6 +198,7 @@ fn doctor_hooks_shows_advisory_sigil() {
     init_full_repo(dir.path());
     let hooks_dir = dir.path().join(".githooks");
     std::fs::write(hooks_dir.join("pre-commit.hooks"), "? git lfs install\n").unwrap();
+    std::fs::write(hooks_dir.join("pre-commit.off"), "").unwrap();
 
     git_std()
         .args(["doctor"])
@@ -295,7 +298,7 @@ fn doctor_hint_when_githooks_dir_missing() {
         .current_dir(dir.path())
         .assert()
         .code(1)
-        .stderr(contains(".githooks/ not found"));
+        .stderr(contains(".githooks/ not found — run 'git std init'"));
 }
 
 #[test]

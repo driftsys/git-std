@@ -40,6 +40,8 @@ pub(crate) fn upload_state(root: &Path) -> UploadState {
 }
 
 /// Whether repository attribute files declare the LFS filter.
+///
+/// An error names the attributes file that cannot be read.
 pub(crate) fn has_declarations(root: &Path) -> std::io::Result<bool> {
     let output = Command::new("git")
         .current_dir(root)
@@ -67,12 +69,24 @@ pub(crate) fn has_declarations(root: &Path) -> std::io::Result<bool> {
         {
             continue;
         }
-        let attributes = match std::fs::read_to_string(root.join(path.as_ref())) {
+        let attributes = match std::fs::read(root.join(path.as_ref())) {
             Ok(attributes) => attributes,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(error),
+            // The file is deleted, or a file replaced its directory.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) =>
+            {
+                continue;
+            }
+            Err(error) => {
+                let message = format!("cannot read {path}: {error}");
+                return Err(std::io::Error::new(error.kind(), message));
+            }
         };
-        if attributes.lines().any(|line| {
+        // A comment can be in another encoding, such as Latin-1.
+        if String::from_utf8_lossy(&attributes).lines().any(|line| {
             let line = line.trim_start();
             !line.starts_with('#')
                 && line
@@ -132,7 +146,7 @@ pub(crate) fn install_at(root: &Path) -> i32 {
     if !hooks_path.is_ok_and(|output| {
         output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == ".githooks"
     }) {
-        ui::error("managed hooks are not active — run 'git std init' first");
+        ui::error("managed hooks are not active — run 'git std bootstrap' first");
         return 1;
     }
 
