@@ -1,33 +1,46 @@
 //! Node ecosystem — npm / yarn / pnpm.
 //!
-//! Package manager is auto-detected via lock file presence.
+//! The nearest lock file decides which package manager is used.
 
 use std::path::Path;
 
 use standard_version::{JsonVersionFile, VersionFile};
 
+use super::packages::canonical;
 use super::{
     Ecosystem, SyncOutcome, VersionFileFailure, WriteOutcome, cmd, native_write, try_sync,
 };
-use crate::ui;
+use crate::{git, ui};
 
 pub struct Node;
 
 /// Detected Node package manager.
+#[derive(Clone, Copy)]
 enum Pm {
     Npm,
     Yarn,
     Pnpm,
 }
 
+const LOCK_FILES: [(&str, Pm); 3] = [
+    ("pnpm-lock.yaml", Pm::Pnpm),
+    ("yarn.lock", Pm::Yarn),
+    ("package-lock.json", Pm::Npm),
+];
+
+fn lock_file_in(dir: &Path) -> Option<(&'static str, Pm)> {
+    let mut files = LOCK_FILES.into_iter();
+    files.find(|(file, _)| dir.join(file).exists())
+}
+
+/// The package manager of the nearest lock file, in `root` or above it in the
+/// repository. The lock file of a workspace is in the root of the workspace.
 fn detect_pm(root: &Path) -> Pm {
-    if root.join("pnpm-lock.yaml").exists() {
-        Pm::Pnpm
-    } else if root.join("yarn.lock").exists() {
-        Pm::Yarn
-    } else {
-        Pm::Npm
-    }
+    let root = canonical(root);
+    let top = git::workdir(&root).map_or_else(|_| root.clone(), |top| canonical(&top));
+    let mut directories = root.ancestors().take_while(|dir| dir.starts_with(&top));
+    let lock_file = directories.find_map(lock_file_in);
+    lock_file.map_or(Pm::Npm, |(_, manager)| manager)
 }
 
 impl Ecosystem for Node {
@@ -52,7 +65,7 @@ impl Ecosystem for Node {
             Pm::Npm => try_npm_version(root, new_version),
             Pm::Yarn => try_yarn_version(root, new_version),
             Pm::Pnpm => {
-                // pnpm has no version-write CLI.
+                // `pnpm version` runs npm before pnpm 11, and can refuse a changed work tree.
                 native_write(root, &JsonVersionFile, new_version)
             }
         }
@@ -81,8 +94,9 @@ impl Ecosystem for Node {
         }
     }
 
-    fn lock_files(&self) -> &[&str] {
-        &["package-lock.json", "yarn.lock", "pnpm-lock.yaml"]
+    fn lock_files(&self, root: &Path) -> Vec<&'static str> {
+        let lock_file = lock_file_in(root);
+        lock_file.map(|(file, _)| file).into_iter().collect()
     }
 
     fn version_file_engine(&self) -> Option<Box<dyn VersionFile>> {

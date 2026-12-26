@@ -201,7 +201,9 @@ well-formed conventional commit message and runs
    `<type>(<scope>): <subject>\n\n<body>\n\n<trailers>`.
 4. Validate the assembled message against the
    conventional commit spec (same rules as
-   `git std lint`).
+   `git std lint`). If the header has more than 100
+   characters, print an error and the message, and exit
+   with code `1`.
 5. Run `git commit -m "<message>"` with any passthrough
    flags (`--sign`, `--amend`, `--allow-empty`, `--all`).
 
@@ -477,6 +479,18 @@ changelog, commit, and tag.
    | `pyproject.toml` | `uv.lock`           | `uv lock`                             |
    | `pyproject.toml` | `poetry.lock`       | `poetry lock --no-update`             |
 
+   For `package.json`, the nearest lock file decides
+   which package manager the bump uses to write the
+   version. The bump looks in the directory of the
+   package, and then in the directories above it, up
+   to the root of the repository. If one directory has
+   several lock files, the order is `pnpm-lock.yaml`,
+   `yarn.lock`, `package-lock.json`. Without a lock
+   file, it is npm. For pnpm, the bump writes the
+   version itself, so the `preversion`, `version` and
+   `postversion` scripts of the package do not run.
+   Use the `post-version` hook instead.
+
 9. Generate changelog section for this release via `standard-changelog`.
    Any released version whose commits are all hidden (for example
    `--release-as`, `--force`, calver, or a package bumped only by the
@@ -640,6 +654,18 @@ is more than one of these files, for example a
 `VERSION` file next to a `Cargo.toml`, all get the new
 version. A `VERSION` file that Git ignores does not
 count.
+
+A crate that `workspace.exclude` leaves out of the
+Cargo workspace does not get the version of the
+release, and `git std tag` does not check it, unless
+`version_files` or, in monorepo mode, `[[packages]]`
+lists it. The dependencies of an excluded crate change
+only if it is a package, or if a `path` in another
+crate names it. In monorepo mode, its name is still a
+commit scope. As in Cargo, `exclude` has paths and not
+patterns, and a crate that `members` names without a
+pattern is a member. With `publish.workspace = true`,
+`publish` comes from `[workspace.package]`.
 
 In a Cargo workspace, a `VERSION` file next to the
 manifest of a member follows the version of its crate.
@@ -824,7 +850,9 @@ version bump.
   `publish = false`.
 - If the bump changes the version of a local crate, its entry
   `name = { path = "...", version = "..." }` in `[workspace.dependencies]` gets
-  that version. An entry in another form is not updated, and a warning says so.
+  that version. The entry of a crate that keeps its version does not change.
+  This also applies without monorepo mode. An entry in another form is not
+  updated, and a warning says so.
 - If the bump changes the version of a local crate, that version is also written
   into each dependency on it that has a `path` and a `version`, in the manifests
   of the other local crates. These are the crate in the repository root, the
@@ -1081,18 +1109,33 @@ using `standard-changelog`.
 4. Render as CommonMark with reference-style links.
 5. Print to stdout (default) or write to file when `-w` is given.
 
-Every tagged version gets a section. A tag whose commits are all hidden gets the
-line "Maintenance release with no user-facing changes." Promoting a pre-release
-to a stable release with no new commits also writes that line. When several tags
-point at one commit, the version-like tag names the section and the other tags
-get none. Of several version-like tags, one that starts with `tag_prefix` names
-it, then the highest semantic version, so `v1.0.0` wins over `v1.0.0-rc.1`. A
-tag that starts with a non-empty configured `tag_prefix` is version-like when a
-digit follows the prefix; any other tag is version-like when it starts with a
-digit, optionally after a `v`. So with `tag_prefix = "app-"` the tag `app-1.0.1`
-wins over `core@1.0.1`. A breaking commit contributes its breaking change notes
-even when its type is hidden or is not listed in `[changelog.sections]`. The
-"Unreleased" section is omitted when it has no visible entries.
+Every commit with a tag is a release and gets a section, also on another branch.
+A tag of a tree or a blob is ignored. A tag whose commits are all hidden gets
+the line "Maintenance release with no user-facing changes." Promoting a
+pre-release to a stable release with no new commits also writes that line. A
+breaking commit contributes its breaking change notes even when its type is
+hidden or is not listed in `[changelog.sections]`.
+
+A release comes before the releases in its own history. Otherwise, the one with
+the newer commit is first. The date of a tag does not count. The section of a
+release has the commits in its history that are not in the history of the next
+release. The "Unreleased" section has the commits of `HEAD` that are in the
+history of no tag, and is omitted when it has no visible entries. In the
+changelog of a package, it has the commits since the highest tag of the package.
+
+When several tags point at one commit, one of them names the section and the
+others get none. The order is:
+
+1. A version-like tag: with a non-empty `tag_prefix`, a digit follows the
+   prefix. Any other tag is version-like when it starts with a digit, optionally
+   after a `v`. One with `tag_prefix` is first, then the highest version, so
+   `v1.0.0` wins over `v1.0.0-rc.1`. Build metadata does not count.
+2. The tag of a package, such as `core@1.0.1`.
+3. Another tag with a digit in its name.
+4. Any other tag.
+
+Among equal tags, one with a message (an annotated tag) is first, then the
+oldest one.
 
 A `--range` has the form `A..B`. An omitted `A` or `B` is `HEAD`. If it ends at
 a commit with a tag and contains at least one commit, it renders the release
@@ -1134,9 +1177,10 @@ Output goes to stdout by default. Pass `-w` / `--write` to write to
 `CHANGELOG.md` in the root of the work tree, or in the package with `--package`,
 or `-w <path>` to write to a custom file. A relative `<path>` starts at the
 current directory, or at the package with `--package`. In a monorepo with
-`--full`, `<path>` is only for the root changelog. Without `--full` or `--range`,
-generates an incremental changelog (unreleased commits since the last tag) and
-prepends to the output file. `--range` and `--full` are mutually exclusive.
+`--full`, `<path>` is only for the root changelog. Without `--full` or
+`--range`, generates an incremental changelog (the commits of `HEAD` that no tag
+contains) and prepends to the output file. `--range` and `--full` are mutually
+exclusive.
 
 If there is nothing new to write, the file does not change, and an old
 "Unreleased" section stays.
@@ -1514,7 +1558,11 @@ pattern with `/`, `*` does not match `/`: use `**` for subdirectories. No match
 → skip silently. When `git std bump` runs a lifecycle hook, the pattern is an
 argument of the command instead (see §2.3.4).
 
-**Substitutions:** `{msg}` → commit message file path.
+**Substitutions:** `{msg}` → commit message file path. If this path has special
+characters, for example a space, the command gets a path without them, through a
+temporary symbolic link to the directory of the file. If that is not possible,
+for example on Windows, the path stays as it is, and `{msg}` needs quotes.
+`"$1"` is always the original path.
 
 **Section markers:** comments can be used to organise
 commands by concern. git-std ignores comment lines —

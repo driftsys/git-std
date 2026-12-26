@@ -2,6 +2,8 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use crate::ecosystem::member_manifests;
+
 /// A version value observed in a project manifest.
 #[derive(Clone, Debug, Serialize)]
 pub struct VersionObservation {
@@ -80,47 +82,33 @@ fn collect_cargo_members(root: &Path, observations: &mut Vec<VersionObservation>
         .and_then(|workspace| workspace.get("package"))
         .and_then(|package| package.get("version"))
         .and_then(toml::Value::as_str);
-    let Some(members) = document
-        .get("workspace")
-        .and_then(|workspace| workspace.get("members"))
-        .and_then(toml::Value::as_array)
-    else {
-        return;
-    };
-
-    for member in members.iter().filter_map(toml::Value::as_str) {
-        let pattern = root.join(member).join("Cargo.toml");
-        let Ok(entries) = glob::glob(&pattern.to_string_lossy()) else {
+    for path in member_manifests(root) {
+        let Ok(content) = std::fs::read_to_string(&path) else {
             continue;
         };
-        for path in entries.flatten() {
-            let Ok(content) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            let Ok(document) = toml::from_str::<toml::Value>(&content) else {
-                continue;
-            };
-            let package = document.get("package");
-            let pinned = package
-                .and_then(|value| value.get("version"))
-                .and_then(toml::Value::as_str);
-            let inherited = package
-                .and_then(|value| value.get("version"))
-                .and_then(|value| value.get("workspace"))
-                .and_then(toml::Value::as_bool)
-                .unwrap_or(false);
-            let resolved = pinned.or_else(|| inherited.then_some(workspace_version).flatten());
-            if let Some(version) = resolved {
-                observations.push(VersionObservation {
-                    path: relative(root, &path),
-                    version: version.to_string(),
-                    source: if inherited {
-                        "cargo_workspace".to_string()
-                    } else {
-                        "cargo_member".to_string()
-                    },
-                });
-            }
+        let Ok(document) = toml::from_str::<toml::Value>(&content) else {
+            continue;
+        };
+        let package = document.get("package");
+        let pinned = package
+            .and_then(|value| value.get("version"))
+            .and_then(toml::Value::as_str);
+        let inherited = package
+            .and_then(|value| value.get("version"))
+            .and_then(|value| value.get("workspace"))
+            .and_then(toml::Value::as_bool)
+            .unwrap_or(false);
+        let resolved = pinned.or_else(|| inherited.then_some(workspace_version).flatten());
+        if let Some(version) = resolved {
+            observations.push(VersionObservation {
+                path: relative(root, &path),
+                version: version.to_string(),
+                source: if inherited {
+                    "cargo_workspace".to_string()
+                } else {
+                    "cargo_member".to_string()
+                },
+            });
         }
     }
 }

@@ -64,7 +64,7 @@ is explicitly refused. These are documented boundaries, not exact guarantees.
 | Criterion                                  | Existing fix and regression evidence                                                                                 |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
 | Reject pre-existing staged entries         | v0.12.1 clean-state admission; `release_rejects_changes_staged_after_preview` and clean-state tests                  |
-| Share Cargo preview/apply transformation   | v0.12.1 `preview_workspace_manifest`; exact-hash and dependency-only/pinned-member fixtures in folio_fidelity        |
+| Share Cargo preview/apply transformation   | `CrateVersions` for plan and bump; exact-hash and dependency-only/pinned-member fixtures in folio_fidelity           |
 | Omit unchanged changelog effects           | v0.12.1 conditional `planned_changelog`; `release_without_changelog_content_declares_no_changelog_effect`            |
 | Resolve Windows executable suffix/PATHEXT  | v0.12.1 `contract/tool_resolution.rs`; native executable and CMD-only lookup tests; `Windows tool resolution` CI job |
 | Changed-input and exact-effect regressions | v0.12.1 passes the three fidelity/input/clean-state targets above (19 tests)                                         |

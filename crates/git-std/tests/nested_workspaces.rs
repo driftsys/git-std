@@ -264,7 +264,7 @@ fn a_shared_table_in_an_unchanged_workspace_gives_a_warning() {
 
     let printed = bump(repo.path(), &["--package", "b"]);
 
-    let warning = "tools/Cargo.toml: the requirement \"2.0.0\" for b does not match 3.0.0";
+    let warning = "tools/Cargo.toml: [workspace.dependencies] b: version not updated";
     assert!(printed.contains(warning), "{printed}");
     assert_eq!(git(repo.path(), &["show", "HEAD:tools/Cargo.toml"]), tools);
 }

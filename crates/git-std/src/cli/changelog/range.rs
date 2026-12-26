@@ -156,7 +156,7 @@ fn release_tag(
         return Ok(Some(name));
     }
     let commit = git::resolve_rev(dir, &format!("{oid}^{{commit}}"))?;
-    let tags = one_tag_per_commit(git::collect_tags(dir)?, tag_prefix);
+    let tags = one_tag_per_commit(git::collect_commit_tags(dir)?, tag_prefix);
     let tag = tags.into_iter().find(|(oid, _)| *oid == commit);
     Ok(tag.map(|(_, name)| name))
 }

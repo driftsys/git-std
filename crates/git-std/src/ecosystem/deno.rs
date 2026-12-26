@@ -40,8 +40,8 @@ impl Ecosystem for Deno {
         )]
     }
 
-    fn lock_files(&self) -> &[&str] {
-        &["deno.lock"]
+    fn lock_files(&self, _root: &Path) -> Vec<&'static str> {
+        vec!["deno.lock"]
     }
 
     fn version_file_engine(&self) -> Option<Box<dyn VersionFile>> {

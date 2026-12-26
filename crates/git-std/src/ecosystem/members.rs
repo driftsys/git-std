@@ -5,21 +5,24 @@ use std::path::{Component, Path, PathBuf};
 
 use standard_version::{CargoVersionFile, CustomVersionFile, RegexVersionFile, VersionFile};
 
+use crate::config::is_excluded;
 use crate::git;
 
 use super::PackageVersions;
 use super::packages::canonical;
-use super::rust::{is_publish_false, package_field};
+use super::rust::{is_private, package_field};
 
 /// Stands for the new version, which is not known yet in each place.
 const PROBE: &str = "0.0.0-git-std-probe";
 
-/// The manifests that match the members of the workspace in `root`.
-pub(super) fn member_manifests(root: &Path) -> Vec<PathBuf> {
+/// The manifests of the members of the workspace in `root`, without excluded crates.
+pub(crate) fn member_manifests(root: &Path) -> Vec<PathBuf> {
     let content = std::fs::read_to_string(root.join("Cargo.toml")).unwrap_or_default();
     let manifest: toml::Table = content.parse().unwrap_or_default();
-    let workspace = manifest.get("workspace");
-    let members = workspace.and_then(|workspace| workspace.get("members")?.as_array());
+    let Some(workspace) = manifest.get("workspace") else {
+        return Vec::new();
+    };
+    let members = workspace.get("members").and_then(toml::Value::as_array);
     let members = members
         .into_iter()
         .flatten()
@@ -28,6 +31,7 @@ pub(super) fn member_manifests(root: &Path) -> Vec<PathBuf> {
     patterns
         .filter_map(|pattern| glob::glob(&pattern.to_string_lossy()).ok())
         .flat_map(|paths| paths.flatten())
+        .filter(|path| !is_excluded(root, workspace, path.parent().unwrap_or(root)))
         .collect()
 }
 
@@ -60,7 +64,7 @@ pub(super) fn with_following_file(
             continue;
         }
         let content = read_lossy(&manifest);
-        let is_updated = !is_publish_false(&content);
+        let is_updated = !is_private(&content, &before.root);
         let new_content = updated(root, &manifest, &content, is_updated, custom_files);
         let Some(version) = before.crate_version(&content) else {
             continue;

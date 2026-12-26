@@ -44,31 +44,42 @@ pub(crate) fn build_tagged_release_from_commits(
     })
 }
 
-/// Build only the unreleased version (commits since the last tag).
+/// The tags of the releases, newest first, with one tag for each commit.
+///
+/// The order is the one of the commits. The date of a tag does not count, so a tag that
+/// is added to a commit later does not move its release.
+fn release_tags(dir: &std::path::Path, tag_prefix: &str) -> Result<Vec<(String, String)>> {
+    let mut tags = one_tag_per_commit(git::collect_commit_tags(dir)?, tag_prefix);
+    let positions = git::tagged_history(dir)?;
+    tags.sort_by_key(|(oid, _)| positions.get(oid).copied());
+    Ok(tags)
+}
+
+/// The changes in `HEAD` that no tag contains. The compare link starts at `prev_tag`.
+fn unreleased(
+    dir: &std::path::Path,
+    prev_tag: Option<&str>,
+    config: &ChangelogConfig,
+) -> Result<Option<VersionRelease>> {
+    let commits = git::walk_untagged(dir)?;
+    let Some(mut release) = build_release_from_commits(&commits, "Unreleased", prev_tag, config)
+    else {
+        return Ok(None);
+    };
+    release.date = git::commit_date(dir, &git::head_oid(dir)?)?;
+    Ok(Some(release))
+}
+
+/// Build only the unreleased version.
 pub(super) fn build_unreleased(
     dir: &std::path::Path,
     config: &ChangelogConfig,
+    tag_prefix: &str,
 ) -> Result<Option<VersionRelease>> {
-    let tags = git::collect_tags(dir)?;
-
-    let head_oid = git::head_oid(dir)?;
-    let newest_tag_oid = tags.first().map(|(oid, _)| oid.as_str());
-
-    if newest_tag_oid == Some(head_oid.as_str()) {
-        return Ok(None);
-    }
-
-    let commits = git::walk_commits(dir, &head_oid, newest_tag_oid)?;
-    let newest_tag_name = tags.first().map(|(_, name)| name.as_str());
-
-    let mut release =
-        match build_release_from_commits(&commits, "Unreleased", newest_tag_name, config) {
-            Some(r) => r,
-            None => return Ok(None),
-        };
-
-    release.date = git::commit_date(dir, &head_oid)?;
-    Ok(Some(release))
+    let tags = release_tags(dir, tag_prefix)?;
+    let history = git::tags_in_history(dir)?;
+    let newest = tags.iter().find(|(_, name)| history.contains(name));
+    unreleased(dir, newest.map(|(_, name)| name.as_str()), config)
 }
 
 /// Build version releases from git history.
@@ -77,25 +88,9 @@ pub(super) fn build_releases(
     config: &ChangelogConfig,
     tag_prefix: &str,
 ) -> Result<Vec<VersionRelease>> {
-    let tags = git::collect_tags(dir)?;
+    let tags = release_tags(dir, tag_prefix)?;
 
-    let mut releases = Vec::new();
-
-    // Collect commits between HEAD and the newest tag as "Unreleased".
-    let head_oid = git::head_oid(dir)?;
-    let newest_tag_oid = tags.first().map(|(oid, _)| oid.as_str());
-    if newest_tag_oid != Some(head_oid.as_str()) {
-        let unreleased_commits = git::walk_commits(dir, &head_oid, newest_tag_oid)?;
-        if let Some(release) =
-            build_release_from_commits(&unreleased_commits, "Unreleased", None, config)
-        {
-            let mut release = release;
-            release.date = git::commit_date(dir, &head_oid)?;
-            releases.push(release);
-        }
-    }
-
-    let tags = one_tag_per_commit(tags, tag_prefix);
+    let mut releases: Vec<VersionRelease> = unreleased(dir, None, config)?.into_iter().collect();
 
     for (i, (tag_oid, tag_name)) in tags.iter().enumerate() {
         let prev_tag = tags.get(i + 1).map(|(_, name)| name.clone());
@@ -134,17 +129,11 @@ fn version_text<'a>(name: &'a str, tag_prefix: &str) -> Option<&'a str> {
         .then_some(rest)
 }
 
-/// Keep one tag per commit, preferring a version-like name over other names
-/// such as `latest` or `core@1.2.3`.
+/// Keep one tag per commit: the one with the highest [`rank`], then the last one in
+/// `tags`, which comes from [`git::collect_commit_tags`]. So a tag with a message is
+/// kept before one without, and then the oldest one.
 ///
-/// A name is version-like when it starts with a digit after `tag_prefix` is
-/// removed, or, when it does not start with `tag_prefix`, after an optional
-/// `v` is removed. Of several such names, one with `tag_prefix` is kept, then the
-/// highest semantic version, so `v1.0.0` wins over `v1.0.0-rc.1`, or the first one
-/// if none is a semantic version.
-///
-/// The input is ordered newest first; the kept tag takes the position of the
-/// first tag seen for its commit.
+/// The kept tag takes the position of the first tag seen for its commit.
 pub(super) fn one_tag_per_commit(
     tags: Vec<(String, String)>,
     tag_prefix: &str,
@@ -153,15 +142,7 @@ pub(super) fn one_tag_per_commit(
     for (oid, name) in tags {
         match kept.iter_mut().find(|(kept_oid, _)| *kept_oid == oid) {
             Some((_, kept_name)) => {
-                let rank = |name: &str| {
-                    let version = version_text(name, tag_prefix);
-                    (
-                        version.is_some(),
-                        name.starts_with(tag_prefix),
-                        version.and_then(|text| text.parse::<semver::Version>().ok()),
-                    )
-                };
-                if rank(&name) > rank(kept_name) {
+                if rank(&name, tag_prefix) >= rank(kept_name, tag_prefix) {
                     *kept_name = name;
                 }
             }
@@ -169,6 +150,35 @@ pub(super) fn one_tag_per_commit(
         }
     }
     kept
+}
+
+/// The rank of a tag among the tags of one commit: a version-like name, such as `v1.0.0`,
+/// then the tag of a package, such as `core@1.2.3`, then another name with a digit.
+///
+/// Of the version-like names, one with `tag_prefix` is first, then the highest version.
+/// Build metadata does not count.
+fn rank(name: &str, tag_prefix: &str) -> impl PartialOrd + use<> {
+    let version = version_text(name, tag_prefix);
+    let text = version.and_then(|text| text.split('+').next());
+    let (numbers, prerelease) = text
+        .map(|text| text.split_once('-').unwrap_or((text, "")))
+        .unzip();
+    // A calver version can have leading zeros, or more than three numbers.
+    let numbers = numbers.and_then(|numbers| {
+        let parts = numbers.split('.').map(|part| part.parse::<u64>().ok());
+        parts.collect::<Option<Vec<_>>>()
+    });
+    let starts_with_digit = |text: &str| text.starts_with(|c: char| c.is_ascii_digit());
+    (
+        version.is_some() && name.starts_with(tag_prefix),
+        version.is_some(),
+        numbers,
+        // A version without this part is higher.
+        prerelease.and_then(|text| semver::Prerelease::new(text).ok()),
+        name.rsplit_once('@')
+            .is_some_and(|(_, version)| starts_with_digit(version)),
+        name.contains(|c: char| c.is_ascii_digit()),
+    )
 }
 
 #[cfg(test)]
@@ -199,7 +209,25 @@ mod tests {
         assert_eq!(kept(&["2026.02.0", "2026.01.0"], ""), "2026.02.0");
         assert_eq!(kept(&["app-1.0.1", "core@1.0.1"], "app-"), "app-1.0.1");
         assert_eq!(kept(&["core@1.0.1", "app-1.0.1"], "app-"), "app-1.0.1");
-        assert_eq!(kept(&["latest", "stable"], ""), "latest");
+        // Newest first, and the oldest one is kept.
+        assert_eq!(kept(&["latest", "stable"], ""), "stable");
+        assert_eq!(kept(&["v1.0.0+build.5", "v1.0.0"], ""), "v1.0.0");
+        assert_eq!(kept(&["2026.02", "2026.02.0"], ""), "2026.02.0");
+        assert_eq!(kept(&["2026.12.26.1", "2026.12.26"], ""), "2026.12.26.1");
+        assert_eq!(kept(&["1.0.0", "2.0.0-rc.1"], ""), "2.0.0-rc.1");
+        assert_eq!(kept(&["v1.0.0", "v1.0.0+build.5"], ""), "v1.0.0+build.5");
+        for (low, high) in [
+            ("2026.02.0-rc.1", "2026.02.0"),
+            ("2026.02.0-rc.1", "2026.02.0-rc.2"),
+            ("1.2.3.0-rc1", "1.2.3.0"),
+            ("2026-12-01", "2026-12-02"),
+        ] {
+            assert_eq!(kept(&[low, high], ""), high);
+            assert_eq!(kept(&[high, low], ""), high);
+        }
+        // The tag of a package.
+        assert_eq!(kept(&["core@1.0.0", "build-77"], ""), "core@1.0.0");
+        assert_eq!(kept(&["core@1.0.0", "verified"], "v"), "core@1.0.0");
         // The configured prefix is more important than the version.
         assert_eq!(kept(&["v2.0.0", "app-1.1.0"], "app-"), "app-1.1.0");
         assert_eq!(kept(&["2026.12.1", "v1.1.0"], "v"), "v1.1.0");

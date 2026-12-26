@@ -95,6 +95,9 @@ pub(super) fn finalize_bump(
 
     // --- Dry run: print plan and exit ---
     if opts.dry_run {
+        for warning in &version_files.warnings {
+            ui::warning(warning);
+        }
         if opts.format == OutputFormat::Json {
             let result = BumpResultJson {
                 metadata: ContractMetadata::current(),

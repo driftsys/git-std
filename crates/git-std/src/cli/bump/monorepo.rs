@@ -28,6 +28,7 @@ use super::push::{
     print_planned_push, push_release, push_target, refuse_submodule_only_push, release_push_command,
 };
 use super::result::print_skipped;
+use super::version_files::DEPENDENCIES;
 
 /// A per-package bump plan entry.
 pub(crate) struct PackageBumpPlan {
@@ -744,10 +745,6 @@ fn finalize_monorepo_bump(
     0
 }
 
-/// Shown for a root manifest in which `[workspace.dependencies]` changed, but no
-/// version.
-const DEPENDENCIES_UPDATED: &str = "[workspace.dependencies] updated";
-
 /// Update version files for all packages and the root, and sync lock files.
 /// Returns the modified paths and the synced lock files to release.
 fn write_versions(
@@ -831,23 +828,15 @@ fn write_versions(
         for r in &bump_result.update_results {
             if opts.format != OutputFormat::Json {
                 let rel = r.path.strip_prefix(workdir).unwrap_or(&r.path).display();
-                // Without an old version, only dependency entries changed.
-                let change = if r.old_version.is_empty() {
-                    DEPENDENCIES_UPDATED.to_string()
-                } else {
-                    format!("{} \u{2192} {}", r.old_version, r.new_version)
-                };
-                ui::item(&rel.to_string(), &change);
+                ui::item(
+                    &rel.to_string(),
+                    &format!("{} \u{2192} {}", r.old_version, r.new_version),
+                );
             }
         }
         all_modified.extend(bump_result.update_results.iter().map(|r| r.path.clone()));
         all_modified.extend(bump_result.modified_paths);
         lock_syncs.add("", bump_result.lock_ecosystems);
-    } else if let Some(path) = crate::ecosystem::write_package_dependencies(workdir, &versions)? {
-        if opts.format != OutputFormat::Json {
-            ui::item("Cargo.toml", DEPENDENCIES_UPDATED);
-        }
-        all_modified.push(path);
     }
 
     let manifests = crates.update_dependencies()?;
@@ -855,7 +844,7 @@ fn write_versions(
     for manifest in manifests {
         let path = workdir.join(&manifest);
         if opts.format != OutputFormat::Json && !all_modified.contains(&path) {
-            ui::item(&manifest.display().to_string(), "dependencies updated");
+            ui::item(&manifest.display().to_string(), DEPENDENCIES);
         }
         all_modified.push(path);
     }

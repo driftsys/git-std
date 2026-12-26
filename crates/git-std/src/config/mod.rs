@@ -2,12 +2,14 @@ use std::path::Path;
 
 use serde::Serialize;
 
+mod cargo_workspace;
 pub(crate) mod deps;
 mod load;
 mod scope_hint;
 mod version_files;
 mod workspace;
 
+pub(crate) use cargo_workspace::is_excluded;
 pub use load::load;
 pub(crate) use load::load_with_raw;
 pub(crate) use load::parse_config;
@@ -266,6 +268,10 @@ impl ProjectConfig {
             };
             let mut names: Vec<_> = pkgs.iter().map(|pkg| pkg.name.clone()).collect();
             names.extend(self.root_member(repo_root).map(|root| root.name));
+            if self.packages.is_empty() {
+                // Commits still happen in these crates.
+                names.extend(workspace::discover_excluded_names(repo_root));
+            }
             for name in names {
                 if !scopes.contains(&name) {
                     scopes.push(name);

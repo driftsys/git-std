@@ -131,6 +131,17 @@ pub fn walk_commits(
     Ok(parse_nul_delimited_log(&output))
 }
 
+/// The commits of `HEAD` that are in the history of no tag, as [`walk_commits`] gives them.
+pub fn walk_untagged(dir: &Path) -> Result<Vec<(String, String)>, GitError> {
+    let format = "--format=%H%x00%B%x00";
+    let log = ["log", "--no-show-signature", format, "--topo-order"];
+    let output = git(
+        dir,
+        &[&log[..], &["HEAD", "--not", "--tags", "--"]].concat(),
+    )?;
+    Ok(parse_nul_delimited_log(&output))
+}
+
 /// Return `true` when `range` contains at least one commit.
 ///
 /// Cheaper than [`walk_range`] when only the presence of commits matters: git

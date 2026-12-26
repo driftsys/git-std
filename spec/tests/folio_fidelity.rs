@@ -206,7 +206,7 @@ fn workspace_dependency_only_root_is_an_exact_planned_and_applied_effect() {
     );
     repo.write(
         "member/Cargo.toml",
-        "[package]\nname = \"member\"\nversion.workspace = true\n",
+        "[package]\nname = \"member\"\nversion = \"1.0.0\"\n",
     );
     repo.git(&["add", "."]);
     repo.add_commit("chore: init");

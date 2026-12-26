@@ -297,7 +297,7 @@ fn a_monorepo_bump_prints_a_line_only_for_a_manifest_without_a_new_version() {
     let a =
         format!("{CARGO_A}\n[dev-dependencies]\nb = {{ path = \"../b\", version = \"2.0.0\" }}\n");
     let files = cargo(&[("crates/a/Cargo.toml", &a)]);
-    let line = " dependencies updated";
+    let line = "crates/a/Cargo.toml  dependencies updated";
     for (changed, count) in [(&BOTH[..], 0), (&BOTH[1..], 1)] {
         let repo = repository(&files, "feat!: change", changed);
         let printed = bump(repo.path(), &[]);

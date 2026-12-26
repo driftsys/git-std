@@ -5,7 +5,7 @@ use std::path::Path;
 use standard_version::{CargoVersionFile, CustomVersionFile, RegexVersionFile};
 
 use super::members::member_manifests;
-use super::rust::is_publish_false;
+use super::rust::is_private;
 use super::{
     PackageVersions, VersionFileFailure, all_ecosystems, dry_run_version_files, file_io, plain,
 };
@@ -87,8 +87,9 @@ fn check_members(root: &Path) -> Result<(), VersionFileFailure> {
             Ok(())
         };
     }
+    let workspace = std::fs::read_to_string(&path).unwrap_or_default();
     for path in member_manifests(root) {
-        read_member(&path)?;
+        read_member(&path, &workspace)?;
     }
     Ok(())
 }
@@ -106,10 +107,13 @@ pub(super) fn read_custom(
 }
 
 /// The manifest of a workspace member. `None` if it is not valid UTF-8 and gets no
-/// version from the bump.
-pub(super) fn read_member(path: &Path) -> Result<Option<String>, VersionFileFailure> {
-    let is_private =
-        std::fs::read(path).is_ok_and(|bytes| is_publish_false(&String::from_utf8_lossy(&bytes)));
+/// version from the bump of the workspace with the manifest `workspace`.
+pub(super) fn read_member(
+    path: &Path,
+    workspace: &str,
+) -> Result<Option<String>, VersionFileFailure> {
+    let is_private = std::fs::read(path)
+        .is_ok_and(|bytes| is_private(&String::from_utf8_lossy(&bytes), workspace));
     if is_private {
         return Ok(std::fs::read_to_string(path).ok());
     }

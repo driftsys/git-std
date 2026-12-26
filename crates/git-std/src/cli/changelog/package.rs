@@ -50,7 +50,7 @@ pub(super) fn run_package_changelog(
         .replace("{name}", pkg_name)
         .replace("{version}", "");
 
-    let tags = match git::collect_tags(dir) {
+    let tags = match git::collect_commit_tags(dir) {
         Ok(t) => t,
         Err(e) => {
             ui::error(&e.to_string());

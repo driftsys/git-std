@@ -67,8 +67,8 @@ impl Ecosystem for Python {
         }
     }
 
-    fn lock_files(&self) -> &[&str] {
-        &["uv.lock", "poetry.lock"]
+    fn lock_files(&self, _root: &Path) -> Vec<&'static str> {
+        vec!["uv.lock", "poetry.lock"]
     }
 
     fn version_file_engine(&self) -> Option<Box<dyn VersionFile>> {
