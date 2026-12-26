@@ -299,6 +299,10 @@ scripts, sets `core.hooksPath`, and prompts which hooks to
 enable. It also writes `./bootstrap` and `.git-std.toml`, adds a
 section to `README.md` and `AGENTS.md`, and stages these files.
 
+If `.githooks/` already has a script of your own for a hook, `init`
+keeps it and prints a warning. Move its commands to the `.hooks`
+file of the hook, delete the script, and run `git std init` again.
+
 ### Hook types
 
 | Hook                 | When it runs                     | Typical use                       |

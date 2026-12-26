@@ -283,7 +283,7 @@ Consolidates hook setup and bootstrap scaffolding for maintainers.
 
 ```bash
 git std init              # scaffold everything interactively
-git std init --force      # overwrite existing files
+git std init --force      # overwrite existing files and hook scripts
 git std init --refresh    # only create a missing .git-std.toml
 ```
 
@@ -292,16 +292,31 @@ git std init --refresh    # only create a missing .git-std.toml
 1. Creates `.githooks/` directory.
 2. Sets `core.hooksPath` to `.githooks`.
 3. Writes `.hooks` templates (`pre-commit`, `commit-msg`, `pre-push`, etc.).
-4. Prompts which hooks to enable, writes shims.
+4. Prompts which hooks to enable, writes shims. A hook script that is not a
+   git-std shim stays as it is, and a warning names it. With `--force`, it is
+   replaced, also if Git does not track it.
 5. Generates `./bootstrap` script.
 6. Generates `.githooks/bootstrap.hooks`.
 7. Creates `.git-std.toml` with taplo schema directive. An existing file
    stays as it is, except with `--force`, which replaces it. Without `--force`,
    and with `--refresh`, a file that cannot be read as UTF-8 text stops `init`
    before it changes anything.
-8. Appends post-clone section to `README.md` and `AGENTS.md` (if found).
-9. Stages all created files, and an existing `.git-std.toml` that is untracked
-   and not ignored.
+8. Appends post-clone section to `README.md` and `AGENTS.md` (if found under
+   exactly these names, and not a link).
+9. Stages the files that this run created, changed or removed, and an existing
+   `.git-std.toml` that is untracked and not ignored. It does not stage your
+   other edits in `.githooks/` or in an unchanged document.
+
+`init` does not write a file through a link. Without `--force`, a link stays as
+it is. With `--force`, the link itself is replaced with a regular file, and its
+target does not change.
+
+A file that Git ignores is written, named and not staged. If a step fails, the
+files that `init` changed before are staged, and the exit code is `1`. If
+`git add` fails, `init` prints `cannot stage files` and the commands that stage
+them, and exits with `1`. The files stay written. Correct the cause and run
+these commands: a second `init` does not stage the files that it leaves
+unchanged.
 
 If LFS rules are detected during interactive setup, `init` offers to configure
 Git LFS and add its pre-push command. Non-interactive setup leaves LFS disabled;
@@ -315,7 +330,7 @@ driftsys/git-std`) — `init` does not scaffold skills.
 
 | Flag        | Description                                                   |
 | ----------- | ------------------------------------------------------------- |
-| `--force`   | Overwrite existing files                                      |
+| `--force`   | Overwrite existing files and hook scripts                     |
 | `--refresh` | Only create a missing `.git-std.toml`; keep hooks and scripts |
 
 **Exit codes:** `0` = success, `1` = error.

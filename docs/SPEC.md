@@ -1749,7 +1749,8 @@ command that project maintainers run once and commit.
 3. Writes `.hooks` templates (pre-commit, commit-msg,
    pre-push, and others).
 4. Prompts which hooks to enable; writes active shims
-   and `.off` shims for the rest.
+   and `.off` shims for the rest. A hook with a script
+   that is not a git-std shim keeps its files (see below).
 5. Generates `./bootstrap` script that installs
    git-std and delegates to `git std bootstrap`.
 6. Generates `.githooks/bootstrap.hooks` template.
@@ -1760,15 +1761,51 @@ command that project maintainers run once and commit.
    a file that cannot be read as UTF-8 text stops
    `init` with exit code `1` before it changes anything.
 8. Appends a post-clone reminder to `AGENTS.md` and
-   `README.md` (idempotent, HTML comment marker).
-9. Stages all created and modified files, and an
-   existing `.git-std.toml` that is untracked and not
-   ignored. A tracked `.git-std.toml` with uncommitted
-   edits is not staged.
+   `README.md` (idempotent, HTML comment marker). A file
+   with another spelling of the name, such as `Readme.md`,
+   and a link stay as they are.
+9. Stages the files that this run created, changed or
+   removed, and an existing `.git-std.toml` that is
+   untracked and not ignored. Other edits in
+   `.githooks/`, in a tracked `.git-std.toml` or in a
+   document that already has the section are not staged.
+   A document that `init` changed is staged as a whole,
+   with the edits of the user.
+
+**Hook scripts:** A git-std shim is a regular file that has only comments, empty
+lines and the one command that git-std writes:
+`exec git std hook run <hook> -- "$@"`, or `hooks run` in the first versions. A
+command that differs, for example with a pipe at its end, belongs to the user.
+If `.githooks/<hook>` or `.githooks/<hook>.off` is another file or a link,
+`init` changes neither of the two, prints a warning that names it, and goes on.
+The hook stays as it is. With `--force`, `init` replaces the script, also if Git
+does not track it, and a warning names it.
+
+**Links:** `init` does not write a file through a link. Without `--force`, a
+link stays as it is, also one without a target. With `--force`, `init` replaces
+the link itself with a regular file, prints a warning, and does not change the
+target. A `.githooks` directory that is a link is used as it is: `init` writes
+the hook files in its target.
+
+**Files that are not staged:** `init` writes a file that Git ignores, does not
+stage it, and prints a line that names it. A tracked file is staged, also in a
+directory that Git ignores. If `.githooks` is a link or another repository, such
+as a submodule, Git cannot stage the hook files, and `init` says so. The exit
+code stays `0` in these cases.
+
+**Failures:** If one of the steps 3 to 8 fails, `init` stages the files that it
+changed before, and exits with `1`. If `git add` fails, for example because of
+`.git/index.lock`, `init` and `init --refresh` print `cannot stage files` and
+the commands that stage the files from any directory of the repository, and exit
+with `1`. The files stay written, and a second run does not stage the files that
+it then leaves unchanged.
 
 If LFS declarations are detected during interactive init, the maintainer may
-choose LFS setup. Non-interactive init leaves that choice to an explicit
-`git std lfs install` command.
+choose LFS setup. Non-interactive init leaves that choice to an explicit `git
+std lfs install` command. With LFS setup, `init` stops before it changes
+anything if `.githooks/pre-push.hooks` is a link and `--force` is not given. If
+the pre-push hook is a script that stays, the LFS setup fails with exit code
+`1`, and the other files are written and staged.
 
 **Two personas:**
 
@@ -1781,7 +1818,7 @@ choose LFS setup. Non-interactive init leaves that choice to an explicit
 
 | Flag        | Description                                                   |
 | ----------- | ------------------------------------------------------------- |
-| `--force`   | Overwrite existing files                                      |
+| `--force`   | Overwrite existing files and hook scripts                     |
 | `--refresh` | Only create a missing `.git-std.toml`; keep hooks and scripts |
 
 **Exit codes:** `0` success, `1` failure.
