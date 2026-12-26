@@ -1,6 +1,6 @@
 use yansi::Paint;
 
-use crate::config::ProjectConfig;
+use crate::config::{self, ProjectConfig};
 use crate::git;
 use crate::ui;
 
@@ -114,22 +114,19 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
     }
 
     let config_path = workdir.join(".git-std.toml");
-    let existing = if config_path.exists() {
-        match std::fs::read_to_string(&config_path) {
-            Ok(content) => content,
-            Err(e) => {
-                ui::error(&format!("cannot read .git-std.toml: {e}"));
-                return 1;
-            }
+    // `main` has read the file already, so these fail only if it changed since.
+    let existing = match config::read(&workdir) {
+        Ok(content) => content.unwrap_or_default(),
+        Err(message) => {
+            ui::error(&message);
+            return 2;
         }
-    } else {
-        String::new()
     };
     let config_content = match with_patch_scheme(&existing) {
         Ok(content) => content,
         Err(e) => {
-            ui::error(&format!("cannot parse .git-std.toml: {e}"));
-            return 1;
+            ui::error(&format!("invalid .git-std.toml: {e}"));
+            return 2;
         }
     };
 

@@ -222,7 +222,7 @@ fn a_bump_with_a_stable_branch_stops_before_it_creates_the_branch() {
         &["bump", "--stable", "--dry-run"],
     ] {
         let repo = repository(b"# caf\xe9\ntypes = [\"feat\"]\n", "other");
-        assert_refused(repo.path(), args, 1, ".git-std.toml");
+        assert_refused(repo.path(), args, 2, ".git-std.toml");
 
         for config in ["", MONOREPO] {
             let repo = repository(config.as_bytes(), "CHANGELOG.md");

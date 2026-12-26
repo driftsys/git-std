@@ -33,13 +33,9 @@ pub fn write_config_file(root: &Path, force: bool) -> FileResult {
 
 /// Whether `.git-std.toml` can be read, or does not exist. If not, report why.
 pub fn is_config_readable(root: &Path) -> bool {
-    match std::fs::read_to_string(root.join(CONFIG_FILE)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-            ui::error(&format!("cannot read {CONFIG_FILE}: {e}"));
-            false
-        }
-        _ => true,
-    }
+    crate::config::read(root)
+        .inspect_err(|message| ui::error(message))
+        .is_ok()
 }
 
 // ---------------------------------------------------------------------------

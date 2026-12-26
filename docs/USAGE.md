@@ -43,7 +43,8 @@ read or is not valid UTF-8.
 | `--format <fmt>`  | Output format: `text` (default), `json`, or `sarif` |
 
 **Exit codes:** `0` = valid, `1` = invalid, or an empty `--range` whose
-inverse direction has commits, `2` = I/O or usage error.
+inverse direction has commits, `2` = I/O or usage error, also a `.git-std.toml`
+that cannot be used.
 
 An empty `--range` exits `0` — nothing to lint is not a failure. A range git
 cannot resolve exits `2`. An empty range that does not end at the current
@@ -96,7 +97,8 @@ scope, description, body, and breaking change, then runs
 | `--sign` / `-S`    | GPG-sign the commit                  |
 | `--all` / `-a`     | Stage tracked changes                |
 
-**Exit codes:** `0` = committed, `1` = validation/git error, `2` = usage error.
+**Exit codes:** `0` = committed, `1` = validation/git error or a `.git-std.toml`
+that cannot be used, `2` = usage error.
 
 ## `git std bump`
 
@@ -107,6 +109,9 @@ before hooks or release writes (`GITSTD-BUMP-DIRTY`, exit 1 in JSON mode).
 The check overrides hidden-untracked and submodule-ignore settings, but Git index
 flags such as `assume-unchanged` can still hide tracked edits. Clear those flags
 before relying on the clean-state check.
+A `.git-std.toml` that cannot be used is checked first: the bump then ends with
+exit code `2` (`GITSTD-IO-READ` in JSON mode), also if the same edit made the
+tree dirty.
 
 Git-std stages its managed version files, synced lock files, and changelog. It
 does not stage an untracked lock file that Git ignores.
@@ -163,7 +168,8 @@ them.
 
 **Exit codes:** `0` = success, `1` = refused by a check, or failed lifecycle
 hook (`2` with `--format json`), `2` = any other error. With `--stable`, most
-errors before the version bump of the original branch give `1`.
+errors before the version bump of the original branch give `1`. A
+`.git-std.toml` that cannot be used gives `2`, also with `--stable`.
 
 For a guarded single-version apply (`monorepo = false`):
 
@@ -264,11 +270,11 @@ is an error.
 
 **Exit codes:** `0` = success, also when there is nothing new to write, `1` =
 error, for example `--full` in a repository without a release or a visible
-change, `2` = usage error, for example `--range` together with `--full`. An
-empty range that does not end at the checked-out commit, and whose inverse
-direction has commits, exits `1` with a hint naming the inverse range, as with
-`git std lint --range`. A range that Git cannot resolve exits `1` here, but `2`
-with `git std lint`.
+change, or a `.git-std.toml` that cannot be used, `2` = usage error, for example
+`--range` together with `--full`. An empty range that does not end at the
+checked-out commit, and whose inverse direction has commits, exits `1` with a
+hint naming the inverse range, as with `git std lint --range`. A range that Git
+cannot resolve exits `1` here, but `2` with `git std lint`.
 
 ## `git std init`
 
@@ -503,7 +509,8 @@ Output goes to stdout. No `v` prefix.
 | `--code`         | Integer version code                                                  |
 | `--format <fmt>` | Output format: `text` (default), `json`                               |
 
-**Exit codes:** `0` = success, `1` = error.
+**Exit codes:** `0` = success, `1` = error, `2` = usage error, or an error with
+`--format json`.
 
 ## `git std registry`
 
@@ -513,6 +520,11 @@ project convention used by machine integrations:
 ```bash
 git std registry --format json
 ```
+
+If `.git-std.toml` exists and cannot be read or is not valid TOML, `lint`,
+`commit`, `bump`, `changelog`, `version`, `registry` and `--context` stop with
+an error that names the file. `git std tag` reads the file of the target commit
+and has its own exit codes. See [Configuration](CONFIG.md).
 
 See [CLI contracts](CLI-CONTRACTS.md) for schemas, exit classes, compatibility,
 and bump plan fidelity.

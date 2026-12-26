@@ -1,3 +1,4 @@
+use std::io::ErrorKind;
 use std::path::Path;
 
 use super::{
@@ -17,61 +18,52 @@ pub(crate) fn default_types() -> Vec<String> {
     DEFAULT_TYPES.iter().map(|t| (*t).to_string()).collect()
 }
 
-/// Load configuration from `.git-std.toml` in the given directory, or return defaults.
-pub fn load(dir: &Path) -> ProjectConfig {
+/// Load configuration from `.git-std.toml` in the given directory, or return
+/// the defaults if there is no file.
+///
+/// Fails, with a message that names the file, if the file cannot be read or is
+/// not valid TOML.
+pub fn load(dir: &Path) -> Result<ProjectConfig, String> {
+    match read(dir)? {
+        Some(content) => parse_config(&content).map_err(|e| format!("invalid {CONFIG_FILE}: {e}")),
+        None => Ok(default_config()),
+    }
+}
+
+/// The content of `.git-std.toml`, or `None` if there is no file.
+///
+/// A link without a target is not the same as no file: it is an error.
+pub(crate) fn read(dir: &Path) -> Result<Option<String>, String> {
     let path = dir.join(CONFIG_FILE);
     match std::fs::read_to_string(&path) {
-        Ok(content) => parse_config(&content),
-        Err(_) => ProjectConfig {
-            types: default_types(),
-            scopes: ScopesConfig::None,
-            strict: false,
-            scheme: Scheme::default(),
-            changelog: ChangelogConfig::default(),
-            versioning: VersioningConfig::default(),
-            version_files: Vec::new(),
-            monorepo: false,
-            packages: Vec::new(),
-            release_branch: None,
-            refs_required: Vec::new(),
-            default_scope: DEFAULT_META_SCOPE.to_string(),
-        },
+        Ok(content) => Ok(Some(content)),
+        Err(e) if e.kind() == ErrorKind::NotFound && path.symlink_metadata().is_err() => Ok(None),
+        Err(e) if e.kind() == ErrorKind::NotFound => Err(format!(
+            "cannot read {CONFIG_FILE}: it is a link without a target"
+        )),
+        Err(e) => Err(format!("cannot read {CONFIG_FILE}: {e}")),
     }
 }
 
 /// Load configuration along with the raw TOML table for source-tracking.
 ///
 /// Returns `(config, raw_table)` where `raw_table` is `Some` when a
-/// `.git-std.toml` file was found and successfully parsed.
+/// `.git-std.toml` file was read and parsed. Returns the defaults and no table
+/// for a file that cannot be used: `doctor` reports such a file itself.
 pub(crate) fn load_with_raw(dir: &Path) -> (ProjectConfig, Option<toml::Table>) {
-    let path = dir.join(CONFIG_FILE);
-    match std::fs::read_to_string(&path) {
-        Ok(content) => match content.parse::<toml::Table>() {
-            Ok(table) => {
-                let cfg = build_config(&table);
-                (cfg, Some(table))
-            }
-            Err(e) => {
-                eprintln!("warning: invalid .git-std.toml, using defaults: {e}");
-                (default_config(), None)
-            }
-        },
-        Err(_) => (default_config(), None),
+    let content = read(dir).ok().flatten();
+    match content.and_then(|c| c.parse::<toml::Table>().ok()) {
+        Some(table) => (build_config(&table), Some(table)),
+        None => (default_config(), None),
     }
 }
 
-pub(crate) fn parse_config(content: &str) -> ProjectConfig {
-    let table: toml::Table = match content.parse() {
-        Ok(t) => t,
-        Err(e) => {
-            eprintln!("warning: invalid .git-std.toml, using defaults: {e}");
-            return default_config();
-        }
-    };
-    build_config(&table)
+pub(crate) fn parse_config(content: &str) -> Result<ProjectConfig, toml::de::Error> {
+    Ok(build_config(&content.parse()?))
 }
 
-fn default_config() -> ProjectConfig {
+/// The configuration of a project without `.git-std.toml`.
+pub(crate) fn default_config() -> ProjectConfig {
     ProjectConfig {
         types: default_types(),
         scopes: ScopesConfig::None,

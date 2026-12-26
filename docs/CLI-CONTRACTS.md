@@ -40,6 +40,13 @@ range or empty hook registry remains `[]`.
 - `exit 1`: a rule finding, health-check failure, or failed plan precondition.
 - `exit 2`: usage, input/output, repository, or other operational failure.
 
+`lint`, `commit`, `bump`, `changelog`, `version`, `registry` and `--context`
+read `.git-std.toml` from the work tree. If the file exists and cannot be read
+or is not valid TOML, that is an operational failure; in JSON and SARIF, its
+code is `GITSTD-IO-READ`. `tag` reads the file of the target commit and refuses
+it with `GITSTD-TAG-REFUSED` (exit 1). `doctor` reports it with
+`GITSTD-DOCTOR-CHECK-FAILED`. `hook list` and `hook run` do not read it.
+
 JSON failures contain an `exit_code` matching the process exit status and a
 `diagnostics` array with stable `code`, `severity`, and `message` fields.
 SARIF operational failures set `executionSuccessful = false`. For range lint,
@@ -78,6 +85,11 @@ Staged, unstaged, nonignored untracked files and dirty submodules cause exit 1 w
 `GITSTD-BUMP-DIRTY`, including edits to bound manifests, configuration or hooks.
 This admission check precedes plan comparison; dry-run remains available on
 a dirty working tree.
+
+A `.git-std.toml` that cannot be used comes before both checks: the bump ends
+with exit 2 and `GITSTD-IO-READ`, not with `GITSTD-BUMP-DIRTY` or
+`GITSTD-BUMP-PLAN-DIVERGED`, also if the edit that broke the file made the tree
+dirty or changed a bound input.
 
 After clean admission, `--expect-plan <plan-id>` recomputes the plan before
 built-in mutation. If any bound input changed, apply exits 1 with

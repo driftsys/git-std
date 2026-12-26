@@ -99,12 +99,7 @@ pub(super) fn inspect(
         let fields: Vec<_> = metadata.split_whitespace().collect();
         tree.entries.insert(path, (fields[0], fields[2]));
     }
-    let config_source = if let Some((mode, blob)) = tree.entries.get(".git-std.toml") {
-        require(is_regular(mode), "configuration must be a regular file")?;
-        String::from_utf8(git::bytes(root, &["cat-file", "blob", blob])?)?
-    } else {
-        String::new()
-    };
+    let config_source = read_config(&tree)?;
     let config = configuration::parse(&config_source, diagnostics)?;
     let sources = sources::configured(&config)?;
     let mut writer = Writer {
@@ -149,6 +144,22 @@ pub(super) fn inspect(
         refused,
     };
     Ok((snapshot, config))
+}
+
+/// The content of `.git-std.toml` in `tree`, or an empty string if the tree has
+/// no such path.
+fn read_config(tree: &Tree) -> Result<String> {
+    let entry = tree.entries.get(".git-std.toml");
+    require(
+        entry.is_none_or(|(mode, _)| is_regular(mode))
+            && tree.below(".git-std.toml").next().is_none(),
+        ".git-std.toml must be a regular file",
+    )?;
+    let Some(&(_, blob)) = entry else {
+        return Ok(String::new());
+    };
+    String::from_utf8(git::bytes(tree.root, &["cat-file", "blob", blob])?)
+        .map_err(|e| refuse(format!("cannot read .git-std.toml: not valid UTF-8: {e}")))
 }
 
 struct Writer<'a> {

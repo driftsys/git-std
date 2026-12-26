@@ -163,6 +163,24 @@ fn init_stops_at_a_configuration_that_it_cannot_read() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn init_does_not_write_through_a_link_without_a_target() {
+    let repo = repo_with_config();
+    let path = repo.path().join(".git-std.toml");
+    std::fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink("missing.toml", &path).unwrap();
+
+    for args in [&["init"][..], &["init", "--refresh"]] {
+        git_std(repo.path(), args)
+            .code(1)
+            .stderr(predicates::str::contains("cannot read .git-std.toml"));
+
+        assert!(!repo.path().join("missing.toml").exists(), "{args:?}");
+        assert!(!repo.path().join(".githooks").exists(), "{args:?}");
+    }
+}
+
 #[test]
 fn force_replaces_a_configuration_that_is_not_utf8() {
     let repo = repo_with_config();

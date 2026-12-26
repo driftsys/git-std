@@ -11,6 +11,7 @@ mod git;
 pub mod ui;
 
 use app::*;
+use cli::project_config::report_format;
 
 fn main() {
     // SAFETY: the process has only this thread.
@@ -137,7 +138,7 @@ fn main() {
             format,
         } => {
             let root = project_root();
-            let project_config = config::load(&root);
+            let project_config = load_config(&root, format, 2);
             let effective_strict = strict || project_config.strict;
             let lint_config = project_config.to_lint_config(strict, &root);
             let lint_ref = if effective_strict {
@@ -188,7 +189,7 @@ fn main() {
             footer,
             signoff,
         } => {
-            let project_config = config::load(&project_root());
+            let project_config = load_config(&project_root(), LintOutputFormat::Text, 1);
             let opts = cli::commit::CommitOptions {
                 commit_type,
                 scope,
@@ -211,7 +212,7 @@ fn main() {
             range,
             package,
         } => {
-            let project_config = config::load(&project_root());
+            let project_config = load_config(&project_root(), LintOutputFormat::Text, 1);
             let changelog_config = project_config.to_changelog_config();
             let opts = cli::changelog::ChangelogOptions {
                 full,
@@ -242,7 +243,7 @@ fn main() {
             yes,
             expect_plan,
         } => {
-            let project_config = config::load(&project_root());
+            let project_config = load_config(&project_root(), report_format(format), 2);
             let stable = stable.map(|s| if s.is_empty() { None } else { Some(s) });
             let opts = cli::bump::BumpOptions {
                 dry_run,
@@ -298,7 +299,7 @@ fn main() {
             cli::doctor::run(&cwd, format)
         }
         Command::Registry { format } => {
-            let project_config = config::load(&project_root());
+            let project_config = load_config(&project_root(), report_format(format), 2);
             cli::registry::run(&project_config, format)
         }
         Command::Version {
@@ -308,7 +309,7 @@ fn main() {
             code,
             format,
         } => {
-            let project_config = config::load(&project_root());
+            let project_config = load_config(&project_root(), report_format(format), 1);
             let opts = cli::version::VersionOptions {
                 describe,
                 next,
@@ -322,6 +323,19 @@ fn main() {
 
     cli::update_check::print_update_hint();
     std::process::exit(code);
+}
+
+/// Load the configuration of `root`, or end the process if the file exists and
+/// cannot be used.
+fn load_config(
+    root: &std::path::Path,
+    format: LintOutputFormat,
+    text_exit: i32,
+) -> config::ProjectConfig {
+    cli::project_config::load(root, format, text_exit).unwrap_or_else(|code| {
+        cli::update_check::print_update_hint();
+        std::process::exit(code);
+    })
 }
 
 /// The root of the work tree, or the current directory outside a work tree.
