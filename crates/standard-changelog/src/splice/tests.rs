@@ -1,5 +1,6 @@
 use super::*;
 
+mod targets;
 mod title;
 
 const NEW: &str = "## Unreleased (2026-01-02)\n\n### Features\n\n- new (abc1234)\n";

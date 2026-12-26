@@ -7,6 +7,7 @@ mod lifecycle;
 pub(crate) mod monorepo;
 mod monorepo_options;
 mod monorepo_root;
+pub(crate) mod package_tags;
 mod plan;
 mod push;
 mod release_section;

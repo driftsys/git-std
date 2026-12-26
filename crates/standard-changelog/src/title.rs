@@ -79,7 +79,8 @@ pub(crate) fn title_end(lines: &[&str], front_matter: usize, title: &str) -> Opt
 }
 
 /// Whether the heading `line` is the one of a release: it has a version, as in
-/// `# Version 1.0`, is a number or a date, or starts with a date such as `2025-12-01`
+/// `# Version 1.0`, is a number or a date, also with a name after the number of a
+/// version, as in `# Version 2: Name`, or starts with a date such as `2025-12-01`
 /// or with a word such as "Unreleased".
 /// A heading with the word "changelog", as in `# Changelog for Python 3.12`, is one
 /// only if it starts with a version.
@@ -112,8 +113,9 @@ fn without_link_targets(line: &str) -> String {
 }
 
 /// Whether the lowercase `text` is a number, as in `version 2`, or a date, as in
-/// `december 1, 2025`, or starts with a date such as `2025-12-01`. A number before
-/// other words, as in `2025 release notes`, is a part of a title.
+/// `december 1, 2025`, or starts with a date such as `2025-12-01`. A name can follow
+/// the number of a version, as in `version 2: foo` or `v2 (beta)`. A number before other
+/// words, as in `2025 release notes`, is a part of a title.
 fn is_number_or_date(text: &str) -> bool {
     const MONTHS: [&str; 12] = [
         "january",
@@ -145,10 +147,17 @@ fn is_number_or_date(text: &str) -> bool {
                 .chars()
                 .all(|c| c.is_ascii_digit() || "-/.".contains(c))
     };
-    let text = ["version ", "release "]
+    let after_word = ["version ", "release "]
         .iter()
-        .find_map(|start| text.strip_prefix(start))
-        .unwrap_or(text);
+        .find_map(|start| text.strip_prefix(start));
+    let version = after_word.or_else(|| text.strip_prefix('v'));
+    let has_name = version.is_some_and(|text| {
+        let text = text.strip_prefix('v').unwrap_or(text);
+        let name = text.trim_start_matches(|c: char| c.is_ascii_digit());
+        name.len() < text.len()
+            && (name.starts_with(':') || name.trim_start().starts_with('(') && name.ends_with(')'))
+    });
+    let text = after_word.unwrap_or(text);
     let words: Vec<&str> = text
         .strip_prefix('v')
         .unwrap_or(text)
@@ -159,7 +168,8 @@ fn is_number_or_date(text: &str) -> bool {
     let starts_with_date = words
         .first()
         .is_some_and(|word| is_number(word) && word.matches(['-', '/']).count() == 2);
-    starts_with_date
+    has_name
+        || starts_with_date
         || words.iter().any(|word| is_number(word))
             && words.iter().all(|word| is_number(word) || is_month(word))
 }

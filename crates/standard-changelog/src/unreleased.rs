@@ -1,6 +1,9 @@
 //! Find the "Unreleased" sections that this crate wrote.
 
+use std::collections::HashSet;
+
 use crate::render::{MAINTENANCE_NOTE, NOTES_HEADING};
+use crate::targets::{definition_label, labels, normalized};
 use crate::title::names_a_release;
 
 /// The number of lines of the generated "Unreleased" section that starts with the
@@ -26,20 +29,19 @@ pub(crate) fn generated_section(lines: &[&str], new: &str) -> Option<usize> {
     // Each line of a note counts once, so equal text below the notes stays.
     let mut note_lines: Vec<&str> = new.lines().filter_map(note_line).collect();
     let is_in_new = |heading: &str| new.lines().any(|line| line == heading);
+    // The labels that the first `end` lines use.
+    let mut used: HashSet<String> = labels(lines[0]).collect();
     while let Some(blank) = lines[end..].iter().position(|line| !is_blank(line)) {
         let next = end + blank;
         let line = lines[next].trim_end();
         // Older versions wrote the notes without indentation.
         let note_line = note_line(line).unwrap_or(line);
-        let position = note_lines.iter().position(|other| *other == note_line);
-        let is_note_line = is_note
-            && last != Line::Definition
-            && !line.starts_with("## ")
-            && position.is_some_and(|position| {
-                note_lines.remove(position);
-                true
-            });
-        if is_note_line {
+        let position = (is_note && last != Line::Definition && !line.starts_with("## "))
+            .then(|| note_lines.iter().position(|other| *other == note_line))
+            .flatten();
+        if let Some(position) = position {
+            note_lines.remove(position);
+            used.extend(labels(line));
             last = Line::Continuation;
             end = next + 1;
             continue;
@@ -58,7 +60,7 @@ pub(crate) fn generated_section(lines: &[&str], new: &str) -> Option<usize> {
             }
             Line::Item => is_note || has_hash(&lines[next..]),
             Line::Definition => {
-                is_used(line, &lines[..end]) && !is_missing_without(line, &lines[next + 1..], new)
+                definition_label(line).is_some_and(|label| used.contains(&normalized(label)))
             }
             _ => true,
         };
@@ -70,6 +72,7 @@ pub(crate) fn generated_section(lines: &[&str], new: &str) -> Option<usize> {
         if !is_generated || !(is_separated_note || last.can_precede(kind, blank > 0, is_note)) {
             break;
         }
+        used.extend(labels(line));
         is_note |= line == NOTES_HEADING;
         last = kind;
         end = next + 1;
@@ -130,31 +133,6 @@ fn has_hash(lines: &[&str]) -> bool {
                     .is_some_and(is_hash)
             })
         })
-}
-
-/// Whether `lines` use the label of the link definition `line`.
-fn is_used(line: &str, lines: &[&str]) -> bool {
-    definition_label(line).is_some_and(|label| {
-        let link = format!("[{label}]");
-        lines.iter().any(|line| line.contains(&link))
-    })
-}
-
-/// Whether the lines `after` the link definition `line` use its label, but neither
-/// they nor the `new` section define it. The label of a heading, a commit or an
-/// issue such as `#12` never counts, because git-std adds these definitions itself.
-fn is_missing_without(line: &str, after: &[&str], new: &str) -> bool {
-    let label = definition_label(line);
-    if label.is_some_and(|label| label == "Unreleased" || label.starts_with('#') || is_hash(label))
-    {
-        return false;
-    }
-    let is_defined = after
-        .iter()
-        .copied()
-        .chain(new.lines())
-        .any(|other| definition_label(other) == label);
-    is_used(line, after) && !is_defined
 }
 
 /// Whether `text` can be the hash of a commit.
@@ -245,16 +223,12 @@ impl Line {
     }
 }
 
-fn definition_label(line: &str) -> Option<&str> {
-    Some(line.strip_prefix('[')?.split_once("]: ")?.0)
-}
-
 /// Whether `line` is the heading that [`crate::render_version`] writes for
 /// unreleased changes: with a date, and in brackets if it is a link.
 ///
 /// A heading without a date is written by hand, as in "Keep a Changelog". A
 /// heading with a date that a user wrote cannot be told apart.
-fn is_generated_heading(line: &str) -> bool {
+pub(crate) fn is_generated_heading(line: &str) -> bool {
     let line = line.trim_end();
     ["## Unreleased (", "## [Unreleased] ("]
         .iter()

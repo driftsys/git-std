@@ -219,7 +219,6 @@ fn main() {
                 range,
                 package,
                 monorepo: project_config.monorepo,
-                tag_template: project_config.versioning.tag_template.clone(),
                 tag_prefix: project_config.versioning.tag_prefix.clone(),
             };
             cli::changelog::run(&project_config, &changelog_config, &opts)

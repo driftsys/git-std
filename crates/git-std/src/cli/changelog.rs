@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use standard_changelog::{ChangelogConfig, RepoHost};
@@ -19,12 +20,11 @@ pub struct ChangelogOptions {
     pub package: Option<String>,
     /// Whether monorepo mode is enabled.
     pub monorepo: bool,
-    /// Tag template for per-package tags.
-    pub tag_template: String,
     /// Tag prefix for root tags.
     pub tag_prefix: String,
 }
 
+mod history;
 mod package;
 mod range;
 mod releases;
@@ -114,7 +114,7 @@ fn run_incremental(
     host: &RepoHost,
     opts: &ChangelogOptions,
 ) -> i32 {
-    let release = match build_unreleased(dir, config, &opts.tag_prefix) {
+    let release = match build_unreleased(dir, config, &opts.tag_prefix, &HashSet::new()) {
         Ok(Some(r)) => r,
         Ok(None) => {
             ui::print("no unreleased changes found");

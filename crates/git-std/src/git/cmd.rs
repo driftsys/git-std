@@ -1,7 +1,8 @@
 //! Low-level helpers for running `git` as a subprocess.
 
+use std::io::Write;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
 
 /// Error returned by git CLI operations.
 #[derive(Debug)]
@@ -17,15 +18,39 @@ impl std::fmt::Display for GitError {
 
 impl std::error::Error for GitError {}
 
+fn not_run(error: std::io::Error) -> GitError {
+    GitError {
+        message: format!("failed to run git: {error}"),
+    }
+}
+
 /// Run a git command in `dir`, returning stdout without the line ends after it.
 pub fn git(dir: &Path, args: &[&str]) -> Result<String, GitError> {
-    let output = Command::new("git")
+    let output = Command::new("git").current_dir(dir).args(args).output();
+    stdout(output.map_err(not_run)?)
+}
+
+/// Like [`git`], with `input` on standard input. Only for a command that reads all of it
+/// before it writes.
+pub fn git_with_input(dir: &Path, args: &[&str], input: &str) -> Result<String, GitError> {
+    let mut child = Command::new("git")
         .current_dir(dir)
         .args(args)
-        .output()
-        .map_err(|e| GitError {
-            message: format!("failed to run git: {e}"),
-        })?;
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(not_run)?;
+    let mut stdin = child.stdin.take().expect("standard input is a pipe");
+    let written = stdin.write_all(input.as_bytes());
+    drop(stdin);
+    let text = stdout(child.wait_with_output().map_err(not_run)?)?;
+    // If Git ends early, its own message says more.
+    written.map_err(not_run)?;
+    Ok(text)
+}
+
+fn stdout(output: Output) -> Result<String, GitError> {
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(GitError {

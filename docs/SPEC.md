@@ -874,6 +874,10 @@ useful for a separate tag. If its manifest must have the version of its tag,
 move the package to its own directory. The rules about dependencies hold for it
 too.
 
+Such a package also shares `CHANGELOG.md` with the root. A release adds one
+section to it: the one of the root, or, if the root gets no new version, one
+with the tag of the package as heading. The output names each file once.
+
 **Lock files:** they are synced after the version files of all packages and of
 the root are written. A lock file in the repository root is synced if a package
 with a new version uses its ecosystem, also when the root gets no new version. A
@@ -903,7 +907,8 @@ named packages are bumped.
    the root, if it gets a new version, and sync lock files.
 3. Run the `post-version` hook.
 4. Write per-package `CHANGELOG.md` in each package root
-   (respecting per-package `[packages.changelog]` overrides).
+   (respecting per-package `[packages.changelog]` overrides),
+   except in the repository root if the root gets a new version.
 5. Write root `CHANGELOG.md` from all commits, if the root gets
    a new version.
 6. Run the `post-changelog` hook.
@@ -1120,10 +1125,23 @@ hidden or is not listed in `[changelog.sections]`.
 
 A release comes before the releases in its own history. Otherwise, the one with
 the newer commit is first. The date of a tag does not count. The section of a
-release has the commits in its history that are not in the history of the next
-release. The "Unreleased" section has the commits of `HEAD` that are in the
-history of no tag, and is omitted when it has no visible entries. In the
-changelog of a package, it has the commits since the highest tag of the package.
+release has the commits in its history that are in the history of no older
+release. A release is older if it comes later in this order. So each commit is
+in one section. The "Unreleased" section has the commits of `HEAD` that are in
+the history of no tag, and is omitted when it has no visible entries. In the
+changelog of a package, it has the commits since the release tag of the package
+from which `git std bump` starts (section 2.3.3).
+
+The section that `git std bump` writes has the commits since the previous
+release. After the merge of a maintenance branch, it can list commits of a
+release on that branch, as `--range` does. `--full` lists them only in the older
+release.
+
+The compare link of a release has the names of two tags. With `--full`, it
+starts at the newest older release in the history of the release. In a bump, it
+starts at the previous release, with `tag_prefix` for the root and from
+`tag_template` for a package. The link of the "Unreleased" section ends at
+`HEAD`. With `--full`, this section has no link.
 
 When several tags point at one commit, one of them names the section and the
 others get none. The order is:
@@ -1145,7 +1163,9 @@ section for that tag. If `A` is a commit with a tag too, the section has a
 compare link, and the maintenance line when no commit is visible or
 conventional, as `--full` does. If `B` is the name of a tag, as `X`, `tags/X` or
 `refs/tags/X`, the section is for that tag, else for the tag that `--full` uses.
-With `-w`, a release that has a section in the file already is an error. The
+With `-w`, a release that has a section in the file already is an error, and an
+"Unreleased" section that git-std wrote at the top is written again, without the
+commits of the range. The
 entries and the compare link come from the commits in the range, so a range that
 starts earlier than the previous tag lists more than the `--full` section. Any
 other range prints "no conventional commits found" when nothing is visible.
@@ -1159,9 +1179,9 @@ std lint --range` does (section 2.2).
 **Exit codes:** `0` = success, also when there is nothing new to write; `1` =
 any error, for example a range in the wrong order, a file that cannot be read,
 or `--full` in a repository without a release or a visible change; `2` = usage
-error, for example `--range` together with `--full`. There are two differences
-from `git std lint --range`: a range that Git cannot resolve gives `1`, not `2`,
-and `A` alone and `A...B` give `1`.
+error, for example `--range` together with `--full` or `--package`. There are
+two differences from `git std lint --range`: a range that Git cannot resolve
+gives `1`, not `2`, and `A` alone and `A...B` give `1`.
 
 **Flags:**
 
@@ -1172,17 +1192,17 @@ and `A` alone and `A...B` give `1`.
 | `-w`, `--write [path]`   | Write to file (default: `CHANGELOG.md`)                    |
 | `-p`, `--package <name>` | Generate the changelog of one package (only in a monorepo) |
 
-With `--package`, the command writes the unreleased changes of the package, and
-ignores `--range` and `--full`.
+With `--package`, the command writes the unreleased changes of the package.
+`--package` together with `--range` or `--full` is a usage error.
 
 Output goes to stdout by default. Pass `-w` / `--write` to write to
 `CHANGELOG.md` in the root of the work tree, or in the package with `--package`,
 or `-w <path>` to write to a custom file. A relative `<path>` starts at the
 current directory, or at the package with `--package`. In a monorepo with
-`--full`, `<path>` is only for the root changelog. Without `--full` or
-`--range`, generates an incremental changelog (the commits of `HEAD` that no tag
-contains) and prepends to the output file. `--range` and `--full` are mutually
-exclusive.
+`--full`, `<path>` is only for the root changelog. Without `--full`, `--range`
+or `--package`, generates an incremental changelog (the commits of `HEAD` that
+no tag contains) and prepends to the output file. `--range`, `--full` and
+`--package` are mutually exclusive.
 
 If there is nothing new to write, the file does not change, and an old
 "Unreleased" section stays.
@@ -1191,9 +1211,10 @@ Without `--full`, a new section goes directly below the title, above an
 introduction. The title is the first `#` heading, if only front matter, comments
 and empty lines come before it. The heading of a release is not a title, except
 if it is the configured one. Such a heading has a version, as in `# Version
-1.0`, is a number or a date, as in `# Version 2` or `# December 1, 2025`, or
-starts with a date such as `2025-12-01` or with a word such as "Unreleased" or
-"Upcoming". A heading with the word "changelog" is the title, except if it
+1.0`, is a number or a date, as in `# Version 2` or `# December 1, 2025`, has a
+name after the number of a version, as in `# Version 2: Name` or `# v2 (beta)`,
+or starts with a date such as `2025-12-01` or with a word such as "Unreleased"
+or "Upcoming". A heading with the word "changelog" is the title, except if it
 starts with a version such as `1.0`. A file without a title gets the configured
 one, below the front matter. Front matter is a block between two `---` lines at
 the start of the file that starts with a YAML key, after comments, and has no
@@ -1202,17 +1223,18 @@ it. An empty block is front matter too.
 
 If the first section of the file is an "Unreleased" section that git-std wrote,
 `git std changelog -w` and `git std bump` remove it, and those directly after
-it. Such a section has a date in the heading: `## Unreleased (2026-01-01)`, or
-`## [Unreleased] (2026-01-01)` with a link. It ends at the first line that
-git-std does not write there: it writes only entries with a commit hash, the
-list below `### BREAKING CHANGES`, the line for a maintenance release, and the
-targets of links that the section uses. The target of a link in a breaking
-change note stays if text below uses it, except if its label is `Unreleased`, a
-commit hash, or starts with `#`. A group with the name of a release, such as
-`### 2025-12-01`, ends the section too, except if the new section has the same
-group. All other text stays in the file: an introduction, an "Unreleased"
-section without a date, and "Unreleased" sections below a release. Empty lines
-around the new and the removed sections become one.
+it. `--range -w` writes it again above the new section. Such a section has a
+date in the heading: `## Unreleased (2026-01-01)`, or `## [Unreleased]
+(2026-01-01)` with a link. It ends at the first line that git-std does not write
+there: it writes only entries with a commit hash, the list below `### BREAKING
+CHANGES`, the line for a maintenance release, and the targets of links that the
+section uses. The target of a link stays if the new section or text that stays
+uses it and does not define it, except if its label is `Unreleased`. A group
+with the name of a release, such as `### 2025-12-01`, ends the section too,
+except if the new section has the same group. All other text stays in the file:
+an introduction, an "Unreleased" section without a date, and "Unreleased"
+sections below a release. Empty lines around the new and the removed sections
+become one.
 
 Seven cases need a check by hand. If you write text inside a generated section,
 the section ends there, and its entries below the text stay in the file. But
@@ -1238,8 +1260,8 @@ because it is not valid UTF-8, it ends with exit code `1` and changes no file.
 With `--full`, the old content is not used, so the file is replaced. In a
 monorepo, `--full` replaces only the changelog of the root. The changelogs of the
 packages get a section with the unreleased changes. All of them must be readable,
-also those of packages without such changes. With `--package`, `--full` has no
-effect.
+also those of packages without such changes. A package with
+`path = "."` gets no such section, because its changelog is the one of the root.
 
 ### 2.5 `git std hook`
 

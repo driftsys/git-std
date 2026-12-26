@@ -172,11 +172,6 @@ fn the_changelog_command_does_not_replace_the_file() {
         (MONOREPO, &["--package", "a", "-w"], "a/CHANGELOG.md"),
         // This adds only a section to the changelog of a package.
         (MONOREPO, &["--full", "-w"], "a/CHANGELOG.md"),
-        (
-            MONOREPO,
-            &["--full", "--package", "a", "-w"],
-            "a/CHANGELOG.md",
-        ),
     ] {
         let repo = repository(config.as_bytes(), file);
         let args = [&["changelog"], args].concat();

@@ -180,7 +180,7 @@ pub fn render_version(
 /// let release = VersionRelease {
 ///     tag: "0.2.0".to_string(),
 ///     date: "2026-03-14".to_string(),
-///     prev_tag: Some("0.1.0".to_string()),
+///     compare: Some(("v0.1.0".to_string(), "v0.2.0".to_string())),
 ///     groups: vec![("Bug Fixes".to_string(), vec![ChangelogEntry {
 ///         scope: None,
 ///         description: "fix crash".to_string(),
@@ -201,9 +201,21 @@ pub fn prepend_release(
     config: &ChangelogConfig,
     host: &RepoHost,
 ) -> String {
-    let filtered = filter_release(release, config);
-    let new_section = render_version(&filtered, config, host);
-    crate::splice::splice(existing, &new_section, &config.title)
+    prepend_releases(existing, std::slice::from_ref(release), config, host)
+}
+
+/// Like [`prepend_release`], with the sections of several releases, newest first.
+pub fn prepend_releases(
+    existing: &str,
+    releases: &[VersionRelease],
+    config: &ChangelogConfig,
+    host: &RepoHost,
+) -> String {
+    let sections: Vec<String> = releases
+        .iter()
+        .map(|release| render_version(&filter_release(release, config), config, host))
+        .collect();
+    crate::splice::splice(existing, &sections.join("\n"), &config.title)
 }
 
 /// Render a full changelog from multiple releases.
@@ -240,7 +252,7 @@ fn filter_release(release: &VersionRelease, _config: &ChangelogConfig) -> Versio
     VersionRelease {
         tag: release.tag.clone(),
         date: release.date.clone(),
-        prev_tag: release.prev_tag.clone(),
+        compare: release.compare.clone(),
         groups,
         breaking_changes: release.breaking_changes.clone(),
     }
@@ -264,7 +276,7 @@ mod tests {
         let release = VersionRelease {
             tag: "0.2.0".to_string(),
             date: "2026-03-13".to_string(),
-            prev_tag: Some("0.1.0".to_string()),
+            compare: Some(("v0.1.0".to_string(), "v0.2.0".to_string())),
             groups: vec![
                 (
                     "Features".to_string(),
@@ -323,7 +335,7 @@ mod tests {
         let release = VersionRelease {
             tag: "0.1.0".to_string(),
             date: "2026-03-01".to_string(),
-            prev_tag: None,
+            compare: None,
             groups: vec![(
                 "Features".to_string(),
                 vec![ChangelogEntry {
@@ -353,7 +365,7 @@ mod tests {
         let release = VersionRelease {
             tag: "2.0.0".to_string(),
             date: "2026-03-13".to_string(),
-            prev_tag: Some("1.0.0".to_string()),
+            compare: Some(("v1.0.0".to_string(), "v2.0.0".to_string())),
             groups: vec![(
                 "Features".to_string(),
                 vec![ChangelogEntry {
@@ -382,7 +394,7 @@ mod tests {
             VersionRelease {
                 tag: "0.2.0".to_string(),
                 date: "2026-03-13".to_string(),
-                prev_tag: Some("0.1.0".to_string()),
+                compare: Some(("v0.1.0".to_string(), "v0.2.0".to_string())),
                 groups: vec![(
                     "Features".to_string(),
                     vec![ChangelogEntry {
@@ -398,7 +410,7 @@ mod tests {
             VersionRelease {
                 tag: "0.1.0".to_string(),
                 date: "2026-03-01".to_string(),
-                prev_tag: None,
+                compare: None,
                 groups: vec![(
                     "Features".to_string(),
                     vec![ChangelogEntry {
@@ -432,7 +444,7 @@ mod tests {
         let release = VersionRelease {
             tag: "1.0.0".to_string(),
             date: "2026-01-01".to_string(),
-            prev_tag: None,
+            compare: None,
             groups: vec![(
                 "Bug Fixes".to_string(),
                 vec![ChangelogEntry {
@@ -463,7 +475,7 @@ mod tests {
         let releases = vec![VersionRelease {
             tag: "1.0.0".to_string(),
             date: "2026-01-01".to_string(),
-            prev_tag: None,
+            compare: None,
             groups: vec![
                 (
                     "Features".to_string(),
@@ -494,7 +506,7 @@ mod tests {
         let release = VersionRelease {
             tag: "Unreleased".to_string(),
             date: "2026-03-13".to_string(),
-            prev_tag: None,
+            compare: None,
             groups: vec![(
                 "Features".to_string(),
                 vec![ChangelogEntry {
@@ -524,7 +536,7 @@ mod tests {
         let release = VersionRelease {
             tag: "Unreleased".to_string(),
             date: "2026-03-13".to_string(),
-            prev_tag: Some("0.1.0".to_string()),
+            compare: Some(("v0.1.0".to_string(), "HEAD".to_string())),
             groups: vec![(
                 "Features".to_string(),
                 vec![ChangelogEntry {
@@ -558,7 +570,7 @@ mod tests {
         let release = VersionRelease {
             tag: "Unreleased".to_string(),
             date: "2026-03-13".to_string(),
-            prev_tag: Some("0.2.0".to_string()),
+            compare: Some(("v0.2.0".to_string(), "HEAD".to_string())),
             groups: vec![(
                 "Bug Fixes".to_string(),
                 vec![ChangelogEntry {
@@ -592,7 +604,7 @@ mod tests {
         VersionRelease {
             tag: "1.0.1".to_string(),
             date: "2026-03-14".to_string(),
-            prev_tag: Some("1.0.0".to_string()),
+            compare: Some(("v1.0.0".to_string(), "v1.0.1".to_string())),
             groups: vec![],
             breaking_changes: vec![],
         }
@@ -660,7 +672,7 @@ mod tests {
         let release = VersionRelease {
             tag: "1.0.0".to_string(),
             date: "2026-03-13".to_string(),
-            prev_tag: None,
+            compare: None,
             groups: vec![(
                 "Features".to_string(),
                 vec![ChangelogEntry {
@@ -693,7 +705,7 @@ mod tests {
         let release = VersionRelease {
             tag: "1.0.0".to_string(),
             date: "2026-03-13".to_string(),
-            prev_tag: None,
+            compare: None,
             groups: vec![(
                 "Features".to_string(),
                 vec![ChangelogEntry {
@@ -733,7 +745,7 @@ mod tests {
         let release = VersionRelease {
             tag: "1.0.0".to_string(),
             date: "2026-03-13".to_string(),
-            prev_tag: None,
+            compare: None,
             groups: vec![(
                 "Features".to_string(),
                 vec![ChangelogEntry {
@@ -774,7 +786,7 @@ mod tests {
         let release = VersionRelease {
             tag: "1.0.0".to_string(),
             date: "2026-03-13".to_string(),
-            prev_tag: None,
+            compare: None,
             groups: vec![(
                 "Bug Fixes".to_string(),
                 vec![ChangelogEntry {
@@ -804,7 +816,7 @@ mod tests {
         let release = VersionRelease {
             tag: "1.0.0".to_string(),
             date: "2026-03-13".to_string(),
-            prev_tag: None,
+            compare: None,
             groups: vec![(
                 "Features".to_string(),
                 vec![ChangelogEntry {

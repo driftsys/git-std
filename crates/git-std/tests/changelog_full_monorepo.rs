@@ -50,11 +50,3 @@ fn full_keeps_the_releases_of_a_package() {
     );
     assert!(package.contains("- start"), "{package}");
 }
-
-#[test]
-fn full_has_no_effect_with_a_package() {
-    let (root, package) = changelogs(&["--package", "a", "--full", "-w"]);
-    assert_eq!(root, None);
-    assert!(package.contains("- by hand"), "{package}");
-    assert!(package.contains("- start"), "{package}");
-}
