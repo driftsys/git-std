@@ -1066,7 +1066,9 @@ In a bump of a single project, git-std computes the text of `CHANGELOG.md` befor
 
 # .githooks/post-bump.hooks
 # post-bump also runs with --no-tag: check for the tag before you publish.
-!  if git describe --exact-match >/dev/null 2>&1; then cargo publish; else echo 'no tag: not published'; fi
+# This checks for the tag of the root version, not for the tags of monorepo
+# packages. Change v if tag_prefix is not v.
+!  if git describe --exact-match --match 'v[0-9]*' --exclude '*@*' >/dev/null 2>&1; then cargo publish; else echo 'no tag: not published'; fi
 ?  curl -X POST https://hooks.slack.com/...
 ```
 
@@ -1305,9 +1307,9 @@ start another merge or delete the recovery directory until recovery is complete.
 For a reference recovery record, restore the saved OID with `git update-ref` in
 the affected worktree; copying it into `.git` does not restore a reftable ref.
 
-Fix-mode pre-commit commands (`~`) run on the staged content only. When a
-staged file also has unstaged edits, the hook saves them as a binary patch
-(`git diff --binary --no-renames`, index to work tree) in
+Fix-mode pre-commit commands (`~`) run on the staged content of the staged
+files. When a staged file also has unstaged edits, the hook saves them as a
+binary patch (`git diff --binary --no-renames`, index to work tree) in
 `unstaged.patch` in a new recovery directory `git-std-hook-<pid>-<n>` inside
 the current worktree's Git directory, and records the index as a tree, before
 it changes anything. A repository with an intent-to-add entry (`git add -N`)
@@ -1552,8 +1554,9 @@ contains only ref deletions. Commands without the marker skip deletion-only
 pushes. Normal and mixed pushes run every command. The marker has no filtering
 effect on other hook types.
 
-**Globs** (optional, end of line): restrict command to matching staged/tracked
-files. A pattern without `/` matches the file name in each directory. In a
+**Globs** (optional, end of line): the command runs only if a staged file
+matches, or a tracked file for other hooks than `pre-commit`. The glob does not
+filter `$@`. A pattern without `/` matches the file name in each directory. In a
 pattern with `/`, `*` does not match `/`: use `**` for subdirectories. No match
 → skip silently. When `git std bump` runs a lifecycle hook, the pattern is an
 argument of the command instead (see §2.3.4).

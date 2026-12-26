@@ -53,6 +53,8 @@ jobs:
       - run: cargo test --locked
         env:
           CARGO_BIN_EXE_git-std: ${{ github.workspace }}/target/debug/git-std
+      - name: Test the std-bump skill judge
+        run: python3 -B tests/skills/std-bump/test_judge.py
       - name: Test that the tests ignore GIT_DIR
         run: bash tools/bash_unit spec/environment/git_environment_test.sh
 

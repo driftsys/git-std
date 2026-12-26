@@ -133,10 +133,12 @@ fn list_shows_only_git_hooks() {
 }
 
 /// Lines that the help of `git std hook` shows one per line.
-const HELP_LINES: [&str; 5] = [
+const HELP_LINES: [&str; 7] = [
     "!  required   — run the command; abort the hook on non-zero exit",
     "?  advisory   — run the command; warn on failure, never abort",
-    "~ cargo fmt -- $@   *.rs",
+    "~ cargo fmt   *.rs",
+    "~ cargo fmt",
+    "~ npx prettier --write --ignore-unknown --no-error-on-unmatched-pattern -- \"$@\"   *.{js,ts,json}",
     "! cargo clippy --workspace -- -D warnings",
     "! [delete] ./scripts/check-ref-policy.sh",
 ];
@@ -152,6 +154,7 @@ fn hook_help_keeps_line_breaks() {
     for expected in HELP_LINES {
         assert!(help.lines().any(|line| line.trim() == expected), "{help}");
     }
+    assert!(!help.contains("cargo fmt -- "), "{help}");
 }
 
 /// A line of a man page source that starts with a space starts a new line in the
@@ -170,7 +173,7 @@ fn hook_man_page_keeps_line_breaks() {
 }
 
 #[test]
-fn hook_help_states_when_the_bump_hooks_run() {
+fn hook_help_states_when_bump_hooks_run_and_what_formatters_change() {
     let dir = tempfile::tempdir().unwrap();
     let output = git_std(dir.path())
         .args(["hook", "--help"])
@@ -180,6 +183,9 @@ fn hook_help_states_when_the_bump_hooks_run() {
     let help = help.split_whitespace().collect::<Vec<_>>().join(" ");
     for statement in [
         "pre-bump runs after the new version is computed, before version files change",
+        "cargo fmt is not limited to the staged files",
+        "It does not format files outside the workspace",
+        "Prettier gets every staged file and formats each one that it knows",
         "post-bump runs after the release commit, and after the tag and the push when \
          the bump makes them (not with --no-commit or --dry-run)",
     ] {

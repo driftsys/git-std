@@ -60,11 +60,11 @@ warnings can occur because external Git protocols are intentionally prohibited.
 
 The bare remote's receive hook records attempts to publish a release tag before
 the exact target's validation succeeds. Later validation cannot erase that
-failure. Run the deterministic judge's mutation controls with:
+failure. Run the deterministic judge's mutation controls with the command below.
+It needs no model, network or credentials, and CI runs the same tests.
 
 ```bash
-RELEASE_EVAL_BINARY="$PWD/target/debug/git-std" \
-  python3 -m unittest discover -s tests/skills/std-bump -p test_judge.py
+just test-judge
 ```
 
 Inspect transcripts in addition to state assertions, including exact selected

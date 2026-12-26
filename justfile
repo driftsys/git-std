@@ -22,9 +22,13 @@ skills:
     upskill add ./ --claude --opencode
 
 # Run all checks (test + lint + audit)
-check: test test-environment test-install test-release lint audit
+check: test test-environment test-install test-release test-judge lint audit
 
-# Test that the Cargo tests ignore GIT_DIR and similar variables
+# Test the judge of the std-bump skill evaluations (no model or network)
+test-judge:
+    python3 -B tests/skills/std-bump/test_judge.py
+
+# Test that the Cargo tests and the judge tests ignore GIT_DIR and similar variables
 test-environment:
     bash tools/bash_unit spec/environment/git_environment_test.sh
 

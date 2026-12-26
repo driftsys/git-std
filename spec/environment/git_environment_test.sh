@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The Cargo tests must not use the repository that GIT_DIR and the other
-# variables of the caller's Git name (#654).
+# The Cargo tests and the tests of the skill judge must not use the repository
+# that GIT_DIR and the other variables of the caller's Git name (#654).
 #
 # Run with: bash tools/bash_unit spec/environment/git_environment_test.sh
 
@@ -25,8 +25,7 @@ checksums() {
     (cd "$other" && find . -type f -exec cksum {} + | sort)
 }
 
-# `lint_range` creates repositories and commits, and takes a few seconds.
-cargo_test_with_git_variables() {
+with_git_variables() {
     cd "$repo_root" &&
         GIT_DIR="$other/.git" \
             GIT_WORK_TREE="$other" \
@@ -34,7 +33,16 @@ cargo_test_with_git_variables() {
             GIT_COMMON_DIR="$other/.git" \
             GIT_PREFIX="sub/" \
             GIT_OBJECT_DIRECTORY="$other/.git/objects" \
-            cargo test --locked -p git-std --test lint_range 2>&1
+            "$@" 2>&1
+}
+
+# `lint_range` creates repositories and commits, and takes a few seconds.
+cargo_test_with_git_variables() {
+    with_git_variables cargo test --locked -p git-std --test lint_range
+}
+
+judge_test_with_git_variables() {
+    with_git_variables python3 -B tests/skills/std-bump/test_judge.py
 }
 
 test_cargo_tests_leave_the_repository_of_git_dir_unchanged() {
@@ -43,6 +51,19 @@ test_cargo_tests_leave_the_repository_of_git_dir_unchanged() {
     assert_not_equals "" "$before" "the other repository must exist"
 
     assert_matches "test result: ok\. [1-9]" "$(cargo_test_with_git_variables)" \
+        "the tests must pass with the Git variables set"
+
+    assert_equals "$before" "$(checksums)" "the other repository must not change"
+}
+
+test_judge_tests_leave_the_repository_of_git_dir_unchanged() {
+    local before
+    before="$(checksums)"
+    assert_not_equals "" "$before" "the other repository must exist"
+
+    assert_matches "Ran [1-9][0-9]* tests" "$(judge_test_with_git_variables)" \
+        "the tests must run"
+    assert "judge_test_with_git_variables" \
         "the tests must pass with the Git variables set"
 
     assert_equals "$before" "$(checksums)" "the other repository must not change"

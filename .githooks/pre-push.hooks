@@ -12,6 +12,6 @@
 #
 # Examples:
 #   ! cargo test --workspace
-#   ! npx markdownlint "**/*.md"
+#   ! npx markdownlint-cli "**/*.md"
 #
 ! just lint

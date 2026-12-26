@@ -145,7 +145,7 @@ pub fn generate_lifecycle_hook_template(hook_name: &str) -> String {
 #   ?  advisory   warn on failure, never abort
 #
 # Examples:
-#   ? npx markdownlint CHANGELOG.md
+#   ? npx markdownlint-cli CHANGELOG.md
 #
 "
         .to_string(),
@@ -162,8 +162,11 @@ pub fn generate_lifecycle_hook_template(hook_name: &str) -> String {
 #   !  required   report failure
 #   ?  advisory   warn on failure, always continues
 #
+# The first example looks for the tag of the root version, not for the tags of
+# monorepo packages. Change v if tag_prefix is not v.
+#
 # Examples:
-#   ! if git describe --exact-match >/dev/null 2>&1; then cargo publish; else echo 'no tag: not published'; fi
+#   ! if git describe --exact-match --match 'v[0-9]*' --exclude '*@*' >/dev/null 2>&1; then cargo publish; else echo 'no tag: not published'; fi
 #   ? curl -X POST https://hooks.slack.com/...
 #
 "
@@ -287,10 +290,45 @@ mod tests {
         let t = generate_lifecycle_hook_template("post-bump");
         assert!(t.contains("after the release commit"));
         assert!(t.contains("must check for the tag itself"));
-        assert!(t.contains(
-            "! if git describe --exact-match >/dev/null 2>&1; \
-             then cargo publish; else echo 'no tag: not published'; fi\n"
-        ));
+    }
+
+    #[test]
+    fn post_bump_example_publishes_only_with_the_tag_of_the_root() {
+        let template = generate_lifecycle_hook_template("post-bump");
+        let example = template
+            .lines()
+            .find(|line| line.starts_with("#   ! if "))
+            .map(|line| line.trim_start_matches("#   ! "))
+            .unwrap();
+        let spec = include_str!("../../../../../docs/SPEC.md");
+        assert!(spec.contains(&format!("\n!  {example}\n")), "{example}");
+
+        let dir = tempfile::tempdir().unwrap();
+        let run = |program: &str, args: &[&str]| {
+            let output = std::process::Command::new(program)
+                .current_dir(dir.path())
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{args:?}: {output:?}");
+            String::from_utf8(output.stdout).unwrap()
+        };
+        run("git", &["init", "--quiet"]);
+        let user = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
+        let commit = ["commit", "--quiet", "--allow-empty", "-m", "release"];
+        run("git", &[&user[..], &commit].concat());
+
+        assert!(example.contains("cargo publish"), "{example}");
+        let script = example.replace("cargo publish", "echo published");
+        for (tag, expected) in [
+            ("other@1.0.0", "no tag: not published\n"),
+            ("v8@1.0.0", "no tag: not published\n"),
+            ("v1.0.0", "published\n"),
+        ] {
+            let tag_args = ["-c", "tag.gpgSign=false", "tag", "-a", "-m", tag, tag];
+            run("git", &[&user[..], &tag_args].concat());
+            assert_eq!(run("sh", &["-c", &script]), expected, "{tag}");
+        }
     }
 
     #[test]

@@ -8,6 +8,6 @@
 #   ?  advisory   warn on failure, never abort
 #
 # Examples:
-#   ! git std lint -f $1   # validate conventional commit format
+#   ! git std lint --file {msg}
 #
 ! git std lint --file {msg}
