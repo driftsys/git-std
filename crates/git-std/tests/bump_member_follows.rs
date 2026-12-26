@@ -55,22 +55,29 @@ fn an_unrelated_version_does_not_decide_the_first_release() {
     );
 }
 
-/// The bump changes `[package]` of the root, but not `[workspace.package]`.
+/// Only in monorepo mode does the bump of the root change `[package]`, but not
+/// `[workspace.package]`.
 #[test]
-fn the_file_of_a_member_with_an_unchanged_inherited_version_stays() {
+fn the_file_of_a_member_follows_the_shared_version_only_if_it_changes() {
     let root = format!(
         "[package]\nname = \"r\"\nversion = \"1.0.0\"\n{MEMBERS}\
          [workspace.package]\nversion = \"0.5.0\"\n"
     );
-    let repo = repository(&[
-        ("Cargo.toml", &root),
-        ("m/Cargo.toml", INHERITED),
-        ("m/VERSION", "0.5.0\n"),
-        ("n/Cargo.toml", PACKAGE),
-    ]);
-    let output = succeeds(repo.path(), &["bump"]);
-    assert_eq!(released(repo.path(), "m/VERSION"), "0.5.0\n");
-    assert!(!text(&output.stderr).contains("m/VERSION"), "{output:?}");
+    let monorepo = "monorepo = true\n[[packages]]\nname = \"a\"\npath = \"a\"\n";
+    for (config, expected) in [("", "1.1.0\n"), (monorepo, "0.5.0\n")] {
+        let repo = repository(&[
+            (".git-std.toml", config),
+            ("Cargo.toml", &root),
+            ("a/VERSION", "1.0.0\n"),
+            ("m/Cargo.toml", INHERITED),
+            ("m/VERSION", "0.5.0\n"),
+            ("n/Cargo.toml", PACKAGE),
+        ]);
+        let output = succeeds(repo.path(), &["bump"]);
+        assert_eq!(released(repo.path(), "m/VERSION"), expected, "{config}");
+        let is_named = text(&output.stderr).contains("m/VERSION");
+        assert_eq!(is_named, config.is_empty(), "{output:?}");
+    }
 }
 
 /// The entry changes the version of the private crate.

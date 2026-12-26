@@ -1,14 +1,13 @@
 use super::{
     configuration,
+    links::{Target, Tree, is_regular},
+    sources::{self, Refused},
     types::{refuse, require},
 };
-use crate::{
-    config::{ProjectConfig, VersionFileConfig},
-    git::release_refs as git,
-};
+use crate::{config::ProjectConfig, git::release_refs as git};
 use anyhow::{Context, Result};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::{Component, Path},
 };
 
@@ -67,105 +66,124 @@ pub(super) fn package_path(path: &str) -> Result<String> {
     configured_path(path)
 }
 
+/// The files of a release commit that the checks read.
+pub(super) struct Snapshot {
+    directory: tempfile::TempDir,
+    refused: BTreeMap<String, Refused>,
+}
+
+impl Snapshot {
+    pub fn path(&self) -> &Path {
+        self.directory.path()
+    }
+
+    /// Why the file `path` of the tree cannot give the version of a release.
+    pub fn refused(&self, path: &str) -> Option<&Refused> {
+        self.refused.get(path)
+    }
+}
+
 pub(super) fn inspect(
     root: &Path,
     oid: &str,
     diagnostics: &mut Vec<String>,
-) -> Result<(tempfile::TempDir, ProjectConfig)> {
+) -> Result<(Snapshot, ProjectConfig)> {
     let listing = git::bytes(root, &["ls-tree", "-rz", oid])?;
-    let mut entries = Vec::new();
+    let mut tree = Tree {
+        root,
+        entries: BTreeMap::new(),
+    };
     for entry in listing.split(|b| *b == 0).filter(|e| !e.is_empty()) {
         let text = std::str::from_utf8(entry).map_err(|_| refuse("non-UTF-8 release tree path"))?;
         let (metadata, path) = text.split_once('\t').context("invalid Git tree entry")?;
         let fields: Vec<_> = metadata.split_whitespace().collect();
-        entries.push((fields[0], fields[2], path));
+        tree.entries.insert(path, (fields[0], fields[2]));
     }
-    let config_source =
-        if let Some((mode, blob, _)) = entries.iter().find(|e| e.2 == ".git-std.toml") {
-            require(
-                *mode == "100644" || *mode == "100755",
-                "configuration must be a regular file",
-            )?;
-            String::from_utf8(git::bytes(root, &["cat-file", "blob", blob])?)?
-        } else {
-            String::new()
-        };
+    let config_source = if let Some((mode, blob)) = tree.entries.get(".git-std.toml") {
+        require(is_regular(mode), "configuration must be a regular file")?;
+        String::from_utf8(git::bytes(root, &["cat-file", "blob", blob])?)?
+    } else {
+        String::new()
+    };
     let config = configuration::parse(&config_source, diagnostics)?;
-    let mut custom = Vec::new();
-    patterns("", &config.version_files, &mut custom)?;
-    for package in &config.packages {
-        patterns(
-            &package_path(&package.path)?,
-            package.version_files.as_deref().unwrap_or(&[]),
-            &mut custom,
-        )?;
-    }
-    let dir = tempfile::tempdir().context("cannot create release snapshot")?;
-    let mut names = BTreeSet::new();
-    for (mode, blob, path) in entries {
+    let sources = sources::configured(&config)?;
+    let mut writer = Writer {
+        root,
+        directory: tempfile::tempdir().context("cannot create release snapshot")?,
+        names: BTreeSet::new(),
+    };
+    let mut refused = BTreeMap::new();
+    for (&path, &(mode, blob)) in &tree.entries {
         let filename = Path::new(path)
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("");
-        if path != ".git-std.toml"
-            && !MANIFESTS.contains(&filename)
-            && !custom.iter().any(|p| p.matches(path))
-        {
+        let is_configured = sources.iter().any(|source| source.matches(path));
+        if path != ".git-std.toml" && !is_configured && !MANIFESTS.contains(&filename) {
             continue;
         }
         safe_path(path)?;
-        require(
-            mode == "100644" || mode == "100755",
-            format!("release source is not a regular file: {path}"),
-        )?;
+        if is_regular(mode) {
+            writer.write(path, blob)?;
+            continue;
+        }
+        // A bump does not write a link, and ignores what is not a file. Read the
+        // file that the link leads to, so that it cannot hide an old version.
+        if let Target::File(_, target) = tree.resolve(path)? {
+            writer.write(path, target)?;
+            if is_configured {
+                refused.insert(path.to_string(), Refused::link(path));
+            }
+        }
+    }
+    for (path, file, reason) in sources::indirect(&tree, &sources)? {
+        if let Some((_, blob)) = file {
+            safe_path(&path)?;
+            writer.write(&path, blob)?;
+        }
+        refused.insert(path, reason);
+    }
+    validate_workspace_paths(writer.directory.path())?;
+    let snapshot = Snapshot {
+        directory: writer.directory,
+        refused,
+    };
+    Ok((snapshot, config))
+}
+
+struct Writer<'a> {
+    root: &'a Path,
+    directory: tempfile::TempDir,
+    names: BTreeSet<(String, String)>,
+}
+
+impl Writer<'_> {
+    /// Write the object `blob` as the file `path` of the snapshot.
+    fn write(&mut self, path: &str, blob: &str) -> Result<()> {
         // Include directory prefixes: case-colliding directories also lose identity.
         let parts: Vec<_> = path.split('/').collect();
         for i in 1..=parts.len() {
             let name = parts[..i].join("/");
             let folded = name.to_lowercase();
-            if let Some((_, original)) = names.iter().find(|(key, _)| key == &folded) {
+            if let Some((_, original)) = self.names.iter().find(|(key, _)| key == &folded) {
                 require(
                     original == &name,
                     format!("case-colliding release source: {path}"),
                 )?;
             } else {
-                names.insert((folded, name));
+                self.names.insert((folded, name));
             }
         }
-        let content = git::bytes(root, &["cat-file", "blob", blob])?;
+        let content = git::bytes(self.root, &["cat-file", "blob", blob])?;
         require(
             !content.starts_with(b"version https://git-lfs.github.com/spec/v1"),
             format!("LFS pointer cannot supply release version: {path}"),
         )?;
-        let target = dir.path().join(path);
+        let target = self.directory.path().join(path);
         std::fs::create_dir_all(target.parent().context("missing source parent")?)?;
         std::fs::write(target, content)?;
+        Ok(())
     }
-    validate_workspace_paths(dir.path())?;
-    Ok((dir, config))
-}
-
-fn patterns(
-    prefix: &str,
-    configs: &[VersionFileConfig],
-    patterns: &mut Vec<glob::Pattern>,
-) -> Result<()> {
-    for config in configs {
-        configured_path(&config.path)?;
-        for expanded in crate::config::expand_braces(&config.path) {
-            let expanded = configured_path(&expanded)?;
-            let path = if prefix.is_empty() {
-                expanded
-            } else {
-                format!("{prefix}/{expanded}")
-            };
-            patterns.push(
-                glob::Pattern::new(&path)
-                    .map_err(|e| refuse(format!("invalid version source glob: {e}")))?,
-            );
-        }
-    }
-    Ok(())
 }
 
 // Validate discovery inputs before existing workspace discovery can follow them.

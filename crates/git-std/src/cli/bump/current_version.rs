@@ -190,8 +190,19 @@ fn highest(
         let content = std::fs::read_to_string(dir.join(&file.path)).ok()?;
         RegexVersionFile::new(file).ok()?.read_version(&content)
     });
+    // Without packages, the bump also writes the second version of the root.
+    let shared = packages.is_empty().then(|| shared_version(dir)).flatten();
     let versions = detected.map(|file| file.old_version).chain(custom);
+    let versions = versions.chain(shared);
     versions.filter_map(|version| parse(&version)).max()
+}
+
+/// `[workspace.package].version` of the manifest in `dir`.
+fn shared_version(dir: &Path) -> Option<String> {
+    let content = std::fs::read_to_string(dir.join("Cargo.toml")).ok()?;
+    let manifest: toml::Table = content.parse().ok()?;
+    let version = manifest.get("workspace")?.get("package")?.get("version")?;
+    version.as_str().map(str::to_string)
 }
 
 /// Without build metadata, as in the version that a bump computes.

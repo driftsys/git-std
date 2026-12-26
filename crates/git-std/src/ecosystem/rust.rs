@@ -7,8 +7,8 @@ use standard_version::{CargoVersionFile, UpdateResult, VersionFile};
 use super::members::member_manifests;
 use super::readable::read_member;
 use super::{
-    Ecosystem, PackageVersions, SyncOutcome, VersionFileFailure, WriteOutcome, file_io,
-    native_write, try_sync,
+    Ecosystem, PackageVersions, RootManifest, SyncOutcome, VersionFileFailure, WriteOutcome,
+    file_io, native_write, try_sync,
 };
 
 pub struct Rust;
@@ -58,8 +58,9 @@ pub(super) fn detect_workspace_manifests(root: &Path) -> Vec<standard_version::D
 ///
 /// Handles both:
 /// - Single-crate manifests: updates `[package] version`.
-/// - Workspace manifests: updates `[workspace.package] version` (if present), and
-///   each member crate that carries a pinned (non-inherited) version.
+/// - Workspace manifests: updates `[package] version` or `[workspace.package]
+///   version`, and each member crate that carries a pinned (non-inherited)
+///   version. [`RootManifest`] tells when both versions of the root get it.
 ///
 /// Members that use `version.workspace = true` are silently skipped — their
 /// version is inherited from `[workspace.package]` and must not be
@@ -71,18 +72,19 @@ fn workspace_native_write(
     packages: &PackageVersions,
 ) -> Result<WriteOutcome, VersionFileFailure> {
     let root_cargo = root.join("Cargo.toml");
+    let engine = RootManifest::new(packages);
 
     let root_content = match std::fs::read_to_string(&root_cargo) {
         Ok(c) => c,
         // `native_write` reports the error.
-        Err(_) => return native_write(root, &CargoVersionFile, new_version),
+        Err(_) => return native_write(root, &engine, new_version),
     };
 
     // Parse to discover workspace members. Fall back to single-crate path on
     // any parse error.
     let parsed: toml::Value = match toml::from_str(&root_content) {
         Ok(v) => v,
-        Err(_) => return native_write(root, &CargoVersionFile, new_version),
+        Err(_) => return native_write(root, &engine, new_version),
     };
 
     let members = parsed
@@ -92,15 +94,13 @@ fn workspace_native_write(
 
     if members.is_none_or(Vec::is_empty) && packages.is_empty() {
         // Single crate — update root manifest only.
-        return native_write(root, &CargoVersionFile, new_version);
+        return native_write(root, &engine, new_version);
     }
 
     let mut results: Vec<UpdateResult> = Vec::new();
 
-    // Update root manifest ([workspace.package] or [package] if present).
-    if let WriteOutcome::Fallback { results: r } =
-        native_write(root, &CargoVersionFile, new_version)?
-    {
+    // Update the version or the two versions of the root manifest.
+    if let WriteOutcome::Fallback { results: r } = native_write(root, &engine, new_version)? {
         results.extend(r);
     }
 
@@ -124,7 +124,7 @@ fn workspace_native_write(
 /// Whether the crate with the manifest `content` has `publish = false`, also from the
 /// workspace with the manifest `workspace`. Such crates are never published to
 /// crates.io and must not get the version of the workspace.
-pub(super) fn is_private(content: &str, workspace: &str) -> bool {
+pub(crate) fn is_private(content: &str, workspace: &str) -> bool {
     let Some(publish) = package_field(content, "publish") else {
         return false;
     };

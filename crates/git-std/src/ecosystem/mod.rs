@@ -20,6 +20,7 @@ mod project;
 mod python;
 mod readable;
 mod requirements;
+mod root_manifest;
 mod rust;
 mod tool_results;
 
@@ -30,6 +31,8 @@ pub(crate) use member_deps::CrateVersions;
 pub(crate) use members::member_manifests;
 pub(crate) use packages::PackageVersions;
 pub(crate) use readable::{check_readable, refuse_links};
+pub(crate) use root_manifest::RootManifest;
+pub(crate) use rust::is_private;
 
 use std::path::{Path, PathBuf};
 
@@ -446,6 +449,10 @@ fn process_custom_files(
         file_io::write(&path, &updated)?;
 
         paths.push(path.clone());
+        // Another update already wrote the version of this file.
+        if updated == content && results.iter().any(|result| result.path == path) {
+            continue;
+        }
         results.push(UpdateResult {
             path,
             name: engine.name(),

@@ -209,6 +209,15 @@ fn paths_with_a_leading_dot_are_accepted() {
         bump(r.path(), &[]);
 
         assert_eq!(planned(r.path()), states("existing"), "{config}{files:?}");
+        if config == explicit {
+            std::fs::write(r.path().join("two/lib.txt"), "app 3.0.0\n").unwrap();
+            git(r.path(), &["commit", "--all", "--amend", "--no-edit"]);
+            git(
+                r.path(),
+                &["tag", "--delete", "v1.1.0", "a@1.1.0", "b@3.1.0"],
+            );
+            assert_refused(r.path(), "mismatch in two/lib.txt");
+        }
     }
 }
 
@@ -279,7 +288,10 @@ fn dots_and_slashes_inside_a_configured_path_are_ignored() {
         );
         git(r.path(), &["tag", "--delete", "v1.0.0"]);
 
-        ok(tag(r.path(), &["HEAD"]));
+        ok(tag(r.path(), &["HEAD", "--dry-run"]));
+        std::fs::write(r.path().join("one/VERSION"), "0.9.0\n").unwrap();
+        git(r.path(), &["commit", "--all", "--amend", "--no-edit"]);
+        assert_refused(r.path(), "mismatch in one/");
     }
 }
 

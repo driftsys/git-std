@@ -13,7 +13,12 @@ pub(super) struct ManifestVersions {
 }
 
 /// Validate structural fields before tolerant legacy version discovery.
-pub(super) fn validate(root: &Path, expected: &str, is_monorepo: bool) -> Result<ManifestVersions> {
+pub(super) fn validate(
+    root: &Path,
+    workspace: &Path,
+    expected: &str,
+    is_monorepo: bool,
+) -> Result<ManifestVersions> {
     let mut observed = ManifestVersions::default();
     for name in ["Cargo.toml", "project.toml", "pyproject.toml"] {
         let path = root.join(name);
@@ -21,10 +26,11 @@ pub(super) fn validate(root: &Path, expected: &str, is_monorepo: bool) -> Result
             continue;
         }
         observed.paths.insert(path.clone());
+        let file = path.strip_prefix(workspace).unwrap_or(&path).display();
         let content = std::fs::read_to_string(&path)?;
         let document = content
             .parse::<toml::Table>()
-            .map_err(|e| refuse(format!("invalid {name}: {e}")))?;
+            .map_err(|e| refuse(format!("invalid {file}: {e}")))?;
         let mut unchecked = None;
         let fields: Vec<_> = match name {
             "Cargo.toml" => {
@@ -33,8 +39,8 @@ pub(super) fn validate(root: &Path, expected: &str, is_monorepo: bool) -> Result
                     .get("workspace")
                     .and_then(|v| v.get("package"))
                     .and_then(|v| v.get("version"));
-                // The bump writes only the first of two versions. In a monorepo,
-                // the other one can differ from the version of the root.
+                // In a monorepo release with packages, the bump writes only the first of
+                // two versions, and the other one can differ from the version of the root.
                 if is_monorepo && own.is_some_and(toml::Value::is_str) {
                     unchecked = shared;
                 }
@@ -56,10 +62,10 @@ pub(super) fn validate(root: &Path, expected: &str, is_monorepo: bool) -> Result
             }
             let version = field
                 .as_str()
-                .ok_or_else(|| refuse(format!("version in {name} must be a string")))?;
+                .ok_or_else(|| refuse(format!("version in {file} must be a string")))?;
             require(
                 version == expected || unchecked.is_some_and(|other| std::ptr::eq(other, field)),
-                format!("version mismatch in {name}: expected {expected}, found {version}"),
+                format!("version mismatch in {file}: expected {expected}, found {version}"),
             )?;
             observed.has_version = true;
         }
@@ -70,9 +76,10 @@ pub(super) fn validate(root: &Path, expected: &str, is_monorepo: bool) -> Result
             continue;
         }
         observed.paths.insert(path.clone());
+        let file = path.strip_prefix(workspace).unwrap_or(&path).display();
         let content = std::fs::read_to_string(&path)?;
         let document: serde_json::Value = if name == "package.json" {
-            serde_json::from_str(&content).map_err(|e| refuse(format!("invalid {name}: {e}")))?
+            serde_json::from_str(&content).map_err(|e| refuse(format!("invalid {file}: {e}")))?
         } else {
             jsonc_parser::parse_to_serde_value(
                 &content,
@@ -89,19 +96,19 @@ pub(super) fn validate(root: &Path, expected: &str, is_monorepo: bool) -> Result
                     allow_extended_string_escapes: false,
                 },
             )
-            .map_err(|e| refuse(format!("invalid {name}: {e}")))?
+            .map_err(|e| refuse(format!("invalid {file}: {e}")))?
         };
         require(
             document.is_object(),
-            format!("{name} must contain an object"),
+            format!("{file} must contain an object"),
         )?;
         if let Some(field) = document.get("version") {
             let version = field
                 .as_str()
-                .ok_or_else(|| refuse(format!("version in {name} must be a string")))?;
+                .ok_or_else(|| refuse(format!("version in {file} must be a string")))?;
             require(
                 version == expected,
-                format!("version mismatch in {name}: expected {expected}, found {version}"),
+                format!("version mismatch in {file}: expected {expected}, found {version}"),
             )?;
             observed.has_version = true;
         }
@@ -112,19 +119,20 @@ pub(super) fn validate(root: &Path, expected: &str, is_monorepo: bool) -> Result
             continue;
         }
         observed.paths.insert(path.clone());
+        let file = path.strip_prefix(workspace).unwrap_or(&path).display();
         let documents = yaml_rust2::YamlLoader::load_from_str(&std::fs::read_to_string(&path)?)
-            .map_err(|e| refuse(format!("invalid {name}: {e}")))?;
+            .map_err(|e| refuse(format!("invalid {file}: {e}")))?;
         require(
             documents.len() == 1,
-            format!("{name} must contain one document"),
+            format!("{file} must contain one document"),
         )?;
         let document = documents[0]
             .as_hash()
-            .ok_or_else(|| refuse(format!("{name} must contain a mapping")))?;
+            .ok_or_else(|| refuse(format!("{file} must contain a mapping")))?;
         if let Some(field) = document.get(&yaml_rust2::Yaml::String("version".into())) {
             let version = field
                 .as_str()
-                .ok_or_else(|| refuse(format!("version in {name} must be a string")))?;
+                .ok_or_else(|| refuse(format!("version in {file} must be a string")))?;
             let version = if name == "pubspec.yaml" {
                 version.split('+').next().unwrap_or(version)
             } else {
@@ -132,7 +140,7 @@ pub(super) fn validate(root: &Path, expected: &str, is_monorepo: bool) -> Result
             };
             require(
                 version == expected,
-                format!("version mismatch in {name}: expected {expected}, found {version}"),
+                format!("version mismatch in {file}: expected {expected}, found {version}"),
             )?;
             observed.has_version = true;
         }

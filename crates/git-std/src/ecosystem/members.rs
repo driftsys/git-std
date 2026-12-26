@@ -8,9 +8,9 @@ use standard_version::{CargoVersionFile, CustomVersionFile, RegexVersionFile, Ve
 use crate::config::is_excluded;
 use crate::git;
 
-use super::PackageVersions;
 use super::packages::canonical;
 use super::rust::{is_private, package_field};
+use super::{PackageVersions, RootManifest};
 
 /// Stands for the new version, which is not known yet in each place.
 const PROBE: &str = "0.0.0-git-std-probe";
@@ -51,7 +51,13 @@ pub(super) fn with_following_file(
         root: read_lossy(&root_manifest),
     };
     let after = Workspace {
-        root: updated(root, &root_manifest, &before.root, true, custom_files),
+        root: updated(
+            root,
+            &root_manifest,
+            &before.root,
+            Some(&RootManifest::new(packages)),
+            custom_files,
+        ),
     };
     let top = canonical(&git::workdir(root).unwrap_or_else(|_| root.to_path_buf()));
     let mut directories = Vec::new();
@@ -67,7 +73,8 @@ pub(super) fn with_following_file(
         }
         let content = read_lossy(&manifest);
         let is_updated = !is_private(&content, &before.root);
-        let new_content = updated(root, &manifest, &content, is_updated, custom_files);
+        let engine = is_updated.then_some(&CargoVersionFile as &dyn VersionFile);
+        let new_content = updated(root, &manifest, &content, engine, custom_files);
         let Some(version) = before.crate_version(&content) else {
             continue;
         };
@@ -111,17 +118,19 @@ fn read_lossy(path: &Path) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-/// The manifest `path` with `content` after the update by the bump, and by the entries
-/// in `custom_files`.
+/// The manifest `path` with `content` after the update by `engine`, if the bump
+/// writes it, and by the entries in `custom_files`.
 fn updated(
     root: &Path,
     path: &Path,
     content: &str,
-    has_built_in_update: bool,
+    engine: Option<&dyn VersionFile>,
     custom_files: &[CustomVersionFile],
 ) -> String {
     let mut content = content.to_string();
-    if has_built_in_update && let Ok(updated) = CargoVersionFile.write_version(&content, PROBE) {
+    if let Some(engine) = engine
+        && let Ok(updated) = engine.write_version(&content, PROBE)
+    {
         content = updated;
     }
     for file in custom_files {

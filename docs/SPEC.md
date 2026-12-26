@@ -404,8 +404,10 @@ changelog, commit, and tag.
    calver, the newest tag of the repository is used.
 
    If no tag is found, the current version is the highest semver version in the
-   version files of step 7, or `0.0.0` if they contain none. With calver, the
-   version files do not count.
+   version files of step 7, or `0.0.0` if they contain none. Of the two versions
+   of a root `Cargo.toml`, `[workspace.package].version` counts only outside
+   monorepo mode and with `--stable`, where the bump writes both. With calver,
+   the version files do not count.
 2. Collect all commits between that tag and `HEAD`, or all commits without a tag.
    Then an old breaking change counts too. To avoid this, tag the commit of the
    current version first.
@@ -677,6 +679,18 @@ is more than one of these files, for example a
 version. A `VERSION` file that Git ignores does not
 count.
 
+Outside monorepo mode, if the root `Cargo.toml` has `[package].version` and
+`[workspace.package].version`, both get the new version, also if the old
+versions differ. Only the two version strings change: comments, quotes and line
+endings stay as they are. The plan uses `[package].version`. In monorepo mode,
+the two versions are independent: the bump of the root writes only
+`[package].version`. `git std bump --stable` writes one version into all files,
+so it writes both.
+
+The bump does not find a table header that has a comment after it. If the
+version that it then finds differs from `[package].version`, it writes only that
+one.
+
 A crate that `workspace.exclude` leaves out of the
 Cargo workspace does not get the version of the
 release, and `git std tag` does not check it, unless
@@ -727,7 +741,8 @@ the link stays as it is. But a link that an entry in
 `version` in the `[project]` table, or in
 `[tool.poetry]` if `[project]` has none. Preserves
 comments and formatting outside the version line, but
-CRLF line endings become LF.
+CRLF line endings become LF, except if the bump writes
+both versions of a root `Cargo.toml`.
 
 With a `poetry.lock` and no `uv.lock`,
 `poetry version` writes the version. If that command
@@ -2285,38 +2300,54 @@ The command resolves the required commit-ish once to a full commit object ID.
 There is no implicit target, version override, force option or second bump.
 Release configuration, package discovery and authoritative versions come from
 that commit, independently of the current checkout. The release subject uses
-bump's `chore(release): <version>` format, or its monorepo root/package list;
-one terminal GitHub squash suffix `(#<digits>)` is accepted. Scoped package
-names are split at their final `@`. Versions must satisfy the configured semver
-or calver scheme. Duplicate entries and unknown release packages are refused.
+bump's `chore(release): <version>` format, or its monorepo root/package list. In
+monorepo mode, `<version>` alone is the root entry, as `git std bump --stable`
+writes it. Such a release is checked as one outside monorepo mode, but of the
+Cargo members only the version in the manifest of each publishable one. One
+terminal GitHub squash suffix `(#<digits>)` is accepted. Scoped
+package names are split at their final `@`. Versions must satisfy the configured
+semver or calver scheme. Duplicate entries and unknown release packages are
+refused.
 
-Every discovered authoritative version source and every explicitly configured
-custom capture must agree with the release entry, with the exceptions for
-monorepo mode below. Cargo workspace inheritance is resolved inside the target
+Every discovered authoritative version source and every configured custom
+capture must agree with the release entry, with the exceptions below and for
+monorepo mode. Cargo workspace inheritance is resolved inside the target
 snapshot. For a non-monorepo Cargo workspace, an explicitly unpublished member
 (`publish = false`) with its own string version is validated against that
 independent version, not the root release version. Its manifest must remain
 valid, and its other version sources must agree with its own version. The
-`VERSION` file of a Cargo workspace member that is not a package is not
-checked, unless an entry in `version_files` lists it, because a bump leaves a
-file with another version as it is. Inherited versions and publishable members
-still use the root release version. Explicit monorepo release entries and
-configured custom captures remain authoritative even for unpublished members.
+`VERSION` file of a Cargo workspace member that is not a package is not checked,
+unless an entry in `version_files` lists it, because a bump leaves a file with
+another version as it is. Inherited versions and publishable members still use
+the root release version. Explicit monorepo release entries and configured
+custom captures remain authoritative even for unpublished members.
+
 `git std tag` does not accept each form of `members` that Cargo accepts. It
 refuses a release if an entry has `..`. Outside monorepo mode, it also refuses
 one if an entry names the `Cargo.toml` of a crate, or matches only a submodule
 that `workspace.exclude` lists.
-When Cargo workspace members are absent or empty, existing Node, Deno and
-plain-directory discovery still supplies release authorities. Dependency pins
-and generated version codes are not independent version authorities.
-Subject-only authority is allowed when no version sources are discovered and
-none is explicitly required; the result reports that basis. A missing
-configured source, malformed manifest, wrong version type, unreadable version
-or mismatch refuses the plan. A changelog is not required because bump supports
+
+Outside monorepo mode, when Cargo workspace members are absent or empty, the
+version files in other directories are not checked, unless `version_files` lists
+them. A crate that is a member only because a `path` dependency names it is not
+checked either. Dependency pins and generated version codes are not independent
+version authorities. Subject-only authority is allowed when no file gives a
+version: none is discovered or configured, or each configured one is skipped.
+The result reports that basis.
+
+As `git std bump`, which only warns, `git std tag` skips a `version_files` entry
+whose literal path has no file, and a file in which the pattern of its entry
+finds no version. A `VERSION` file without a match is then checked as if no
+entry listed it. It refuses a literal path that names a directory or a
+submodule, or is in a submodule, and one that differs from a path in the commit
+only in case. It also refuses a configured file that starts with a UTF-16 mark,
+or that is not UTF-8 but in which the pattern matches. A glob `path` that
+matches no file, a malformed manifest, a wrong version type or a mismatch
+refuses the plan. A changelog is not required because bump supports
 `--skip-changelog`.
 
-In monorepo mode, `git std bump` does not write the version of a package into all
-files that the package uses:
+In monorepo mode, `git std bump` without `--stable` does not write the version
+of a package into all files that the package uses:
 
 - `[workspace.package].version` must be the version of the root, also if packages
   in other directories inherit it. It is not checked if the root manifest also has
@@ -2354,13 +2385,23 @@ support is checked rather than inferred from a version number.
 Only regular tracked configuration, manifest, discovery and custom version files
 are materialized in an owned temporary directory. Paths must remain inside that
 snapshot, including workspace-member paths and every brace-expanded custom
-source alternative. Symlink sources, case collisions,
-external paths and LFS pointer versions are refused. A configured path can start
-with `./`, and the path of a package can be `.`. Snapshot inspection runs no
-hooks, filters, submodules or build tools. Malformed configuration is refused;
-unknown keys are warnings for compatibility with the existing configuration
-loader. These guarantees do not constrain side effects of the user's ordinary
-pre-push hook during publication.
+source alternative.
+
+A symbolic link as `.git-std.toml`, case collisions, external paths and LFS
+pointer versions are refused. A symbolic link with the name of a version file,
+or one that `version_files` covers, is read as the file that it leads to in the
+tree of the release commit, as the file system resolves it, so that it cannot
+hide another version. If it leads to no such file, it is skipped: it is dangling
+or circular, it leaves the tree, or its target is not UTF-8. A file that
+`version_files` lists and that is a link, or is behind a linked directory, is
+refused if the pattern of its entry finds a version, because a bump stops there.
+For a glob, a link inside a linked directory is not followed.
+A literal path behind a link that leaves the tree is also refused.
+A configured path can start with `./`, and the path of a package can be `.`.
+Snapshot inspection runs no hooks, filters, submodules or build tools. Malformed
+configuration is refused; unknown keys are warnings for compatibility with the
+existing configuration loader. These guarantees do not constrain side effects of
+the user's ordinary pre-push hook during publication.
 
 ### Tag creation, publication and recovery
 

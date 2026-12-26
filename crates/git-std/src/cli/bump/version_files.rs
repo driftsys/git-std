@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 
 use standard_version::{CustomVersionFile, DetectedFile, RegexVersionFile, VersionFile};
 
-use crate::ecosystem::{self, PackageVersions};
+use crate::ecosystem::{self, PackageVersions, RootManifest};
 
 /// Shown for a manifest in which only dependencies change.
 pub(super) const DEPENDENCIES: &str = "dependencies updated";
@@ -46,7 +46,7 @@ impl VersionFiles {
                 let content = match configured_plain_file(&target, &bytes, custom_files) {
                     Some(entries) => preview_entries(&entries, &bytes, new_version)?,
                     None => {
-                        let updated = preview_version_file(&target, &bytes, new_version)?;
+                        let updated = preview_version_file(&target, &bytes, new_version, packages)?;
                         let entries = custom_files.iter();
                         let entries: Vec<_> = entries
                             .filter(|entry| normal(&entry.path) == target)
@@ -148,12 +148,16 @@ fn preview_entries(
     Some(content)
 }
 
-fn preview_version_file(target: &str, bytes: &[u8], new_version: &str) -> Option<String> {
+fn preview_version_file(
+    target: &str,
+    bytes: &[u8],
+    new_version: &str,
+    packages: &PackageVersions,
+) -> Option<String> {
     let content = std::str::from_utf8(bytes).ok()?;
     let engine: Box<dyn VersionFile> = match target {
-        _ if target == "Cargo.toml" || target.ends_with("/Cargo.toml") => {
-            Box::new(standard_version::CargoVersionFile)
-        }
+        "Cargo.toml" => Box::new(RootManifest::new(packages)),
+        _ if target.ends_with("/Cargo.toml") => Box::new(standard_version::CargoVersionFile),
         "deno.json" | "deno.jsonc" => Box::new(standard_version::DenoVersionFile),
         "gradle.properties" => Box::new(standard_version::GradleVersionFile),
         "package.json" => Box::new(standard_version::JsonVersionFile),

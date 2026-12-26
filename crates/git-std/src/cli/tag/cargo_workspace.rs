@@ -1,15 +1,16 @@
 use super::{
-    snapshot::{configured_path, package_path},
+    snapshot::{Snapshot, package_path},
     types::{refuse, require},
     versions,
 };
 use crate::config::is_excluded;
-use crate::ecosystem::PackageVersions;
+use crate::ecosystem::{is_private, member_manifests};
 use anyhow::Result;
 use std::path::Path;
 
 /// Validate each Cargo member without relying on tolerant package discovery.
-pub(super) fn check(root: &Path, release_version: &str, packages: &PackageVersions) -> Result<()> {
+pub(super) fn check(snapshot: &Snapshot, release_version: &str) -> Result<()> {
+    let root = snapshot.path();
     let path = root.join("Cargo.toml");
     if !path.exists() {
         return Ok(());
@@ -18,15 +19,13 @@ pub(super) fn check(root: &Path, release_version: &str, packages: &PackageVersio
     let Some(workspace) = manifest.get("workspace") else {
         return Ok(());
     };
+    // Without members, a bump writes only the root and the configured files.
     let Some(members) = workspace.get("members") else {
-        return check_fallback(root, release_version, packages);
+        return Ok(());
     };
     let members = members
         .as_array()
         .ok_or_else(|| refuse("Cargo workspace members must be an array"))?;
-    if members.is_empty() {
-        return check_fallback(root, release_version, packages);
-    }
     for member in members {
         let pattern = member
             .as_str()
@@ -50,25 +49,36 @@ pub(super) fn check(root: &Path, release_version: &str, packages: &PackageVersio
             let directory = path
                 .parent()
                 .ok_or_else(|| refuse("Cargo member has no directory"))?;
-            versions::check(directory, root, expected, &[], None, false)?;
+            versions::check(directory, snapshot, expected, &[], None, false)?;
         }
         require(found, "missing Cargo workspace member manifest")?;
     }
     Ok(())
 }
 
-// Preserve the established non-Cargo authority checks for hybrid workspaces.
-fn check_fallback(root: &Path, release_version: &str, packages: &PackageVersions) -> Result<()> {
-    for member in crate::config::discover_packages(root) {
-        configured_path(&member.path)?;
-        versions::check(
-            &root.join(member.path),
-            root,
-            release_version,
-            &[],
-            Some(packages),
-            false,
-        )?;
+/// Check the member manifests into which `bump --stable` writes the version, in
+/// a monorepo. A `VERSION` file beside such a manifest is not checked.
+pub(super) fn check_written(snapshot: &Snapshot, release_version: &str) -> Result<()> {
+    let root = snapshot.path();
+    let path = root.join("Cargo.toml");
+    if !path.exists() {
+        return Ok(());
+    }
+    let workspace = std::fs::read_to_string(path)?;
+    for path in member_manifests(root) {
+        let content = std::fs::read_to_string(&path)?;
+        if is_private(&content, &workspace) {
+            continue;
+        }
+        let manifest = read_manifest(&path)?;
+        let version = manifest.get("package").and_then(|p| p.get("version"));
+        if let Some(version) = version.and_then(toml::Value::as_str) {
+            let name = path.strip_prefix(root).unwrap_or(&path).display();
+            require(
+                version == release_version,
+                format!("version mismatch in {name}: expected {release_version}, found {version}"),
+            )?;
+        }
     }
     Ok(())
 }

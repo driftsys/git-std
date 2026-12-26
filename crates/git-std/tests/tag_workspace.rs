@@ -152,8 +152,9 @@ fn every_wildcard_member_is_validated() {
     }
 }
 
+/// Without members, a bump writes only the root.
 #[test]
-fn empty_cargo_workspace_preserves_fallback_authorities() {
+fn an_empty_cargo_workspace_checks_only_the_root() {
     for members in ["", "members=[]\n"] {
         for ecosystem in ["node", "deno", "plain"] {
             for version in ["1.2.3", "9.9.9"] {
@@ -198,14 +199,14 @@ fn empty_cargo_workspace_preserves_fallback_authorities() {
                 std::fs::write(r.path().join(member_path).join(name), member).unwrap();
                 git(r.path(), &["add", "."]);
                 git(r.path(), &["commit", "-m", "chore(release): 1.2.3"]);
-                let before = git(r.path(), &["show-ref"]);
-                let out = tag(r.path(), &["HEAD"]);
-                if version == "1.2.3" {
-                    ok(out);
-                } else {
-                    assert_eq!(out.status.code(), Some(1), "{ecosystem}: {out:?}");
-                    assert_eq!(git(r.path(), &["show-ref"]), before);
-                }
+                ok(tag(r.path(), &["HEAD", "--dry-run"]));
+                std::fs::write(
+                    r.path().join("Cargo.toml"),
+                    format!("[workspace]\n{members}[workspace.package]\nversion='9.9.9'\n"),
+                )
+                .unwrap();
+                git(r.path(), &["commit", "--all", "--amend", "--no-edit"]);
+                assert_eq!(tag(r.path(), &["HEAD"]).status.code(), Some(1));
             }
         }
     }

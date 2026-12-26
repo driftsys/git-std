@@ -11,7 +11,8 @@ use super::plain;
 /// directory of each crate that has its version from a package.
 ///
 /// Has no directories outside monorepo mode, where no member of a workspace has its own
-/// tag.
+/// tag, nor for a bump that writes one version into all files (`bump --stable`). Then
+/// [`RootManifest`](super::RootManifest) also writes a second version of the root.
 #[derive(Default)]
 pub struct PackageVersions {
     by_dir: HashMap<PathBuf, Option<String>>,
