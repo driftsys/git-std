@@ -3,9 +3,11 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use standard_version::{CargoVersionFile, CustomVersionFile, RegexVersionFile, VersionFile};
+use standard_version::{CargoVersionFile, CustomVersionFile, RegexVersionFile};
 
+use super::members::PROBE;
 use super::plain;
+use super::syntax::has_probe;
 
 /// The directory of each package, with its new version if it gets one. Also the
 /// directory of each crate that has its version from a package.
@@ -81,7 +83,6 @@ impl PackageVersions {
 /// Whether `file` finds the version of the crate in `manifest`, and not another
 /// version, such as the one of a dependency.
 fn writes_crate_version(manifest: &Path, file: &CustomVersionFile) -> bool {
-    const PROBE: &str = "0.0.0-git-std-probe";
     if manifest.file_name().is_none_or(|name| name != "Cargo.toml") {
         return false;
     }
@@ -92,9 +93,8 @@ fn writes_crate_version(manifest: &Path, file: &CustomVersionFile) -> bool {
         return false;
     };
     let updated = engine.write_version(&content, PROBE);
-    let version = updated.map(|content| CargoVersionFile.read_version(&content));
     // The pattern can leave a part of the version as it is.
-    version.is_ok_and(|version| version.is_some_and(|version| version.contains(PROBE)))
+    updated.is_ok_and(|content| has_probe(&content, &CargoVersionFile))
 }
 
 /// Make different spellings of the same directory equal.

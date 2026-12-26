@@ -1,4 +1,4 @@
-//! The check that a bump can read and update all version files, before it changes any file.
+//! The checks that a bump can read and update the version files, before it changes any file.
 
 use std::path::Path;
 

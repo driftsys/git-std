@@ -22,6 +22,7 @@ mod readable;
 mod requirements;
 mod root_manifest;
 mod rust;
+mod syntax;
 mod tool_results;
 mod tracked_names;
 
@@ -34,6 +35,7 @@ pub(crate) use packages::PackageVersions;
 pub(crate) use readable::{check_readable, check_release_paths};
 pub(crate) use root_manifest::RootManifest;
 pub(crate) use rust::is_private;
+pub(crate) use syntax::check_syntax;
 pub(crate) use tracked_names::TrackedNames;
 
 use std::path::{Path, PathBuf};

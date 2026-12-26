@@ -6,6 +6,7 @@ use standard_version::{CargoVersionFile, UpdateResult, VersionFile};
 
 use super::members::member_manifests;
 use super::readable::read_member;
+use super::syntax::readable_toml;
 use super::{
     Ecosystem, PackageVersions, RootManifest, SyncOutcome, VersionFileFailure, WriteOutcome,
     file_io, native_write, try_sync,
@@ -138,10 +139,10 @@ pub(crate) fn is_private(content: &str, workspace: &str) -> bool {
     publish.and_then(toml::Value::as_bool) == Some(false)
 }
 
-/// The value of `field` in `[package]`, if the manifest is valid.
+/// The value of `field` in `[package]`. In a manifest that is not valid TOML, this uses
+/// the parts that the parser can read.
 pub(super) fn package_field(content: &str, field: &str) -> Option<toml::Value> {
-    let manifest: toml::Table = content.parse().ok()?;
-    manifest.get("package")?.get(field).cloned()
+    readable_toml(content).get("package")?.get(field).cloned()
 }
 
 /// Try to update a single member crate's `Cargo.toml`.
@@ -165,7 +166,7 @@ fn update_member_crate(
     }
 
     // read_version returns None when there is no pinned version field
-    // (including version.workspace = true after the toml_helpers fix).
+    // (including version.workspace = true).
     let old_version = match CargoVersionFile.read_version(&content) {
         Some(v) => v,
         None => return Ok(()),

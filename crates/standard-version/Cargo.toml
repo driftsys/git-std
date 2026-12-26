@@ -11,6 +11,7 @@ keywords = ["semver", "calver", "version", "bump", "git"]
 categories = ["development-tools"]
 
 [dependencies]
+jsonc-parser = "0.34"
 regex = "1"
 semver = "1"
 serde_json = "1"

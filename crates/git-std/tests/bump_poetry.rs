@@ -86,7 +86,7 @@ fn a_dry_run_lists_the_file() {
     assert!(line.contains("1.0.0 \u{2192} 1.1.0"), "{text}");
 }
 
-const NOTATION: &str = "the built-in update needs the version as `version = \"...\"` on a line";
+const NOTATION: &str = "the built-in update needs a version that is a string";
 const INVALID: &str = "it is not a valid TOML file";
 
 fn assert_stopped(repo: &Path, cause: &str) {
@@ -103,26 +103,43 @@ fn assert_stopped_with(repo: &Path, message: &str) {
     assert_eq!(git(repo, &["tag"]), "a@1.0.0\nv1.0.0\n");
 }
 
-/// The built-in update finds the version only on a line of one of the tables. It
-/// must not write another version than the one in `project`.
 #[test]
-fn a_version_that_cannot_be_updated_stops_the_bump() {
+fn each_toml_form_of_the_version_is_updated() {
     for pyproject in [
         "tool.poetry.version = \"1.0.0\"\n",
         "project = { name = \"a\", version = \"1.0.0\" }\n",
-        "project.version = \"1.0.0\"\n[tool.poetry]\nversion = \"1.0.0\"\n",
-        "[project] # name\nversion = \"1.0.0\"\n[tool.poetry]\nversion = \"1.0.0\"\n",
-        "tool.poetry.version = \"1.0.0\"\nbroken =\n",
+        "project.version = \"1.0.0\"\n[tool.poetry]\nversion = \"0.9.0\"\n",
+        "[project] # name\nversion = \"1.0.0\"\n[tool.poetry]\nversion = \"0.9.0\"\n",
     ] {
         let repo = fixture("", "", pyproject);
-        let is_valid = !pyproject.contains("broken");
-        assert_stopped(repo.path(), if is_valid { NOTATION } else { INVALID });
+
+        let output = bump(repo.path(), &[]);
+
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let written = git(repo.path(), &["show", "v1.1.0:pyproject.toml"]);
+        assert_eq!(written, pyproject.replace("1.0.0", "1.1.0"));
+    }
+}
+
+/// The built-in update must not write another version than the one in `project`.
+#[test]
+fn a_version_that_cannot_be_updated_stops_the_bump() {
+    for (pyproject, cause) in [
+        ("[tool.poetry]\nversion = 1\n", NOTATION),
+        (
+            "[project]\nversion = 1\n[tool.poetry]\nversion = \"1.0.0\"\n",
+            NOTATION,
+        ),
+        ("tool.poetry.version = \"1.0.0\"\nbroken =\n", INVALID),
+    ] {
+        let repo = fixture("", "", pyproject);
+        assert_stopped(repo.path(), cause);
     }
 }
 
 #[test]
 fn another_updated_file_does_not_prevent_the_stop() {
-    let repo = fixture("", "", "tool.poetry.version = \"1.0.0\"\n");
+    let repo = fixture("", "", "tool.poetry.version = 1\n");
     let package = "{\n  \"version\": \"1.0.0\"\n}\n";
     std::fs::write(repo.path().join("package.json"), package).unwrap();
     git(repo.path(), &["add", "."]);
@@ -133,20 +150,15 @@ fn another_updated_file_does_not_prevent_the_stop() {
 
 #[test]
 fn a_project_without_poetry_does_not_stop_the_bump() {
-    for pyproject in [
-        "project = { name = \"a\", version = \"1.0.0\" }\n",
-        "project.version = \"1.0.0\"\nbroken =\n",
-    ] {
-        let repo = fixture("", "", pyproject);
-        git(repo.path(), &["rm", "--quiet", "poetry.lock"]);
-        git(repo.path(), &["commit", "--quiet", "-m", "feat: remove"]);
+    let repo = fixture("", "", "[project]\nversion = 1\n");
+    git(repo.path(), &["rm", "--quiet", "poetry.lock"]);
+    git(repo.path(), &["commit", "--quiet", "-m", "feat: remove"]);
 
-        let output = bump(repo.path(), &[]);
+    let output = bump(repo.path(), &[]);
 
-        assert_eq!(output.status.code(), Some(0), "{output:?}");
-        let tags = git(repo.path(), &["tag", "--points-at", "HEAD"]);
-        assert_eq!(tags, "v1.1.0\n");
-    }
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let tags = git(repo.path(), &["tag", "--points-at", "HEAD"]);
+    assert_eq!(tags, "v1.1.0\n");
 }
 
 /// Poetry can also manage only the dependencies of a project.
@@ -225,7 +237,7 @@ fn the_poetry_command_is_not_used_with_a_uv_lock_file() {
 #[test]
 fn a_custom_version_file_can_write_what_the_built_in_update_cannot() {
     let config = "[[version_files]]\npath = \"pyproject.toml\"\nregex = 'version = \"([^\"]+)\"'\n";
-    let pyproject = "project = { name = \"a\", version = \"1.0.0\" }\n";
+    let pyproject = "[project]\nversion = 1.0\n[other]\nversion = \"1.0.0\"\n";
     let repo = fixture(config, "", pyproject);
 
     let output = bump(repo.path(), &[]);
@@ -238,7 +250,7 @@ fn a_custom_version_file_can_write_what_the_built_in_update_cannot() {
 /// The table shows that the project uses Poetry.
 #[test]
 fn a_poetry_project_without_a_lock_file_stops_the_bump_too() {
-    let repo = fixture("", "", "tool.poetry.version = \"1.0.0\"\n");
+    let repo = fixture("", "", "tool.poetry.version = 1\n");
     git(repo.path(), &["rm", "--quiet", "poetry.lock"]);
     git(
         repo.path(),

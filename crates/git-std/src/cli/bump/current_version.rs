@@ -36,7 +36,9 @@ pub(in crate::cli) fn latest_release(
     Ok(git::highest_version_tag(&tags, prefix))
 }
 
-/// Check that the bump can read the version files of the root and of all packages.
+/// Check that the bump can read the version files of the root and of all packages. A
+/// stable bump always writes, so also check that its files are valid before the plan,
+/// which can take the current version from them.
 pub(super) fn check_readable(
     root: &Path,
     config: &ProjectConfig,
@@ -45,7 +47,9 @@ pub(super) fn check_readable(
     let custom = find_custom_version_files(root, &config.version_files);
     if is_stable {
         // This bump writes one version into all files.
-        ecosystem::check_readable(root, &custom, &project_files(root, config))?;
+        let files = project_files(root, config);
+        ecosystem::check_readable(root, &custom, &files)?;
+        ecosystem::check_syntax(root, &custom, &files)?;
     }
     let packages = written_packages(root, config);
     ecosystem::check_readable(root, &custom, &packages)?;
@@ -61,7 +65,8 @@ pub(super) fn check_readable(
 
 /// Check that no version file of the packages with a new version, in `released`, or
 /// of the root, if it gets one, is a symbolic link or is behind one, and that no entry
-/// of them names a file with another case than Git.
+/// of them names a file with another case than Git. Also check that the TOML and JSON
+/// files in which the bump writes these versions are valid.
 pub(super) fn check_release_paths(
     root: &Path,
     config: &ProjectConfig,
@@ -70,21 +75,27 @@ pub(super) fn check_release_paths(
 ) -> Result<(), VersionFileFailure> {
     let tracked = TrackedNames::new(root);
     let packages = written_packages(root, config);
+    let root_files = if is_root_released {
+        find_custom_version_files(root, &config.version_files)
+    } else {
+        Vec::new()
+    };
     for package in &config.resolved_packages(root) {
         if released.contains(&package.name.as_str()) {
             let dir = root.join(&package.path);
-            ecosystem::check_release_paths(
-                root,
-                &dir,
-                &custom_files(&dir, package),
-                &packages,
-                &tracked,
-            )?;
+            let mut files = custom_files(&dir, package);
+            ecosystem::check_release_paths(root, &dir, &files, &packages, &tracked)?;
+            // The entries of the root can also write a file of the package.
+            files.extend(root_files.iter().map(|file| CustomVersionFile {
+                path: root.join(&file.path),
+                pattern: file.pattern.clone(),
+            }));
+            ecosystem::check_syntax(&dir, &files, &packages)?;
         }
     }
     if is_root_released {
-        let custom = find_custom_version_files(root, &config.version_files);
-        ecosystem::check_release_paths(root, root, &custom, &packages, &tracked)?;
+        ecosystem::check_release_paths(root, root, &root_files, &packages, &tracked)?;
+        ecosystem::check_syntax(root, &root_files, &packages)?;
     }
     Ok(())
 }
@@ -130,7 +141,8 @@ pub(super) fn check_project_paths(
 ) -> Result<(), VersionFileFailure> {
     let custom = find_custom_version_files(root, &config.version_files);
     let packages = project_files(root, config);
-    ecosystem::check_release_paths(root, root, &custom, &packages, &TrackedNames::new(root))
+    ecosystem::check_release_paths(root, root, &custom, &packages, &TrackedNames::new(root))?;
+    ecosystem::check_syntax(root, &custom, &packages)
 }
 
 /// The version of a project whose files all get the same version.

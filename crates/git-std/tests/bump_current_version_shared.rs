@@ -59,9 +59,7 @@ fn the_shared_version_of_a_monorepo_does_not_count() {
 
     bump(r.path(), &[]);
 
-    let released = released(r.path());
-    assert!(released.contains("\"1.1.0\""), "{released}");
-    assert!(released.contains("version='5.0.0'"), "{released}");
+    assert_eq!(released(r.path()), manifest("1.1.0", "5.0.0"));
 }
 
 #[test]
@@ -73,39 +71,44 @@ fn a_release_tag_still_gives_the_current_version() {
     assert_eq!(released(r.path()), manifest("1.1.0", "1.1.0"));
 }
 
-/// The bump does not find a header with a comment, so it must not write only one
-/// of the two tables by its key.
 #[test]
-fn a_comment_after_a_header_does_not_lower_a_version() {
-    let own = "[package] # own\nname='r'\nversion='2.0.0'\n";
-    let text = format!("{own}[workspace.package]\nversion='1.0.0'\n");
-    let r = project_with(&text, false);
+fn a_comment_after_a_header_does_not_hide_a_version() {
+    let manifest = |own: &str, shared: &str| {
+        format!(
+            "[package] # own\nname='r'\nversion='{own}'\n\
+             [workspace.package]\nversion='{shared}'\n"
+        )
+    };
+    let r = project_with(&manifest("2.0.0", "1.0.0"), false);
 
     bump(r.path(), &[]);
 
-    let released = released(r.path());
-    assert!(released.starts_with(own), "{released}");
+    assert_eq!(released(r.path()), manifest("2.1.0", "2.1.0"));
 }
 
 #[test]
-fn a_member_file_does_not_move_without_its_crate() {
-    let root = "[workspace]\nmembers=['m']\n[package] # own\nname='r'\nversion='1.0.0'\n\
-                [workspace.package] # shared\nversion='1.0.0'\n";
-    let r = project_with(root, true);
-    write(
-        r.path(),
-        "m/Cargo.toml",
-        "[package]\nname='m'\nversion.workspace=true\n",
-    );
-    write(r.path(), "m/src/lib.rs", "");
-    write(r.path(), "m/VERSION", "1.0.0\n");
-    commit_all(r.path(), "feat: add a member");
+fn a_member_file_moves_only_with_its_crate() {
+    let comments = "[workspace]\nmembers=['m']\n[package] # own\nname='r'\nversion='1.0.0'\n\
+                    [workspace.package] # shared\nversion='1.0.0'\n";
+    // A version that is not a string is not written, and neither is the shared one.
+    let not_a_string = comments.replacen("'1.0.0'", "1", 1);
+    for (root, version) in [(comments, "1.1.0"), (&not_a_string, "1.0.0")] {
+        let r = project_with(root, true);
+        write(
+            r.path(),
+            "m/Cargo.toml",
+            "[package]\nname='m'\nversion.workspace=true\n",
+        );
+        write(r.path(), "m/src/lib.rs", "");
+        write(r.path(), "m/VERSION", "1.0.0\n");
+        commit_all(r.path(), "feat: add a member");
 
-    bump(r.path(), &[]);
+        bump(r.path(), &[]);
 
-    assert_eq!(released(r.path()), root);
-    let file = std::fs::read_to_string(r.path().join("m/VERSION")).unwrap();
-    assert_eq!(file, "1.0.0\n");
+        assert_eq!(released(r.path()), root.replace("1.0.0", version));
+        let file = std::fs::read_to_string(r.path().join("m/VERSION")).unwrap();
+        assert_eq!(file, format!("{version}\n"));
+    }
 }
 
 /// The pattern of the entry ends before the pre-release part, which the built-in
@@ -134,7 +137,7 @@ fn an_entry_for_the_shared_version_does_not_write_the_suffix_again() {
         assert!(output.status.success(), "{output:?}");
         assert_eq!(
             released(r.path()),
-            format!("[workspace.package]\nversion= \"{expected}\"\n")
+            format!("[workspace.package]\nversion='{expected}'\n")
         );
         let printed = String::from_utf8(output.stderr).unwrap();
         assert!(!printed.contains("1.1.0 \u{2192} 1.1.0"), "{printed}");
