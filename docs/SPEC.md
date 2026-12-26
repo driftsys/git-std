@@ -1234,7 +1234,8 @@ In a bump of a single project, git-std computes the text of `CHANGELOG.md` befor
 - Commands run in the directory where the bump was started.
 - `--dry-run` skips all lifecycle hooks.
 - `pre-bump` runs before version files change. With `--stable`, the stable branch
-  and its configuration commit already exist, and they stay if the hook fails.
+  and its configuration commit already exist. They stay if the hook fails or if
+  the bump stops after it.
 - `post-changelog` is skipped when `--skip-changelog` is
   used.
 - `post-bump` runs after the release commit, and after the tag and the push when
