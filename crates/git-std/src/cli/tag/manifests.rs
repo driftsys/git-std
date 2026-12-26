@@ -13,15 +13,22 @@ pub(super) struct ManifestVersions {
     pub has_version: bool,
 }
 
-/// Validate structural fields before tolerant legacy version discovery.
+/// Validate structural fields before tolerant legacy version discovery. In a Cargo
+/// workspace member that is not a package, only `Cargo.toml` counts.
 pub(super) fn validate(
     root: &Path,
     workspace: &Path,
     expected: &str,
     is_monorepo: bool,
+    is_member: bool,
 ) -> Result<ManifestVersions> {
     let mut observed = ManifestVersions::default();
-    for name in ["Cargo.toml", "project.toml", "pyproject.toml"] {
+    let toml_names: &[&str] = if is_member {
+        &["Cargo.toml"]
+    } else {
+        &["Cargo.toml", "project.toml", "pyproject.toml"]
+    };
+    for &name in toml_names {
         let path = root.join(name);
         if !path.exists() {
             continue;
@@ -70,6 +77,9 @@ pub(super) fn validate(
             )?;
             observed.has_version = true;
         }
+    }
+    if is_member {
+        return Ok(observed);
     }
     let path = root.join("package.json");
     if path.exists() {

@@ -83,8 +83,9 @@ fn explicit_monorepo_entry_must_match_even_when_unpublished() {
     assert_eq!(git(r.path(), &["show-ref"]), before);
 }
 
+/// No bump writes them.
 #[test]
-fn unpublished_members_still_validate_their_other_sources() {
+fn other_manifests_of_unpublished_members_are_not_compared() {
     for member in [
         "publish=false\nversion.workspace=true",
         "publish=false\nversion='0.2.0'",
@@ -97,9 +98,7 @@ fn unpublished_members_still_validate_their_other_sources() {
         .unwrap();
         git(r.path(), &["add", "."]);
         git(r.path(), &["commit", "--amend", "--no-edit"]);
-        let before = git(r.path(), &["show-ref"]);
-        assert_eq!(tag(r.path(), &["HEAD"]).status.code(), Some(1));
-        assert_eq!(git(r.path(), &["show-ref"]), before);
+        ok(tag(r.path(), &["HEAD"]));
     }
 }
 

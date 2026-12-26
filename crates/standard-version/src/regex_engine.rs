@@ -4,6 +4,7 @@
 //! matched by path and a regex pattern whose first capture group contains
 //! the version string.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use regex::Regex;
@@ -66,6 +67,17 @@ impl RegexVersionFile {
             .captures(content)
             .and_then(|caps| caps.get(1))
             .map(|m| m.as_str().to_string())
+    }
+
+    /// The place of the first capture group in each match. [`write_version`]
+    /// changes only the first one.
+    ///
+    /// [`write_version`]: Self::write_version
+    pub fn places(&self, content: &str) -> Vec<Range<usize>> {
+        let groups = self.pattern.captures_iter(content);
+        groups
+            .filter_map(|caps| Some(caps.get(1)?.range()))
+            .collect()
     }
 
     /// Return updated content with the first capture group replaced by
@@ -141,6 +153,12 @@ mod tests {
             err.contains("capture group"),
             "expected capture group error, got: {err}"
         );
+    }
+
+    #[test]
+    fn places_has_each_match() {
+        let engine = RegexVersionFile::new(&custom("v", r"v=(\d)?;")).unwrap();
+        assert_eq!(engine.places("v=1; v=; v=2;"), [2..3, 11..12]);
     }
 
     #[test]

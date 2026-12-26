@@ -2,6 +2,7 @@ mod cargo_workspace;
 mod configuration;
 mod identity;
 mod links;
+mod listed_manifests;
 mod manifests;
 mod output;
 mod plan;

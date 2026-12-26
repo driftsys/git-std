@@ -747,8 +747,13 @@ monorepo, whose file always gets the version of the
 package (except with `--stable`), and not for a crate
 whose version an entry of a package updates. A file
 outside the repository, in a submodule, or behind a
-link to a directory does not change. Any other version
-file of a member must be listed in `version_files`.
+link to a directory does not change.
+
+If a member is not a package of the monorepo and is not
+the root, the bump does not write any other version file
+that is not listed in `version_files`, such as the
+`package.json` of a napi crate, and `git std tag` does
+not check it.
 
 If the project or a package lists a `VERSION` file in
 its `version_files`, and the pattern matches its
@@ -2490,12 +2495,18 @@ monorepo mode. Cargo workspace inheritance is resolved inside the target
 snapshot. For a non-monorepo Cargo workspace, an explicitly unpublished member
 (`publish = false`) with its own string version is validated against that
 independent version, not the root release version. Its manifest must remain
-valid, and its other version sources must agree with its own version. The
-`VERSION` file of a Cargo workspace member that is not a package is not checked,
-unless an entry in `version_files` lists it, because a bump leaves a file with
-another version as it is. Inherited versions and publishable members still use
-the root release version. Explicit monorepo release entries and configured
-custom captures remain authoritative even for unpublished members.
+valid. In a Cargo workspace member that is not a package and not the root, only
+`Cargo.toml` and the files that `version_files` lists are checked, because a bump
+does not write its other manifests, such as `package.json` or `pyproject.toml`,
+and leaves a `VERSION` file with another version as it is. Inherited versions and
+publishable members still use the root release version. Explicit monorepo release
+entries and configured custom captures remain authoritative even for unpublished
+members.
+
+A bump writes only the first match of a `regex`. Outside monorepo mode, if
+another match in a listed manifest of a member is the version of this manifest,
+it must be the release version too. An entry that finds only another field, such
+as a dependency, does not need this.
 
 `git std tag` does not accept each form of `members` that Cargo accepts. It
 refuses a release if an entry has `..`. Outside monorepo mode, it also refuses
