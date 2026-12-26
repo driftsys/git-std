@@ -25,7 +25,7 @@ pub(crate) fn write_package_dependencies(
         return Ok(None);
     };
     let version_of = |path: &str| dependency_version(&root.join(path), None, None, packages, &[]);
-    let Some(updated) = update_workspace_deps(&content, &parsed, version_of) else {
+    let Some(updated) = update_workspace_deps(&content, &parsed, version_of, true) else {
         return Ok(None);
     };
     file_io::write(&manifest, &updated)?;
@@ -74,11 +74,13 @@ pub(super) fn dependency_version(
 ///
 /// Returns `Some(updated_content)` if any line was changed, `None` otherwise.
 /// Lines that cannot be handled (e.g. multi-line inline tables) are silently
-/// skipped — they are never corrupted.
+/// skipped — they are never corrupted. `is_reported` gives a warning for each entry
+/// that must be updated by hand.
 pub(super) fn update_workspace_deps(
     content: &str,
     parsed: &toml::Value,
     version_of: impl Fn(&str) -> Option<String>,
+    is_reported: bool,
 ) -> Option<String> {
     // Collect names and versions of local path deps from the parsed value.
     let local_deps: HashMap<String, String> = parsed
@@ -138,7 +140,7 @@ pub(super) fn update_workspace_deps(
     // Warn about any local path deps that were found in the parsed manifest
     // but could not be rewritten (e.g. multi-line or table-header style).
     for (dep, new_version) in &local_deps {
-        if !rewritten.contains(dep) {
+        if is_reported && !rewritten.contains(dep) {
             ui::warning(&format!(
                 "[workspace.dependencies] {dep}: version not updated \
                  — unsupported format (inline table required). \

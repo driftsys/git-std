@@ -40,7 +40,12 @@ pub(super) fn validate(root: &Path, expected: &str, is_monorepo: bool) -> Result
                 }
                 vec![own, shared]
             }
-            "pyproject.toml" => vec![document.get("project").and_then(|v| v.get("version"))],
+            // The bump writes the version of Poetry only if the project has none.
+            "pyproject.toml" => {
+                let project = document.get("project").and_then(|v| v.get("version"));
+                let poetry = document.get("tool").and_then(|v| v.get("poetry"));
+                vec![project.or_else(|| poetry.and_then(|v| v.get("version")))]
+            }
             _ => vec![document.get("version")],
         };
         for field in fields.into_iter().flatten() {

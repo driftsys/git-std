@@ -90,12 +90,15 @@ const NOTATION: &str = "the built-in update needs the version as `version = \"..
 const INVALID: &str = "it is not a valid TOML file";
 
 fn assert_stopped(repo: &Path, cause: &str) {
+    assert_stopped_with(repo, &format!("cannot write pyproject.toml: {cause}"));
+}
+
+fn assert_stopped_with(repo: &Path, message: &str) {
     let head = git(repo, &["rev-parse", "HEAD"]);
     let output = bump(repo, &[]);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     let text = String::from_utf8(output.stderr).unwrap();
-    let message = format!("cannot write pyproject.toml: {cause}");
-    assert!(text.contains(&message), "{text}");
+    assert!(text.contains(message), "{text}");
     assert_eq!(git(repo, &["rev-parse", "HEAD"]), head);
     assert_eq!(git(repo, &["tag"]), "a@1.0.0\nv1.0.0\n");
 }
@@ -170,7 +173,8 @@ fn a_file_that_cannot_be_read_stops_the_bump() {
         &["commit", "--all", "--quiet", "-m", "feat: name"],
     );
 
-    assert_stopped(repo.path(), INVALID);
+    let cause = "stream did not contain valid UTF-8";
+    assert_stopped_with(repo.path(), &format!("cannot read pyproject.toml: {cause}"));
 }
 
 #[test]

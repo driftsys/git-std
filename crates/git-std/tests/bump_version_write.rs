@@ -307,41 +307,6 @@ fn files_after_the_failure_do_not_change_and_files_before_it_stay_changed() {
     assert_eq!(read("last.txt"), content);
 }
 
-/// These files give only a warning if the bump cannot read them.
-#[test]
-fn a_version_file_that_cannot_be_read_gives_a_warning() {
-    let config = "[[version_files]]\npath = \"app.txt\"\nregex = 'app (\\S+)'\n";
-    let root = "[workspace]\nmembers = [\"crates/*\"]\n";
-    for (files, file) in [
-        (vec![("VERSION", "1.0.0\n")], "VERSION"),
-        (
-            vec![(".git-std.toml", config), ("app.txt", "app 1.0.0\n")],
-            "app.txt",
-        ),
-        (
-            vec![
-                ("Cargo.toml", root),
-                ("crates/a/Cargo.toml", CARGO_A),
-                ("crates/b/Cargo.toml", CARGO_B),
-            ],
-            "crates/b/Cargo.toml",
-        ),
-    ] {
-        let repo = repository(&files);
-        let content = [&b"\xff\xfe "[..], files.last().unwrap().1.as_bytes()].concat();
-        std::fs::write(repo.path().join(file), content).unwrap();
-        git(repo.path(), &["commit", "--quiet", "-am", "chore: change"]);
-
-        let output = bump(repo.path(), &[]);
-
-        assert!(output.status.success(), "{file}: {output:?}");
-        let text = String::from_utf8(output.stderr).unwrap();
-        let is_named = |line: &str| line.starts_with("warning: ") && line.contains(file);
-        assert!(text.lines().any(is_named), "{file}: {text}");
-        assert!(git(repo.path(), &["tag"]).contains("v1.1.0"));
-    }
-}
-
 #[test]
 fn members_that_get_no_new_version() {
     let root = "[workspace]\nmembers = [\"crates/*\"]\n";

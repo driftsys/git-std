@@ -3,6 +3,7 @@ use super::{
     types::{PlannedTag, TagOptions, TagPlan, refuse, require},
     versions,
 };
+use crate::cli::bump::written_packages;
 use crate::git::release_refs as git;
 use anyhow::Result;
 use std::{
@@ -134,6 +135,7 @@ pub(super) fn build(root: &Path, options: &TagOptions, plan: &mut TagPlan) -> Re
             format!("package is absent from release: {selected}"),
         )?;
     }
+    let written = written_packages(snapshot.path(), &config);
     let mut names = BTreeSet::new();
     let root_entry = entries.iter().find(|(package, _)| package.is_none());
     let root_version = root_entry.map(|(_, version)| version.clone());
@@ -172,11 +174,12 @@ pub(super) fn build(root: &Path, options: &TagOptions, plan: &mut TagPlan) -> Re
                 snapshot.path(),
                 &version,
                 custom,
+                Some(&written),
                 config.monorepo,
             )?,
         };
         if !config.monorepo {
-            super::cargo_workspace::check(snapshot.path(), &version)?;
+            super::cargo_workspace::check(snapshot.path(), &version, &written)?;
         }
         require(names.insert(name.clone()), "release tag names collide")?;
         require(

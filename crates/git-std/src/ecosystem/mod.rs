@@ -6,33 +6,36 @@
 
 pub mod cmd;
 mod deno;
+mod detected;
 mod file_io;
 mod flutter;
 mod gradle;
 mod lock_sync;
 mod member_deps;
+mod members;
 mod node;
 mod packages;
 mod plain;
 mod project;
 mod python;
+mod readable;
 mod requirements;
 mod rust;
 mod workspace_deps;
 
+pub use detected::dry_run_version_files;
 pub use file_io::VersionFileFailure;
 pub(crate) use lock_sync::{LockSyncs, nested_lock_files, root_ecosystems_used_in};
 pub(crate) use member_deps::CrateVersions;
 pub(crate) use packages::PackageVersions;
-pub(crate) use plain::is_configured as is_plain_file_configured;
+pub(crate) use readable::{check_readable, refuse_links};
 pub(crate) use rust::preview_workspace_manifest;
 pub(crate) use workspace_deps::write_package_dependencies;
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use standard_version::{
-    CustomVersionFile, DetectedFile, RegexVersionFile, UpdateResult, VersionFile,
+    CustomVersionFile, PlainVersionFile, RegexVersionFile, UpdateResult, VersionFile,
 };
 
 use crate::ui;
@@ -148,12 +151,8 @@ pub fn native_write(
             continue;
         }
 
-        let content = match fs::read_to_string(&path) {
-            Ok(c) => c,
-            Err(e) => {
-                ui::warning(&format!("{}: {e}", path.display()));
-                continue;
-            }
+        let Some(content) = file_io::read_candidate(&path, engine)? else {
+            continue;
         };
 
         if !engine.detect(&content) {
@@ -269,13 +268,15 @@ pub fn write_versions(
     custom_files: &[CustomVersionFile],
     packages: &PackageVersions,
 ) -> Result<BumpResult, VersionFileFailure> {
+    // The other updates change the versions that this compares.
+    let plain_directories = plain::directories(root, custom_files, packages);
     let ecosystems = all_ecosystems();
     let mut update_results: Vec<UpdateResult> = Vec::new();
     let mut modified_paths: Vec<PathBuf> = Vec::new();
     let mut lock_ecosystems: Vec<&'static str> = Vec::new();
 
     for eco in &ecosystems {
-        if eco.name() == "plain" && plain::is_configured(custom_files) {
+        if eco.name() == "plain" {
             continue;
         }
         if !eco.detect(root) {
@@ -307,6 +308,16 @@ pub fn write_versions(
         lock_ecosystems.push(eco.name());
     }
 
+    // The workspace members can have a `VERSION` file too.
+    for dir in plain_directories {
+        if let WriteOutcome::Fallback { results } =
+            native_write(&dir, &PlainVersionFile, new_version)?
+        {
+            modified_paths.extend(results.iter().map(|result| result.path.clone()));
+            update_results.extend(results);
+        }
+    }
+
     let custom_count_before = update_results.len();
 
     // Process custom [[version_files]] via regex engine.
@@ -334,83 +345,6 @@ pub fn write_versions(
         modified_paths,
         lock_ecosystems,
     })
-}
-
-/// Detect version files through the ecosystem layer (read-only).
-///
-/// Uses each ecosystem's `detect()` gate and `version_file_engine()` to
-/// find version files, mirroring the detection that [`write_versions`] would
-/// perform. Custom `[[version_files]]` are appended via the regex engine.
-pub fn dry_run_version_files(root: &Path, custom_files: &[CustomVersionFile]) -> Vec<DetectedFile> {
-    let ecosystems = all_ecosystems();
-    let mut results: Vec<DetectedFile> = Vec::new();
-
-    for eco in &ecosystems {
-        if eco.name() == "plain" && plain::is_configured(custom_files) {
-            continue;
-        }
-        if !eco.detect(root) {
-            continue;
-        }
-        let Some(engine) = eco.version_file_engine() else {
-            continue;
-        };
-        for filename in engine.filenames() {
-            let path = root.join(filename);
-            if !path.exists() {
-                continue;
-            }
-            let content = match fs::read_to_string(&path) {
-                Ok(c) => c,
-                Err(_) => continue,
-            };
-            if !engine.detect(&content) {
-                continue;
-            }
-            let Some(old_version) = engine.read_version(&content) else {
-                continue;
-            };
-            results.push(DetectedFile {
-                path,
-                name: engine.name().to_string(),
-                old_version,
-            });
-        }
-        if eco.name() == "rust" {
-            results.extend(rust::detect_workspace_manifests(root));
-        }
-    }
-
-    // Append custom [[version_files]] via regex engine.
-    for cf in custom_files {
-        let engine = match RegexVersionFile::new(cf) {
-            Ok(e) => e,
-            Err(_) => continue,
-        };
-        let path = root.join(engine.path());
-        if !path.exists() {
-            continue;
-        }
-        let content = match fs::read_to_string(&path) {
-            Ok(c) => c,
-            Err(_) => continue,
-        };
-        if !engine.detect(&content) {
-            continue;
-        }
-        let Some(old_version) = engine.read_version(&content) else {
-            continue;
-        };
-        results.push(DetectedFile {
-            path,
-            name: engine.name(),
-            old_version,
-        });
-    }
-
-    results.sort_by(|left, right| left.path.cmp(&right.path));
-    results.dedup_by(|left, right| left.path == right.path);
-    results
 }
 
 /// Return lock file names that would be synced during a real bump.
@@ -459,12 +393,9 @@ fn process_custom_files(
             continue;
         }
 
-        let content = match fs::read_to_string(&path) {
-            Ok(c) => c,
-            Err(e) => {
-                ui::warning(&format!("{}: {e}", path.display()));
-                continue;
-            }
+        let Some(content) = readable::read_custom(&path, cf)? else {
+            ui::warning(&format!("{}: not a text file", path.display()));
+            continue;
         };
 
         if !engine.detect(&content) {

@@ -517,13 +517,16 @@ error, such as an option that is not valid or a failed commit. With `--format
 json`, a failed lifecycle hook gives `2`. With `--stable`, most errors before
 the version bump of the original branch give `1`. A version file or changelog
 that cannot be written stops the bump before the release commit and the tag.
-Files that were written before the failure stay changed. If the bump must update
-a changelog that it cannot read, it stops before it changes any file, also with
-`--dry-run`. With `--stable`, this applies to `.git-std.toml` too. If a
+Files that were written before the failure stay changed. If the bump cannot read
+a version file of the project or of a package, or a changelog that it must
+update, it stops before it changes any file, also with `--dry-run`. With
+`--stable`, this applies to `.git-std.toml` too. A version file that is not
+valid UTF-8 and has no version is skipped, except a `VERSION` file, the
+`Cargo.toml` of a workspace, and `pyproject.toml` next to a `poetry.lock`. If a
 `pre-bump` or `post-version` hook makes the changelog unreadable, the bump stops
-before the release commit. A lock file that cannot
-be updated gives only a warning. Failures have the same exit codes and
-diagnostic codes in monorepo mode.
+before the release commit. A lock file that cannot be updated gives only a
+warning. Failures have the same exit codes and diagnostic codes in monorepo
+mode.
 
 **Push:** with `--push`, the remote gets the branch and the tags, or nothing. If
 the remote rejects one of them, or does not support atomic pushes, the bump ends
@@ -572,14 +575,19 @@ finds the binary crate member. Additional files can
 be declared via `[[version_files]]` in
 `.git-std.toml` (see §2.3.2).
 
-**Stable branch:** `--stable` creates the branch with a release commit that sets
-the global `scheme = "patch"` in `.git-std.toml`. A package with its own scheme
-gets `patch` too, except a package with `calver`, which keeps it. A configuration
-that is not valid TOML stops the command before it creates the branch. The
-configuration of the original branch does not change. Without a checked-out
-branch, the command stops with exit code `1` before any change. It does not push
-the new branch, also with `--push`, but prints a command that does. The command
-uses the remote of `--push`, or else the one for the original branch.
+**Stable branch:** `--stable` creates the branch with a release commit that
+sets the global `scheme = "patch"` in `.git-std.toml`. A package with its own
+scheme gets `patch` too, except a package with `calver`, which keeps it. A
+configuration that is not valid TOML stops the command before it creates the
+branch. The configuration of the original branch does not change. In a
+monorepo, the new version of the original branch is the version of the root.
+All members of a Cargo workspace get it too, also the packages, except the ones
+with `publish = false` and their own version. The bump uses the `version_files`
+of the root, not those of the packages. A `VERSION` file that a package lists
+there does not change. Without a checked-out branch, the command stops with
+exit code `1` before any change. It does not push the new branch, also with
+`--push`, but prints a command that does. The command uses the remote of
+`--push`, or else the one for the original branch.
 
 **Calver support:** when `scheme = "calver"`, date-based
 segments are computed from the current date. Default
@@ -628,11 +636,40 @@ contains a recognisable version field, update it. If
 the file exists but has no version field (e.g. a
 `package.json` without `"version"`), skip silently.
 Never create files that don't already exist. If there
-is more than one of these files, for example a `VERSION`
-file next to a `Cargo.toml`, all get the new version. A
-`VERSION` file that Git ignores does not count. If the
-project or the package lists the file in its
-`version_files`, only that entry updates it.
+is more than one of these files, for example a
+`VERSION` file next to a `Cargo.toml`, all get the new
+version. A `VERSION` file that Git ignores does not
+count.
+
+In a Cargo workspace, a `VERSION` file next to the
+manifest of a member follows the version of its crate.
+If it has the version of the crate, and the bump
+changes that version, the file gets the new version
+too. A file with another version stays as it is. This
+rule is not for a member that is a package of the
+monorepo, whose file always gets the version of the
+package (except with `--stable`), and not for a crate
+whose version an entry of a package updates. A file
+outside the repository, in a submodule, or behind a
+link to a directory does not change. Any other version
+file of a member must be listed in `version_files`.
+
+If the project or a package lists a `VERSION` file in
+its `version_files`, and the pattern matches its
+content, only that entry updates it, also if the
+release does not contain the package. If the pattern
+does not match, the bump gives a warning (not with
+`--dry-run`) and treats the file as if it was not
+listed.
+
+A symbolic link in place of a version file that the
+bump would update stops the bump before it changes any
+file, because the release would not contain the new
+version. A link in place of a `VERSION` file is no
+problem if the bump of the same project or package
+updates the target: then the link stays as it is. But a
+link that an entry in `version_files` would update
+always stops the bump.
 
 **Engine details:**
 
@@ -800,9 +837,14 @@ version bump.
   These rules for dependencies also hold without monorepo mode, if the
   repository root has a `Cargo.toml`.
 
-A package with `path = "."` shares its manifest with the root, so the rules
-about the version of a manifest do not hold for that one. The rules about
-dependencies do.
+A package with `path = "."` shares its manifest with the root, but has its own
+version and tag. One manifest cannot have both versions, so it gets the version
+of the root, which the bump writes last. For example, a release with the tags
+`rootpkg@3.0.1` and `v1.0.1` has a `Cargo.toml` with 1.0.1. If the root gets no
+new version, the manifest gets the version of the package. Such a package is
+useful for a separate tag. If its manifest must have the version of its tag,
+move the package to its own directory. The rules about dependencies hold for it
+too.
 
 **Lock files:** they are synced after the version files of all packages and of
 the root are written. A lock file in the repository root is synced if a package
@@ -2115,21 +2157,23 @@ or calver scheme. Duplicate entries and unknown release packages are refused.
 Every discovered authoritative version source and every explicitly configured
 custom capture must agree with the release entry, with the exceptions for
 monorepo mode below. Cargo workspace inheritance is resolved inside the target
-snapshot. For a non-monorepo Cargo workspace,
-an explicitly unpublished member (`publish = false`) with its own string version
-is validated against that independent version, not the root release version.
-Its manifest must remain valid, and its other version sources must agree with
-its own version. Inherited versions and publishable members still use the root
-release version. Explicit monorepo release entries and configured custom
-captures remain authoritative even for unpublished members. When Cargo workspace
-members are absent or empty, existing Node, Deno and plain-directory discovery
-still supplies release authorities. Dependency pins
-and generated version
-codes are not independent version authorities. Subject-only authority is
-allowed when no version sources are discovered and none is explicitly required;
-the result reports that basis. A missing configured source, malformed manifest,
-wrong version type, unreadable version or mismatch refuses the plan. A changelog
-is not required because bump supports `--skip-changelog`.
+snapshot. For a non-monorepo Cargo workspace, an explicitly unpublished member
+(`publish = false`) with its own string version is validated against that
+independent version, not the root release version. Its manifest must remain
+valid, and its other version sources must agree with its own version. The
+`VERSION` file of a Cargo workspace member that is not a package is not
+checked, unless an entry in `version_files` lists it, because a bump leaves a
+file with another version as it is. Inherited versions and publishable members
+still use the root release version. Explicit monorepo release entries and
+configured custom captures remain authoritative even for unpublished members.
+When Cargo workspace members are absent or empty, existing Node, Deno and
+plain-directory discovery still supplies release authorities. Dependency pins
+and generated version codes are not independent version authorities.
+Subject-only authority is allowed when no version sources are discovered and
+none is explicitly required; the result reports that basis. A missing
+configured source, malformed manifest, wrong version type, unreadable version
+or mismatch refuses the plan. A changelog is not required because bump supports
+`--skip-changelog`.
 
 In monorepo mode, `git std bump` does not write the version of a package into all
 files that the package uses:
@@ -2145,6 +2189,8 @@ files that the package uses:
 - If the release has no root version, all files of a package with `path = "."` must
   have the version of the package. This includes `[workspace.package].version`,
   unless the root manifest also has a `[package]` with its own version.
+- The files of a workspace member that is not a package are not checked, except
+  the ones that `version_files` lists.
 
 If no file is checked for a package, the result reports subject-only authority.
 

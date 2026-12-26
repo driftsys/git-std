@@ -5,8 +5,8 @@ use crate::git;
 use crate::ui;
 
 use super::apply::finalize_bump;
-use super::current_version::{latest_release, project_version};
-use super::error::{read_changelog, refuse_existing_tag};
+use super::current_version::{latest_release, project_version, refuse_project_links};
+use super::error::{read_changelog, refuse_existing_tag, version_file_failure};
 use super::push::{
     needs_push_command, print_planned_push, push_command, refuse_submodule_only_push,
 };
@@ -103,6 +103,9 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
     let tag_name = format!("{tag_prefix}{new_version}");
     if let Err(code) = refuse_existing_tag(dir, opts, [tag_name.as_str()]) {
         return code;
+    }
+    if let Err(failure) = refuse_project_links(&workdir, config) {
+        return version_file_failure(opts, &workdir, &failure);
     }
     if !opts.skip_changelog
         && let Err(code) = read_changelog(opts, &workdir, &workdir.join("CHANGELOG.md"))

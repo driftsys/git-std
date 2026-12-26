@@ -3,11 +3,12 @@ use super::{
     types::{refuse, require},
     versions,
 };
+use crate::ecosystem::PackageVersions;
 use anyhow::Result;
 use std::path::Path;
 
 /// Validate each Cargo member without relying on tolerant package discovery.
-pub(super) fn check(root: &Path, release_version: &str) -> Result<()> {
+pub(super) fn check(root: &Path, release_version: &str, packages: &PackageVersions) -> Result<()> {
     let path = root.join("Cargo.toml");
     if !path.exists() {
         return Ok(());
@@ -17,13 +18,13 @@ pub(super) fn check(root: &Path, release_version: &str) -> Result<()> {
         return Ok(());
     };
     let Some(members) = workspace.get("members") else {
-        return check_fallback(root, release_version);
+        return check_fallback(root, release_version, packages);
     };
     let members = members
         .as_array()
         .ok_or_else(|| refuse("Cargo workspace members must be an array"))?;
     if members.is_empty() {
-        return check_fallback(root, release_version);
+        return check_fallback(root, release_version, packages);
     }
     for member in members {
         let pattern = member
@@ -44,7 +45,7 @@ pub(super) fn check(root: &Path, release_version: &str) -> Result<()> {
             let directory = path
                 .parent()
                 .ok_or_else(|| refuse("Cargo member has no directory"))?;
-            versions::check(directory, root, expected, &[], false)?;
+            versions::check(directory, root, expected, &[], None, false)?;
             found = true;
         }
         require(found, "missing Cargo workspace member manifest")?;
@@ -53,10 +54,17 @@ pub(super) fn check(root: &Path, release_version: &str) -> Result<()> {
 }
 
 // Preserve the established non-Cargo authority checks for hybrid workspaces.
-fn check_fallback(root: &Path, release_version: &str) -> Result<()> {
+fn check_fallback(root: &Path, release_version: &str, packages: &PackageVersions) -> Result<()> {
     for member in crate::config::discover_packages(root) {
         configured_path(&member.path)?;
-        versions::check(&root.join(member.path), root, release_version, &[], false)?;
+        versions::check(
+            &root.join(member.path),
+            root,
+            release_version,
+            &[],
+            Some(packages),
+            false,
+        )?;
     }
     Ok(())
 }
