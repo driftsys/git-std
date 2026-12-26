@@ -60,6 +60,11 @@ fn repository(files: &[(&str, &str)]) -> tempfile::TempDir {
 /// Run the bump. Returns its standard output, and a line `<tool> <directory> <command>`
 /// for each call.
 fn bump(repo: &Path, args: &[&str]) -> (String, String) {
+    let (output, calls) = bump_output(repo, args);
+    (String::from_utf8(output.stdout).unwrap(), calls)
+}
+
+fn bump_output(repo: &Path, args: &[&str]) -> (std::process::Output, String) {
     let tools = tempfile::tempdir().unwrap();
     let log = tools.path().join("log");
     for tool in ["npm", "yarn", "pnpm"] {
@@ -86,7 +91,7 @@ fn bump(repo: &Path, args: &[&str]) -> (String, String) {
         .unwrap();
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let calls = std::fs::read_to_string(log).unwrap_or_default();
-    (String::from_utf8(output.stdout).unwrap(), calls)
+    (output, calls)
 }
 
 /// Release `a` in a workspace with the lock files `locks`. Returns the calls of the
@@ -238,5 +243,65 @@ fn the_plan_has_the_lock_file_of_the_package_manager() {
         let (result, _) = bump(repo.path(), &["--format", "json"]);
         let result: serde_json::Value = serde_json::from_str(&result).unwrap();
         assert_eq!(result["synced_locks"], serde_json::json!([locks[0]]));
+    }
+}
+
+/// npm, yarn and pnpm accept these files, so the built-in update must write them.
+#[test]
+fn the_built_in_update_writes_each_file_that_a_package_manager_accepts() {
+    let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+    for value in ["\"\\ud800\"", "1e999", &deep, "\"x\""] {
+        for mark in ["", "\u{feff}"] {
+            let content = format!("{mark}{{\"x\": {value}, \"version\": \"3.0.0\"}}\n");
+            for lock in ["package-lock.json", "yarn.lock", "pnpm-lock.yaml"] {
+                let repo = repository(&[("package.json", &content), (lock, "{}\n")]);
+                bump(repo.path(), &[]);
+                let released = git(repo.path(), &["show", "HEAD:package.json"]);
+                assert_eq!(released, content.replace("3.0.0", "3.1.0"), "{lock}");
+            }
+        }
+    }
+}
+
+/// Only Git is in the search path.
+#[test]
+fn a_missing_tool_is_reported_as_not_available() {
+    let path = std::env::var_os("PATH").unwrap();
+    let mut programs = std::env::split_paths(&path).map(|dir| dir.join("git"));
+    let program = programs.find(|program| program.is_file()).unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let file = tools.path().join("git");
+    let script = format!("#!/bin/sh\nexec '{}' \"$@\"\n", program.display());
+    std::fs::write(&file, script).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for (tool, lock) in [("npm", "package-lock.json"), ("yarn", "yarn.lock")] {
+        let repo = repository(&[("package.json", ROOT), (lock, "{}\n")]);
+        let output = Command::cargo_bin("git-std")
+            .unwrap()
+            .arg("bump")
+            .env("PATH", tools.path())
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .current_dir(repo.path())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let error = String::from_utf8(output.stderr).unwrap();
+        let message =
+            format!("{tool} version not available \u{2014} using built-in version update");
+        assert!(error.contains(&message), "{error}");
+        let released = git(repo.path(), &["show", "HEAD:package.json"]);
+        assert_eq!(released, ROOT.replace("3.0.0", "3.1.0"));
+    }
+}
+
+#[test]
+fn a_tool_that_fails_is_not_reported_as_missing() {
+    for (tool, lock) in [("npm", "package-lock.json"), ("yarn", "yarn.lock")] {
+        let repo = repository(&[("package.json", ROOT), (lock, "{}\n")]);
+        let (output, _) = bump_output(repo.path(), &[]);
+        let error = String::from_utf8(output.stderr).unwrap();
+        let message = format!("{tool} version failed \u{2014} using built-in version update");
+        assert!(error.contains(&message), "{error}");
     }
 }

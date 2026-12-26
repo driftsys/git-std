@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use standard_version::{PyprojectVersionFile, VersionFile};
 
+use super::syntax::is_ignored;
 use super::{
     Ecosystem, SyncOutcome, VersionFileFailure, WriteOutcome, cmd, native_write, try_sync,
 };
@@ -114,7 +115,7 @@ pub(super) fn check_poetry_version(
             let has_version = tables.any(|table| table.get("version").is_some());
             has_version && (poetry.is_some() || root.join("poetry.lock").exists())
         }
-        None => root.join("poetry.lock").exists(),
+        None => root.join("poetry.lock").exists() && !is_ignored(&path),
     };
     if is_stale {
         let cause = if manifest.is_some() {

@@ -2,20 +2,21 @@
 
 use std::path::Path;
 
-use standard_version::{CargoVersionFile, CustomVersionFile, RegexVersionFile};
+use standard_version::{CargoVersionFile, CustomVersionFile, DetectedFile, RegexVersionFile};
 
 use super::members::member_manifests;
-use super::rust::is_private;
-use super::syntax::check_syntax;
+use super::rust::{is_private, package_field};
+use super::syntax::{check_syntax, is_ignored};
 use super::{
-    PackageVersions, TrackedNames, VersionFileFailure, all_ecosystems, dry_run_version_files,
-    file_io, plain,
+    PackageVersions, TrackedNames, VersionFileFailure, all_ecosystems, built_in_version,
+    dry_run_version_files, file_io, plain,
 };
 
 /// Check that no file in which the bump of `root` writes the version is a symbolic
 /// link, or is behind one in `repository`, and that Git tracks no file of an entry only
 /// with another case. The bump does not write the manifest of another package. Also
-/// check that the TOML and JSON files of the built-in updates are valid.
+/// check that the TOML and JSON files that the built-in updates, npm, yarn or poetry
+/// write are valid.
 pub(crate) fn check_release_paths(
     repository: &Path,
     root: &Path,
@@ -24,8 +25,8 @@ pub(crate) fn check_release_paths(
     tracked: &TrackedNames,
 ) -> Result<(), VersionFileFailure> {
     for file in dry_run_version_files(root, custom_files, packages) {
-        // #771: only the version of a dependency can change in this manifest.
-        if file.old_version.is_empty() {
+        // #771: only the version of a dependency can change in this Cargo manifest.
+        if file.old_version.is_empty() && file.path.ends_with("Cargo.toml") {
             continue;
         }
         let dir = file.path.parent().unwrap_or(root);
@@ -42,7 +43,25 @@ pub(crate) fn check_release_paths(
             tracked.refuse_other_case(root, &path)?;
         }
     }
-    check_syntax(root, packages)
+    check_syntax(root, custom_files, packages)
+}
+
+/// Check that each of `files`, which had a version before the `pre-bump` hook, still has
+/// one. The hook can remove a file, or let a crate inherit its version.
+pub(crate) fn check_versions_kept(files: &[DetectedFile]) -> Result<(), VersionFileFailure> {
+    for file in files.iter().filter(|file| !file.old_version.is_empty()) {
+        let Ok(content) = std::fs::read_to_string(&file.path) else {
+            continue;
+        };
+        if built_in_version(&file.path, &content).is_none()
+            && package_field(&content, "version").is_none()
+            && !is_ignored(&file.path)
+        {
+            let cause = "the pre-bump hook removed its version";
+            return Err(VersionFileFailure::other(file.path.clone(), cause));
+        }
+    }
+    Ok(())
 }
 
 /// Whether the pattern of `file` finds a version in `path`.

@@ -1,5 +1,6 @@
 use super::types::{refuse, require};
 use anyhow::Result;
+use standard_version::json::{PackageJsonError, json_version_text};
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
@@ -70,7 +71,28 @@ pub(super) fn validate(
             observed.has_version = true;
         }
     }
-    for name in ["package.json", "project.json", "deno.json", "deno.jsonc"] {
+    let path = root.join("package.json");
+    if path.exists() {
+        observed.paths.insert(path.clone());
+        let file = path.strip_prefix(workspace).unwrap_or(&path).display();
+        let content = std::fs::read_to_string(&path)?;
+        let version = json_version_text(&content).map_err(|e| {
+            refuse(match e {
+                PackageJsonError::NotAnObject => format!("{file} must contain an object"),
+                e => format!("invalid {file}: {e}"),
+            })
+        })?;
+        if let Some(version) = version {
+            let version: String = serde_json::from_str(version)
+                .map_err(|_| refuse(format!("version in {file} must be a string")))?;
+            require(
+                version == expected,
+                format!("version mismatch in {file}: expected {expected}, found {version}"),
+            )?;
+            observed.has_version = true;
+        }
+    }
+    for name in ["project.json", "deno.json", "deno.jsonc"] {
         let path = root.join(name);
         if !path.exists() {
             continue;
@@ -78,27 +100,24 @@ pub(super) fn validate(
         observed.paths.insert(path.clone());
         let file = path.strip_prefix(workspace).unwrap_or(&path).display();
         let content = std::fs::read_to_string(&path)?;
-        let document: serde_json::Value = if name == "package.json" {
-            serde_json::from_str(&content).map_err(|e| refuse(format!("invalid {file}: {e}")))?
-        } else {
-            // The bump keeps a byte order mark, which the parser does not accept.
-            jsonc_parser::parse_to_serde_value(
-                content.strip_prefix('\u{feff}').unwrap_or(&content),
-                &jsonc_parser::ParseOptions {
-                    allow_comments: true,
-                    allow_trailing_commas: true,
-                    allow_loose_object_property_names: false,
-                    allow_missing_commas: false,
-                    allow_single_quoted_strings: false,
-                    allow_hexadecimal_numbers: false,
-                    allow_unary_plus_numbers: false,
-                    allow_bare_decimal_point_numbers: false,
-                    allow_non_finite_numbers: false,
-                    allow_extended_string_escapes: false,
-                },
-            )
-            .map_err(|e| refuse(format!("invalid {file}: {e}")))?
-        };
+        // The bump keeps a byte order mark, which the parser does not accept.
+        let content = content.strip_prefix('\u{feff}').unwrap_or(&content);
+        let document: serde_json::Value = jsonc_parser::parse_to_serde_value(
+            content,
+            &jsonc_parser::ParseOptions {
+                allow_comments: true,
+                allow_trailing_commas: true,
+                allow_loose_object_property_names: false,
+                allow_missing_commas: false,
+                allow_single_quoted_strings: false,
+                allow_hexadecimal_numbers: false,
+                allow_unary_plus_numbers: false,
+                allow_bare_decimal_point_numbers: false,
+                allow_non_finite_numbers: false,
+                allow_extended_string_escapes: false,
+            },
+        )
+        .map_err(|e| refuse(format!("invalid {file}: {e}")))?;
         require(
             document.is_object(),
             format!("{file} must contain an object"),

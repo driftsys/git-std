@@ -103,3 +103,61 @@ pub fn assert_exact_hash(repo: &Path, plan: &[u8], file: &str) {
     let planned = effect["after_sha256"].as_str().unwrap();
     assert!(planned.ends_with(&hash), "{effect}");
 }
+
+/// Each form of the bump stops because `file` is not valid, and changes nothing.
+pub fn assert_stops(repo: &Path, file: &str) {
+    let format = if file.ends_with(".toml") {
+        "TOML"
+    } else {
+        "JSON"
+    };
+    let message = format!("cannot write {file}: it is not a valid {format} file");
+    assert_stops_with(repo, file, "GITSTD-IO-WRITE", &message);
+}
+
+/// `--stable` writes a file of a package only if a Cargo workspace of the root lists it.
+pub fn assert_stops_without_stable(repo: &Path, file: &str) {
+    let refs = git(repo, &["for-each-ref"]);
+    for args in [&["bump"][..], &["bump", "--dry-run"]] {
+        let output = std_command(repo, args);
+        assert_eq!(output.status.code(), Some(2), "{file} {args:?}: {output:?}");
+        let error = with_slashes(&text(&output.stderr));
+        assert!(error.contains(&format!("cannot write {file}: ")), "{error}");
+    }
+    assert_eq!(git(repo, &["status", "--porcelain"]), "");
+    assert_eq!(git(repo, &["for-each-ref"]), refs);
+}
+
+/// Each form of the bump stops with the diagnostic `code` and `expected`.
+pub fn assert_stops_with(repo: &Path, file: &str, code: &str, expected: &str) {
+    let state = || {
+        let log = git(repo, &["log", "--all", "--format=%H %D"]);
+        log + &git(repo, &["status", "--porcelain"])
+    };
+    let before = state();
+    for args in [
+        &["bump"][..],
+        &["bump", "--dry-run"],
+        &["bump", "--stable"],
+        &["bump", "--stable", "--dry-run"],
+    ] {
+        let output = std_command(repo, args);
+        assert_eq!(output.status.code(), Some(2), "{file} {args:?}: {output:?}");
+        let error = with_slashes(&text(&output.stderr));
+        assert!(error.contains(expected), "{args:?}: {error}");
+        assert_eq!(state(), before, "{file} {args:?}");
+    }
+    for args in [
+        &["bump", "--format", "json"][..],
+        &["bump", "--dry-run", "--format", "json"],
+    ] {
+        let output = std_command(repo, args);
+        assert_eq!(output.status.code(), Some(2), "{file} {args:?}: {output:?}");
+        let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let diagnostic = &document["diagnostics"][0];
+        assert_eq!(diagnostic["code"], code, "{document}");
+        let message = with_slashes(diagnostic["message"].as_str().unwrap());
+        assert_eq!(message, expected, "{document}");
+        assert_eq!(state(), before, "{file} {args:?}");
+    }
+}

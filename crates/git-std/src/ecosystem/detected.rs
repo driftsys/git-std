@@ -102,3 +102,13 @@ pub fn dry_run_version_files(
     results.dedup_by(|left, right| left.path == right.path);
     results
 }
+
+/// The version in the `content` of the file `path`, as the built-in update for a file
+/// with this name reads it.
+pub(crate) fn built_in_version(path: &Path, content: &str) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    let ecosystems = all_ecosystems();
+    let engines = ecosystems.iter().flat_map(|eco| eco.version_file_engines());
+    let mut engines = engines.filter(|engine| engine.filenames().contains(&name));
+    engines.find_map(|engine| engine.read_version(content))
+}
