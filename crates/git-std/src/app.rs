@@ -34,7 +34,7 @@ pub enum ColorWhen {
 
 /// Standard git workflow — commits, versioning, hooks.
 #[derive(Parser)]
-#[command(name = "git-std", about)]
+#[command(name = "git-std", about, version)]
 pub struct Cli {
     /// When to use coloured output.
     #[arg(long, global = true, default_value = "auto")]
@@ -233,7 +233,7 @@ pub enum Command {
     },
     /// Scaffold hooks, bootstrap script, and README section in one step.
     Init {
-        /// Overwrite existing files.
+        /// Overwrite existing files and hook scripts.
         #[arg(long)]
         force: bool,
         /// Only create a missing .git-std.toml; keep hooks and scripts.

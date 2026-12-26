@@ -37,8 +37,10 @@ use crate::{git, ui};
 pub(crate) const LIFECYCLE_HOOKS: &[&str] =
     &["pre-bump", "post-version", "post-changelog", "post-bump"];
 
-/// `sh -c` with the environment that git-std got, except `GIT_DIR` in a
-/// subdirectory (see [`git::restore_git_dir`]).
+/// `sh -c` with the environment that git-std got, with two exceptions. In a
+/// subdirectory of a linked worktree, `GIT_DIR` can be removed (see
+/// [`git::restore_git_dir`]). If git-std did not start in the root that
+/// `GIT_WORK_TREE` names, this variable and `GIT_DIR` are absolute.
 fn shell() -> Command {
     let mut command = Command::new("sh");
     git::restore_git_dir(&mut command);

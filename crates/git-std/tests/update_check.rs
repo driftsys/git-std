@@ -2,6 +2,8 @@ use assert_cmd::Command;
 use predicates::prelude::PredicateBooleanExt;
 use tempfile::TempDir;
 
+/// Windows finds its own `curl.exe` before the search in `PATH`.
+#[cfg(unix)]
 #[test]
 fn update_check_bg_exits_cleanly() {
     let config_dir = TempDir::new().unwrap();
@@ -9,6 +11,8 @@ fn update_check_bg_exits_cleanly() {
         .unwrap()
         .arg("--update-check-bg")
         .env("XDG_CONFIG_HOME", config_dir.path())
+        // Without `curl`, so that the test does not reach the network.
+        .env("PATH", config_dir.path())
         .timeout(std::time::Duration::from_secs(15))
         .assert()
         .success();

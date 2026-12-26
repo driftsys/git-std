@@ -119,16 +119,16 @@ pub(crate) fn install_at(root: &Path) -> i32 {
     let active = hooks.join("pre-push");
     let disabled = hooks.join("pre-push.off");
     let expected = generate_shim("pre-push");
-    let shim = if active.exists() {
+    let shim = if active.symlink_metadata().is_ok() {
         &active
-    } else if disabled.exists() {
+    } else if disabled.symlink_metadata().is_ok() {
         &disabled
     } else {
         ui::error("pre-push hook not found — run 'git std init' first");
         return 1;
     };
     match std::fs::read_to_string(shim) {
-        Ok(content) if content == expected => {}
+        Ok(content) if content == expected && !shim.is_symlink() => {}
         Ok(_) => {
             ui::error("pre-push hook is custom — configure LFS in that hook manually");
             return 1;

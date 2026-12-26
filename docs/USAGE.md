@@ -14,6 +14,11 @@ git std <command> [options]
 | `--completions <shell>` | Generate shell completions to stdout |
 | `--update`              | Update git-std to the latest release |
 
+`--color` and `--help` can also stand after a command. The other options count
+only before it: `git std lint --version` is a usage error with exit code `2`. A
+text after `--` is never an option, so `git std lint -- "$TITLE"` also checks a
+title such as `--version`.
+
 ## `git std lint`
 
 Validate commit messages against the
@@ -283,7 +288,7 @@ Consolidates hook setup and bootstrap scaffolding for maintainers.
 
 ```bash
 git std init              # scaffold everything interactively
-git std init --force      # overwrite existing files
+git std init --force      # overwrite existing files and hook scripts
 git std init --refresh    # only create a missing .git-std.toml
 ```
 
@@ -292,16 +297,37 @@ git std init --refresh    # only create a missing .git-std.toml
 1. Creates `.githooks/` directory.
 2. Sets `core.hooksPath` to `.githooks`.
 3. Writes `.hooks` templates (`pre-commit`, `commit-msg`, `pre-push`, etc.).
-4. Prompts which hooks to enable, writes shims.
+4. Prompts which hooks to enable, writes shims. A hook script that is not a
+   git-std shim stays as it is, and a warning names it. With `--force`, it is
+   replaced, also if Git does not track it.
 5. Generates `./bootstrap` script.
 6. Generates `.githooks/bootstrap.hooks`.
 7. Creates `.git-std.toml` with taplo schema directive. An existing file
    stays as it is, except with `--force`, which replaces it. Without `--force`,
    and with `--refresh`, a file that cannot be read as UTF-8 text stops `init`
    before it changes anything.
-8. Appends post-clone section to `README.md` and `AGENTS.md` (if found).
-9. Stages all created files, and an existing `.git-std.toml` that is untracked
-   and not ignored.
+8. Appends post-clone section to `README.md` and `AGENTS.md` (if found under
+   exactly these names, and not a link).
+9. Stages the files that this run created, changed or removed, and in each run a
+   `.git-std.toml` that is untracked and not ignored. With the active shim of a
+   hook, it stages also the `.hooks` file of this hook if that file is untracked
+   and not ignored. It does not stage your other edits in `.githooks/` or in an
+   unchanged document.
+
+`init` does not write a file through a link. Without `--force`, a link stays as
+it is. With `--force`, a link in the place of a hook script, a `.hooks` file,
+`./bootstrap` or `.git-std.toml` is replaced with a regular file, and its target
+does not change. `README.md`, `AGENTS.md` and the directory `.githooks` stay
+links also with `--force`. If the `.hooks` file of an active shim cannot be
+read, for example because it is a link without a target, a warning names it: the
+hook fails until the file can be read.
+
+A file that Git ignores is written, named and not staged. If a step fails, the
+files that `init` changed before are staged, and the exit code is `1`. If
+`git add` fails, `init` prints `cannot stage files` and the commands that stage
+them, and exits with `1`. The files stay written. Correct the cause and run
+these commands: a second `init` does not stage the files that it leaves
+unchanged.
 
 If LFS rules are detected during interactive setup, `init` offers to configure
 Git LFS and add its pre-push command. Non-interactive setup leaves LFS disabled;
@@ -315,7 +341,7 @@ driftsys/git-std`) — `init` does not scaffold skills.
 
 | Flag        | Description                                                   |
 | ----------- | ------------------------------------------------------------- |
-| `--force`   | Overwrite existing files                                      |
+| `--force`   | Overwrite existing files and hook scripts                     |
 | `--refresh` | Only create a missing `.git-std.toml`; keep hooks and scripts |
 
 **Exit codes:** `0` = success, `1` = error.
@@ -337,8 +363,8 @@ file and shim so contributors receive the integration.
 To disable LFS uploads while keeping other pre-push checks, comment out the
 LFS line. Running `git std lfs install` again restores it. To disable all
 pre-push commands, use `git std hook disable pre-push`. Bootstrap does not
-change these choices. A custom pre-push shell hook needs manual integration;
-the installer will not replace it.
+change these choices. A custom pre-push shell hook, or one that is a link, needs
+manual integration; the installer will not replace it.
 `GIT_STD_SKIP_HOOKS=1` bypasses all managed hook commands, including LFS upload.
 
 ## `git std hook`

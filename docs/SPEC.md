@@ -1749,7 +1749,8 @@ command that project maintainers run once and commit.
 3. Writes `.hooks` templates (pre-commit, commit-msg,
    pre-push, and others).
 4. Prompts which hooks to enable; writes active shims
-   and `.off` shims for the rest.
+   and `.off` shims for the rest. A hook with a script
+   that is not a git-std shim keeps its files (see below).
 5. Generates `./bootstrap` script that installs
    git-std and delegates to `git std bootstrap`.
 6. Generates `.githooks/bootstrap.hooks` template.
@@ -1760,15 +1761,62 @@ command that project maintainers run once and commit.
    a file that cannot be read as UTF-8 text stops
    `init` with exit code `1` before it changes anything.
 8. Appends a post-clone reminder to `AGENTS.md` and
-   `README.md` (idempotent, HTML comment marker).
-9. Stages all created and modified files, and an
-   existing `.git-std.toml` that is untracked and not
-   ignored. A tracked `.git-std.toml` with uncommitted
-   edits is not staged.
+   `README.md` (idempotent, HTML comment marker). A file
+   with another spelling of the name, such as `Readme.md`,
+   and a link stay as they are.
+9. Stages the files that this run created, changed or
+   removed, and in each run a `.git-std.toml` that is
+   untracked and not ignored. With the active shim of a
+   hook, it stages also the `.hooks` file of this hook if
+   that file is untracked and not ignored: without it, the
+   hook fails in a clone. Other edits in
+   `.githooks/`, in a tracked `.git-std.toml` or in a
+   document that already has the section are not staged.
+   A document that `init` changed is staged as a whole,
+   with the edits of the user.
+
+**Hook scripts:** A git-std shim is a regular file that has only comments, empty
+lines and the one command that git-std writes:
+`exec git std hook run <hook> -- "$@"`, or `hooks run` in the first versions. A
+command that differs, for example with a pipe at its end, belongs to the user.
+If `.githooks/<hook>` or `.githooks/<hook>.off` is another file or a link,
+`init` changes neither of the two, prints a warning that names it, and goes on.
+The hook stays as it is. With `--force`, `init` replaces the script, also if Git
+does not track it, and a warning names it.
+
+**Links:** `init` does not write a file through a link. Without `--force`, a
+link stays as it is, also one without a target. With `--force`, `init` replaces
+a link in the place of `.git-std.toml`, `./bootstrap`, a `.hooks` file or a hook
+script with a regular file, prints a warning, and does not change the target.
+`README.md` and `AGENTS.md` stay links also with `--force`. A `.githooks`
+directory that is a link is used as it is, also with `--force`: `init` writes
+the hook files in its target.
+
+**Hook files that cannot be read:** `init` reads the `.hooks` file of each
+active shim. If this fails, for example because the file is a link without a
+target, a warning names the file and the error: the hook fails until the file
+can be read. The hook stays enabled, and the exit code stays `0`.
+
+**Files that are not staged:** `init` writes a file that Git ignores, does not
+stage it, and prints a line that names it. A tracked file is staged, also in a
+directory that Git ignores. If `.githooks` is a link or another repository, such
+as an initialized submodule, Git cannot stage the hook files, and `init` says
+so. The exit code stays `0` in these cases. In a submodule that is not
+initialized, `git add` fails.
+
+**Failures:** If one of the steps 3 to 8 fails, `init` stages the files that it
+changed before, and exits with `1`. If `git add` fails, for example because of
+`.git/index.lock`, `init` and `init --refresh` print `cannot stage files` and
+the commands that stage the files from any directory of the repository, and exit
+with `1`. The files stay written, and a second run does not stage the files that
+it then leaves unchanged.
 
 If LFS declarations are detected during interactive init, the maintainer may
-choose LFS setup. Non-interactive init leaves that choice to an explicit
-`git std lfs install` command.
+choose LFS setup. Non-interactive init leaves that choice to an explicit `git
+std lfs install` command. With LFS setup, `init` stops before it changes
+anything if `.githooks/pre-push.hooks` is a link and `--force` is not given. If
+the active hook `.githooks/pre-push` is a script or a link that stays, the LFS
+setup fails with exit code `1`, and the other files are written and staged.
 
 **Two personas:**
 
@@ -1781,13 +1829,16 @@ choose LFS setup. Non-interactive init leaves that choice to an explicit
 
 | Flag        | Description                                                   |
 | ----------- | ------------------------------------------------------------- |
-| `--force`   | Overwrite existing files                                      |
+| `--force`   | Overwrite existing files and hook scripts                     |
 | `--refresh` | Only create a missing `.git-std.toml`; keep hooks and scripts |
 
 **Exit codes:** `0` success, `1` failure.
 
 A second run keeps the `.hooks` files, the scripts and `.git-std.toml`. It
-writes the shims again, for the hooks that are selected in that run.
+enables and disables the shims for the hooks that are selected in that run. A
+file that already has the content that `init` would write is not written, also
+with `--force`. Of these files, `init` stages only the untracked files that step
+9 names and a script that it made executable.
 
 ### 2.9 `git std lfs install`
 
@@ -1802,7 +1853,8 @@ pre-push shim:
 ```
 
 The command preserves other declarative checks and refuses to replace a custom
-pre-push shell hook. The hook runner forwards Git's remote arguments and an
+pre-push shell hook. A pre-push hook that is a link counts as custom, also if
+its target is a shim. The hook runner forwards Git's remote arguments and an
 independent copy of the ref-update stream to LFS. LFS decides which pushed
 objects need upload; deletion-only pushes are passed to LFS.
 
@@ -1968,6 +2020,15 @@ prints a one-line hint after command output.
 | `--version` / `-V`      | Print git-std version                |
 | `--color <when>`        | `auto` (default), `always`, `never`  |
 | `--completions <shell>` | Generate shell completions to stdout |
+| `--update`              | Update git-std to the latest release |
+
+`--color` and `--help` can also stand after a command. The other options count
+only before it: `git std lint --version` is a usage error with exit code `2`. A
+text after `--` is never an option, so `git std lint -- "$TITLE"` also checks a
+title such as `--version`.
+
+An argument that is not valid Unicode is a usage error too, except the path in
+`git std lint --file`.
 
 #### `--completions <shell>`
 
@@ -2053,10 +2114,14 @@ linked worktree, also in a hook, where Git sets `GIT_DIR` but not
 `GIT_WORK_TREE`. A `GIT_DIR` of another repository stays in effect. If you set
 `GIT_DIR` to the Git directory of the main worktree by hand, also set
 `GIT_WORK_TREE` to the absolute path of the root of the work tree: without it,
-Git and git-std take the current directory as the root of the work tree. `git
-std tag` reads the file from the target commit instead. Outside a work tree,
-commands that do not need a repository, such as `git std lint`, read the file
-in the current directory.
+Git and git-std take the current directory as the root of the work tree, unless
+the repository sets `core.worktree`. With `GIT_WORK_TREE`, a relative path in
+either variable counts from the directory in which git-std starts. If this is
+not the root that `GIT_WORK_TREE` names, the hook commands that git-std runs get
+the absolute paths; in the root, they get the values unchanged. `git std tag`
+reads the file from the target commit instead. Outside a work tree, commands
+that do not need a repository, such as `git std lint`, read the file in the
+current directory.
 
 Paths in the file are relative to the root, except in `packages.version_files`,
 where they are relative to the package. A file path given to `--file` or
