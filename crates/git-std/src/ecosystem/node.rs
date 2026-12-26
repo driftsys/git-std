@@ -33,6 +33,20 @@ fn lock_file_in(dir: &Path) -> Option<(&'static str, Pm)> {
     files.find(|(file, _)| dir.join(file).exists())
 }
 
+/// Whether `dir` has a `package.json` without a version. One that git-std cannot parse
+/// does not count, because npm and yarn can: it can start with a byte order mark.
+pub(super) fn has_manifest_without_version(dir: &Path) -> bool {
+    std::fs::read_to_string(dir.join("package.json")).is_ok_and(|content| {
+        let is_json = serde_json::from_str::<serde_json::Value>(&content).is_ok();
+        is_json && JsonVersionFile.read_version(&content).is_none()
+    })
+}
+
+/// Whether `dir` has the lock file of a Node package manager.
+pub(super) fn has_lock_file(dir: &Path) -> bool {
+    lock_file_in(dir).is_some()
+}
+
 /// The package manager of the nearest lock file, in `root` or above it in the
 /// repository. The lock file of a workspace is in the root of the workspace.
 fn detect_pm(root: &Path) -> Pm {
@@ -61,6 +75,10 @@ impl Ecosystem for Node {
         root: &Path,
         new_version: &str,
     ) -> Result<WriteOutcome, VersionFileFailure> {
+        // npm and yarn would add a version to a manifest without one.
+        if has_manifest_without_version(root) {
+            return Ok(WriteOutcome::NotDetected);
+        }
         match detect_pm(root) {
             Pm::Npm => try_npm_version(root, new_version),
             Pm::Yarn => try_yarn_version(root, new_version),

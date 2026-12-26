@@ -466,8 +466,15 @@ changelog, commit, and tag.
    synced. Missing tools emit a warning but never abort the
    bump. When a custom `[[version_files]]` entry changes,
    the lock files of all ecosystems in the root are synced.
-   The synced files are part of the release commit, except
-   untracked files that Git ignores.
+   The synced files are part of the release commit,
+   except untracked files that Git ignores. If there
+   are both a `uv.lock` and a `poetry.lock`, only
+   `uv.lock` is synced. The plan of a dry run can also
+   name a lock file that the bump does not sync, when
+   the manifest next to it gets no version: for example
+   a `pyproject.toml` or a `deno.json` without a
+   version, or a Cargo workspace without members, next
+   to a `VERSION` file.
 
    | Version file     | Lock file           | Sync command                          |
    | ---------------- | ------------------- | ------------------------------------- |
@@ -504,7 +511,9 @@ changelog, commit, and tag.
     included in the release commit, except the ignored lock
     files of step 8. Commit the resulting index, also including
     outputs explicitly staged by lifecycle hooks. Do not automatically stage
-    extra hook outputs or substitute their unstaged contents.
+    extra hook outputs or substitute their unstaged contents. A release can
+    change no file, for example with `--skip-changelog` in a repository without
+    a version file. Its commit is then empty.
 12. Create annotated tag: `<tag_prefix><version>`.
 
 **Flags:**
@@ -534,13 +543,15 @@ that cannot be written stops the bump before the release commit and the tag.
 Files that were written before the failure stay changed. If the bump cannot read
 a version file of the project or of a package, or a changelog that it must
 update, it stops before it changes any file, also with `--dry-run`. With
-`--stable`, this applies to `.git-std.toml` too. A version file that is not
-valid UTF-8 and has no version is skipped, except a `VERSION` file, the
-`Cargo.toml` of a workspace, and `pyproject.toml` next to a `poetry.lock`. If a
-`pre-bump` or `post-version` hook makes the changelog unreadable, the bump stops
-before the release commit. A lock file that cannot be updated gives only a
-warning. Failures have the same exit codes and diagnostic codes in monorepo
-mode.
+`--stable`, this applies to `.git-std.toml` too. This does not apply to version
+files in a directory that cannot be read: the bump treats them as missing, and
+releases without them. A changelog that it must update in such a directory stops
+it. A version file that is not valid UTF-8 and has no version is skipped, except
+a `VERSION` file, the `Cargo.toml` of a workspace, and `pyproject.toml` next to
+a `poetry.lock`. If a `pre-bump` or `post-version` hook makes the changelog
+unreadable, the bump stops before the release commit. A lock file that cannot be
+updated gives only a warning. Failures have the same exit codes and diagnostic
+codes in monorepo mode.
 
 **Push:** with `--push`, the remote gets the branch and the tags, or nothing. If
 the remote rejects one of them, or does not support atomic pushes, the bump ends
@@ -689,13 +700,14 @@ does not match, the bump gives a warning (not with
 listed.
 
 A symbolic link in place of a version file that the
-bump would update stops the bump before it changes any
-file, because the release would not contain the new
-version. A link in place of a `VERSION` file is no
-problem if the bump of the same project or package
-updates the target: then the link stays as it is. But a
-link that an entry in `version_files` would update
-always stops the bump.
+bump would update, or in place of a directory of such a
+file inside the repository, stops the bump before it
+changes any file, also with `--no-commit`, because the
+release would not contain the new version. A link in
+place of a `VERSION` file is no problem if the bump of
+the same project or package updates the target: then
+the link stays as it is. But a link that an entry in
+`version_files` would update always stops the bump.
 
 **Engine details:**
 
@@ -809,6 +821,13 @@ version bump.
    list replaces the discovery.
 3. Fallback: subdirectories containing version files.
 
+A member of an npm workspace whose `package.json` is not valid UTF-8 or not
+valid JSON, and a Cargo member whose `Cargo.toml` is not valid TOML, are not
+discovered by step 2, and there is no message. Correct such a manifest. A Deno
+member with such a manifest is discovered under the name of its directory. If
+the manifest of a Deno or Cargo member, or of a listed package, is not valid
+UTF-8 and has a version, the bump stops with an error.
+
 **Per-package bump algorithm:**
 
 1. Collect all tags once.
@@ -858,12 +877,16 @@ version bump.
   of the other local crates. These are the crate in the repository root, the
   packages, the crates that a `path` in one of these manifests names, and all
   members of the workspaces of these crates. Only manifests that Git tracks
-  change. This includes development, build and target dependencies, and crates
-  that get no new version themselves, for example with `--package`. In both
-  places, a leading `=`, `^` or `~` stays. Any other requirement, such as `>=2,
-  <4`, does not change, and a warning says if it does not match the new version.
-  These rules for dependencies also hold without monorepo mode, if the
-  repository root has a `Cargo.toml`.
+  change. A manifest that is a symbolic link does not change either: a warning
+  names it, and its dependencies must be updated by hand. If it then does not
+  accept the new version of a crate, for example after a major bump,
+  `Cargo.lock` cannot be updated, and the bump only warns. This includes
+  development, build and target dependencies, and crates that get no new version
+  themselves, for example with `--package`. In both places, a leading `=`, `^`
+  or `~` stays. Any other requirement, such as `>=2, <4`, does not change, and a
+  warning says if it does not match the new version. These rules for
+  dependencies also hold without monorepo mode, if the repository root has a
+  `Cargo.toml`.
 
 A package with `path = "."` shares its manifest with the root, but has its own
 version and tag. One manifest cannot have both versions, so it gets the version
@@ -881,10 +904,18 @@ with the tag of the package as heading. The output names each file once.
 **Lock files:** they are synced after the version files of all packages and of
 the root are written. A lock file in the repository root is synced if a package
 with a new version uses its ecosystem, also when the root gets no new version. A
-lock file in a package directory is synced when that package gets a new version.
-If the bump writes dependencies into a manifest, each `Cargo.lock` in its
-directory or above it is synced too, also without monorepo mode. See step 8 in
-§2.3 for the commands and for the files in the release commit.
+lock file in a package directory is synced when that package gets a new version,
+except next to a `package.json` without `"version"` that the bump does not
+change. If the bump changes a `package.json`, the nearest Node lock file in its
+directory or above it, up to the root of the repository, is synced too. So a
+workspace in a subdirectory gets its lock file synced. A Node lock file is
+synced only if a `package.json` is in the same directory; a pnpm workspace root
+needs one too. With `GIT_DIR` set by hand, also set `GIT_WORK_TREE`: otherwise
+the search that selects the package manager does not go above the directory of a
+package, and the bump can run npm in a yarn workspace. If the bump writes
+dependencies into a manifest, each `Cargo.lock` in its directory or above it is
+synced too, also without monorepo mode. See step 8 in §2.3 for the commands and
+for the files in the release commit.
 
 **Dependency cascade:**
 
@@ -913,7 +944,8 @@ named packages are bumped.
    a new version.
 6. Run the `post-changelog` hook.
 7. Single commit: `chore(release): v{root}, {pkg}@{ver}, ...`
-   (without `v{root}` if the root gets no new version).
+   (without `v{root}` if the root gets no new version). If the release changes
+   no file, the commit is empty.
 8. Multiple tags: root `v{version}` + per-package tags
    from `tag_template` (default `{name}@{version}`).
 9. With `--push`, push the commit and its tags. Skipped with a
@@ -2239,6 +2271,10 @@ checked, unless an entry in `version_files` lists it, because a bump leaves a
 file with another version as it is. Inherited versions and publishable members
 still use the root release version. Explicit monorepo release entries and
 configured custom captures remain authoritative even for unpublished members.
+`git std tag` does not accept each form of `members` that Cargo accepts. It
+refuses a release if an entry has `..`. Outside monorepo mode, it also refuses
+one if an entry names the `Cargo.toml` of a crate, or matches only a submodule
+that `workspace.exclude` lists.
 When Cargo workspace members are absent or empty, existing Node, Deno and
 plain-directory discovery still supplies release authorities. Dependency pins
 and generated version codes are not independent version authorities.

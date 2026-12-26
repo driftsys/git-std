@@ -11,8 +11,10 @@ use super::{
 };
 
 /// Check that no file in which the bump of `root` writes the version is a symbolic
-/// link. It does not write the manifest of another package.
+/// link, or is behind one in `repository`. It does not write the manifest of another
+/// package.
 pub(crate) fn refuse_links(
+    repository: &Path,
     root: &Path,
     custom_files: &[CustomVersionFile],
     packages: &PackageVersions,
@@ -27,7 +29,7 @@ pub(crate) fn refuse_links(
             .iter()
             .any(|custom| root.join(&custom.path) == file.path);
         if dir == root || is_custom || !packages.contains(dir) {
-            file_io::refuse_link(&file.path)?;
+            file_io::refuse_link(repository, &file.path)?;
         }
     }
     Ok(())

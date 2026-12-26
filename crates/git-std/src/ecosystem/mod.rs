@@ -21,6 +21,7 @@ mod python;
 mod readable;
 mod requirements;
 mod rust;
+mod tool_results;
 
 pub use detected::dry_run_version_files;
 pub use file_io::VersionFileFailure;
@@ -273,6 +274,7 @@ pub fn write_versions(
     let mut update_results: Vec<UpdateResult> = Vec::new();
     let mut modified_paths: Vec<PathBuf> = Vec::new();
     let mut lock_ecosystems: Vec<&'static str> = Vec::new();
+    let mut tool_written: Vec<PathBuf> = Vec::new();
 
     for eco in &ecosystems {
         if eco.name() == "plain" {
@@ -283,12 +285,17 @@ pub fn write_versions(
         }
 
         // Write version.
+        let before = tool_results::versions_in(eco.as_ref(), root);
         let version_updated = match eco.write_root_version(root, new_version, packages)? {
             WriteOutcome::CliModified { files } => {
+                update_results.extend(tool_results::results(eco.as_ref(), &before, &files));
+                tool_written.extend(files.iter().cloned());
                 modified_paths.extend(files);
                 true
             }
-            WriteOutcome::Fallback { results } => {
+            WriteOutcome::Fallback { mut results } => {
+                // A tool can write the version and then fail.
+                tool_results::keep_old_versions(&before, &mut results);
                 for r in &results {
                     modified_paths.push(r.path.clone());
                 }
@@ -339,6 +346,8 @@ pub fn write_versions(
             .collect();
     }
 
+    tool_results::name_once(&mut update_results, &tool_written);
+
     Ok(BumpResult {
         update_results,
         modified_paths,
@@ -346,15 +355,21 @@ pub fn write_versions(
     })
 }
 
-/// Return lock file names that would be synced during a real bump.
+/// Return the lock file names in `root` that the plan of a bump names.
 ///
 /// Only returns names for lock files that exist on disk, filtered through
-/// the ecosystem detection layer.
-pub fn dry_run_lock_file_names(root: &Path) -> Vec<String> {
+/// the ecosystem detection layer. A `package.json` without a version has no
+/// lock file to sync, unless an entry in `custom_files` changes a file.
+pub fn dry_run_lock_file_names(root: &Path, custom_files: &[CustomVersionFile]) -> Vec<String> {
     let ecosystems = all_ecosystems();
     let mut names = Vec::new();
+    let has_entry_update = custom_files
+        .iter()
+        .any(|file| plain::matches(&root.join(&file.path), file));
     for eco in &ecosystems {
-        if !eco.detect(root) {
+        let is_unchanged =
+            eco.name() == "node" && !has_entry_update && node::has_manifest_without_version(root);
+        if !eco.detect(root) || is_unchanged {
             continue;
         }
         for lock_file in eco.lock_files(root) {

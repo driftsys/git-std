@@ -4,38 +4,49 @@ use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
 use super::packages::canonical;
-use super::{SyncOutcome, all_ecosystems};
+use super::{SyncOutcome, all_ecosystems, node};
 use crate::{git, ui};
 
-/// Sync the lock files in `root` that belong to the ecosystems in `names`, and
-/// report the results.
+/// Sync the lock files in `directory` of `repository` that belong to the ecosystems
+/// in `names`, and report the results.
 ///
-/// Returns the names of the synced files for the release commit. A file that
-/// Git ignores is synced, but not returned.
-fn sync_locks(root: &Path, names: &[&str]) -> Vec<String> {
+/// Returns the paths of the synced files for the release commit, relative to the
+/// repository. A file that Git ignores is synced, but not returned.
+fn sync_locks(repository: &Path, directory: &str, names: &[&str]) -> Vec<String> {
+    let root = repository.join(directory);
+    let (prefix, place) = if directory.is_empty() {
+        (String::new(), String::new())
+    } else {
+        (format!("{directory}/"), format!(" in {directory}/"))
+    };
     let mut released = Vec::new();
     for eco in all_ecosystems() {
         if !names.contains(&eco.name()) {
             continue;
         }
-        for outcome in eco.sync_lock(root) {
+        for outcome in eco.sync_lock(&root) {
             match outcome {
                 SyncOutcome::Synced { lock_file } => {
-                    ui::item("Synced:", &lock_file);
-                    if !git::is_ignored(root, &lock_file) {
-                        released.push(lock_file);
+                    let path = format!("{prefix}{lock_file}");
+                    ui::item("Synced:", &path);
+                    if !git::is_ignored(&root, &lock_file) {
+                        released.push(path);
                     }
                 }
                 SyncOutcome::ToolMissing {
                     lock_file, hint, ..
                 } => {
-                    ui::warning(&format!("{lock_file} not synced \u{2014} run '{hint}'"));
+                    ui::warning(&format!(
+                        "{prefix}{lock_file} not synced \u{2014} run '{hint}'{place}"
+                    ));
                 }
                 SyncOutcome::Failed {
                     lock_file,
                     exit_code,
                 } => {
-                    ui::warning(&format!("{lock_file} sync failed (exit {exit_code})"));
+                    ui::warning(&format!(
+                        "{prefix}{lock_file} sync failed (exit {exit_code})"
+                    ));
                 }
                 SyncOutcome::NoLockFile => {}
             }
@@ -109,18 +120,33 @@ impl LockSyncs {
         }
     }
 
+    /// Add the nearest Node lock file at or above each `package.json` in `changed`, up
+    /// to `root`. The lock file of a workspace can be in a subdirectory. One without a
+    /// `package.json` next to it does not count: npm and yarn would destroy it, or
+    /// write another one.
+    pub(crate) fn add_node(&mut self, root: &Path, changed: &[PathBuf]) {
+        let manifests = changed
+            .iter()
+            .filter(|path| path.ends_with("package.json"))
+            .filter_map(|path| path.strip_prefix(root).ok());
+        for manifest in manifests {
+            let mut directories = manifest.ancestors().skip(1);
+            let is_synced = |dir: &&Path| {
+                let dir = root.join(dir);
+                node::has_lock_file(&dir) && dir.join("package.json").is_file()
+            };
+            if let Some(dir) = directories.find(is_synced) {
+                self.add(&with_slashes(dir), vec!["node"]);
+            }
+        }
+    }
+
     /// Run the syncs. Returns the paths of the synced files for the release
     /// commit, relative to the repository root.
     pub(crate) fn run(&self, repository: &Path) -> Vec<String> {
         let mut released = Vec::new();
         for (directory, names) in &self.directories {
-            for lock in sync_locks(&repository.join(directory), names) {
-                released.push(if directory.is_empty() {
-                    lock
-                } else {
-                    format!("{directory}/{lock}")
-                });
-            }
+            released.extend(sync_locks(repository, directory, names));
         }
         released
     }

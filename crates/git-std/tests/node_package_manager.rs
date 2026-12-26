@@ -159,6 +159,53 @@ fn a_package_uses_the_package_manager_of_the_nearest_lock_file() {
     }
 }
 
+/// The workspace is in `crates`, and the root has no manifest or one without a lock.
+#[test]
+fn the_lock_file_of_a_workspace_in_a_subdirectory_is_synced() {
+    for (root, ignored, expected) in [
+        (
+            Some(ROOT),
+            false,
+            &["yarn a version", "npm root version", "yarn crates install"][..],
+        ),
+        (None, false, &["yarn a version", "yarn crates install"]),
+        (None, true, &["yarn a version", "yarn crates install"]),
+    ] {
+        let mut files = vec![
+            (".git-std.toml", CONFIG),
+            ("crates/a/package.json", A),
+            ("crates/yarn.lock", "{}\n"),
+            ("crates/package.json", "{ \"workspaces\": [\"a\"] }\n"),
+        ];
+        files.extend(root.map(|content| ("package.json", content)));
+        files.extend(ignored.then_some((".gitignore", "yarn.lock\n")));
+        let repo = repository(&files);
+
+        let (result, calls) = bump(repo.path(), &["--format", "json"]);
+
+        let calls: Vec<&str> = calls.lines().collect();
+        let name = repo.path().file_name().unwrap().to_str().unwrap();
+        let expected: Vec<String> = expected
+            .iter()
+            .map(|call| call.replace("root", name))
+            .collect();
+        assert_eq!(calls, expected);
+        let result: serde_json::Value = serde_json::from_str(&result).unwrap();
+        let released = if ignored {
+            serde_json::json!([])
+        } else {
+            serde_json::json!(["crates/yarn.lock"])
+        };
+        assert_eq!(result["synced_locks"], released);
+        assert_eq!(git(repo.path(), &["status", "--porcelain"]), "");
+        let lock = std::fs::read_to_string(repo.path().join("crates/yarn.lock")).unwrap();
+        assert!(lock.contains("synced by yarn"), "{lock}");
+        if !ignored {
+            assert_eq!(git(repo.path(), &["show", "HEAD:crates/yarn.lock"]), lock);
+        }
+    }
+}
+
 /// A lock file above the repository belongs to another project.
 #[test]
 fn a_lock_file_outside_the_repository_does_not_count() {

@@ -139,6 +139,25 @@ fn a_custom_field_does_not_change_the_entry() {
     }
 }
 
+/// The built-in update and an entry in `version_files` both change the root manifest.
+#[test]
+fn the_plan_has_the_hash_of_a_manifest_that_two_updates_change() {
+    let root = format!("{A}[package.metadata]\nrelease = \"1.0.0\"\n");
+    let config = "[[version_files]]\npath = \"Cargo.toml\"\nregex = 'release = \"(.+)\"'\n";
+    let repo = repository(&[
+        (".git-std.toml", config),
+        ("Cargo.toml", &root),
+        ("src/lib.rs", ""),
+    ]);
+    let plan = succeeds(repo.path(), &["bump", "--dry-run", "--format", "json"]);
+    succeeds(repo.path(), &["bump"]);
+    assert_eq!(
+        released(repo.path(), "Cargo.toml"),
+        root.replace("1.0.0", "1.1.0")
+    );
+    assert_exact_hash(repo.path(), &plan.stdout, "Cargo.toml");
+}
+
 /// The dry run and the bump name an entry that must be updated by hand.
 #[test]
 fn an_entry_in_a_table_gives_a_warning() {

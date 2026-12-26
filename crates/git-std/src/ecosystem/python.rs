@@ -67,8 +67,12 @@ impl Ecosystem for Python {
         }
     }
 
-    fn lock_files(&self, _root: &Path) -> Vec<&'static str> {
-        vec!["uv.lock", "poetry.lock"]
+    fn lock_files(&self, root: &Path) -> Vec<&'static str> {
+        match detect_pm(root) {
+            Pm::Uv => vec!["uv.lock"],
+            Pm::Poetry => vec!["poetry.lock"],
+            Pm::Unknown => Vec::new(),
+        }
     }
 
     fn version_file_engine(&self) -> Option<Box<dyn VersionFile>> {

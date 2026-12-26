@@ -102,7 +102,7 @@ impl CrateVersions {
     }
 
     /// The manifests with changed dependencies and their new content, and a
-    /// message for each requirement that must be updated by hand.
+    /// message for each requirement and linked manifest that must be updated by hand.
     fn updates(
         &self,
         content_of: &dyn Fn(&Path) -> Option<String>,
@@ -123,9 +123,16 @@ impl CrateVersions {
             };
             let version_of = |path: &str| changed.get(&canonical(&dir.join(path))).cloned();
             let (updated, mismatches) = update_requirements(&content, version_of);
-            let name = manifest.display();
+            let name = manifest.display().to_string();
             messages.extend(mismatches.iter().map(|text| format!("{name}: {text}")));
-            if updated != content {
+            if updated == content {
+                continue;
+            }
+            // A write changes the target, which Git does not add at this path.
+            if self.root.join(&manifest).is_symlink() {
+                let text = "symbolic link, so its dependencies are not updated";
+                messages.push(format!("{name}: {text}"));
+            } else {
                 updates.push((manifest, updated));
             }
         }

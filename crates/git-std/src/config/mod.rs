@@ -4,6 +4,8 @@ use serde::Serialize;
 
 mod cargo_workspace;
 pub(crate) mod deps;
+#[cfg(test)]
+mod glob_root_tests;
 mod load;
 mod scope_hint;
 mod version_files;

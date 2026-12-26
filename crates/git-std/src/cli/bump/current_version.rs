@@ -60,7 +60,7 @@ pub(super) fn check_readable(
 }
 
 /// Check that no version file of the packages with a new version, in `released`, or
-/// of the root, if it gets one, is a symbolic link.
+/// of the root, if it gets one, is a symbolic link or is behind one.
 pub(super) fn refuse_links(
     root: &Path,
     config: &ProjectConfig,
@@ -71,12 +71,12 @@ pub(super) fn refuse_links(
     for package in &config.resolved_packages(root) {
         if released.contains(&package.name.as_str()) {
             let dir = root.join(&package.path);
-            ecosystem::refuse_links(&dir, &custom_files(&dir, package), &packages)?;
+            ecosystem::refuse_links(root, &dir, &custom_files(&dir, package), &packages)?;
         }
     }
     if is_root_released {
         let custom = find_custom_version_files(root, &config.version_files);
-        ecosystem::refuse_links(root, &custom, &packages)?;
+        ecosystem::refuse_links(root, root, &custom, &packages)?;
     }
     Ok(())
 }
@@ -115,13 +115,14 @@ fn with_configured_files(
     packages
 }
 
-/// Check that a bump that writes one version into all files writes no symbolic link.
+/// Check that a bump that writes one version into all files writes no symbolic link, and
+/// no file behind one.
 pub(super) fn refuse_project_links(
     root: &Path,
     config: &ProjectConfig,
 ) -> Result<(), VersionFileFailure> {
     let custom = find_custom_version_files(root, &config.version_files);
-    ecosystem::refuse_links(root, &custom, &project_files(root, config))
+    ecosystem::refuse_links(root, root, &custom, &project_files(root, config))
 }
 
 /// The version of a project whose files all get the same version.
