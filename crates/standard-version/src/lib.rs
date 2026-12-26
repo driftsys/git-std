@@ -45,7 +45,7 @@ pub mod pubspec;
 pub mod pyproject;
 pub mod regex_engine;
 pub mod scan;
-pub mod toml_helpers;
+mod toml_helpers;
 pub mod version_file;
 pub mod version_plain;
 
@@ -63,16 +63,15 @@ pub use version_file::{
 };
 pub use version_plain::PlainVersionFile;
 
-/// Replace the `version` value in a TOML string's `[package]` section while
-/// preserving formatting.
+/// Replace the version in the content of a `Cargo.toml`, and leave all other text as
+/// it is.
 ///
-/// Scans for the first `version = "..."` line under `[package]` and rewrites
-/// just the value. Lines in other sections (e.g. `[dependencies]`) are left
-/// untouched.
+/// This is `[package].version`, or `[workspace.package].version` if the package has no
+/// version of its own.
 ///
 /// # Errors
 ///
-/// Returns an error if no `version` field is found under `[package]`.
+/// Returns an error if there is no such version, or if `content` is not valid TOML.
 ///
 /// # Example
 ///

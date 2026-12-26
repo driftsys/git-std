@@ -10,7 +10,7 @@ use standard_version::{CustomVersionFile, RegexVersionFile};
 
 use crate::config::{PackageConfig, ProjectConfig, Scheme, find_custom_version_files};
 use crate::ecosystem::{
-    self, CrateVersions, PackageVersions, VersionFileFailure, dry_run_version_files,
+    self, CrateVersions, PackageVersions, TrackedNames, VersionFileFailure, dry_run_version_files,
 };
 use crate::git;
 
@@ -36,7 +36,9 @@ pub(in crate::cli) fn latest_release(
     Ok(git::highest_version_tag(&tags, prefix))
 }
 
-/// Check that the bump can read the version files of the root and of all packages.
+/// Check that the bump can read the version files of the root and of all packages. A
+/// stable bump always writes, so also check that its files are valid before the plan,
+/// which can take the current version from them.
 pub(super) fn check_readable(
     root: &Path,
     config: &ProjectConfig,
@@ -45,7 +47,9 @@ pub(super) fn check_readable(
     let custom = find_custom_version_files(root, &config.version_files);
     if is_stable {
         // This bump writes one version into all files.
-        ecosystem::check_readable(root, &custom, &project_files(root, config))?;
+        let files = project_files(root, config);
+        ecosystem::check_readable(root, &custom, &files)?;
+        ecosystem::check_syntax(root, &custom, &files)?;
     }
     let packages = written_packages(root, config);
     ecosystem::check_readable(root, &custom, &packages)?;
@@ -60,23 +64,38 @@ pub(super) fn check_readable(
 }
 
 /// Check that no version file of the packages with a new version, in `released`, or
-/// of the root, if it gets one, is a symbolic link or is behind one.
-pub(super) fn refuse_links(
+/// of the root, if it gets one, is a symbolic link or is behind one, and that no entry
+/// of them names a file with another case than Git. Also check that the TOML and JSON
+/// files in which the bump writes these versions are valid.
+pub(super) fn check_release_paths(
     root: &Path,
     config: &ProjectConfig,
     released: &[&str],
     is_root_released: bool,
 ) -> Result<(), VersionFileFailure> {
+    let tracked = TrackedNames::new(root);
     let packages = written_packages(root, config);
+    let root_files = if is_root_released {
+        find_custom_version_files(root, &config.version_files)
+    } else {
+        Vec::new()
+    };
     for package in &config.resolved_packages(root) {
         if released.contains(&package.name.as_str()) {
             let dir = root.join(&package.path);
-            ecosystem::refuse_links(root, &dir, &custom_files(&dir, package), &packages)?;
+            let mut files = custom_files(&dir, package);
+            ecosystem::check_release_paths(root, &dir, &files, &packages, &tracked)?;
+            // The entries of the root can also write a file of the package.
+            files.extend(root_files.iter().map(|file| CustomVersionFile {
+                path: root.join(&file.path),
+                pattern: file.pattern.clone(),
+            }));
+            ecosystem::check_syntax(&dir, &files, &packages)?;
         }
     }
     if is_root_released {
-        let custom = find_custom_version_files(root, &config.version_files);
-        ecosystem::refuse_links(root, root, &custom, &packages)?;
+        ecosystem::check_release_paths(root, root, &root_files, &packages, &tracked)?;
+        ecosystem::check_syntax(root, &root_files, &packages)?;
     }
     Ok(())
 }
@@ -115,14 +134,15 @@ fn with_configured_files(
     packages
 }
 
-/// Check that a bump that writes one version into all files writes no symbolic link, and
-/// no file behind one.
-pub(super) fn refuse_project_links(
+/// Like [`check_release_paths`], for a bump that writes one version into all files.
+pub(super) fn check_project_paths(
     root: &Path,
     config: &ProjectConfig,
 ) -> Result<(), VersionFileFailure> {
     let custom = find_custom_version_files(root, &config.version_files);
-    ecosystem::refuse_links(root, root, &custom, &project_files(root, config))
+    let packages = project_files(root, config);
+    ecosystem::check_release_paths(root, root, &custom, &packages, &TrackedNames::new(root))?;
+    ecosystem::check_syntax(root, &custom, &packages)
 }
 
 /// The version of a project whose files all get the same version.

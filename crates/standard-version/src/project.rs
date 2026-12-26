@@ -4,13 +4,9 @@
 //! driftsys project manifest format. Each file has a top-level `version`
 //! field. No ecosystem tooling; always uses native string manipulation.
 
-use std::sync::LazyLock;
-
+use crate::json::{jsonc_version, write_jsonc_version};
+use crate::toml_helpers::{Value, find, replace};
 use crate::version_file::{VersionFile, VersionFileError};
-
-/// Regex matching `"version": "..."` in JSON (same as `json.rs`).
-static JSON_VERSION_RE: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(r#""version"\s*:\s*"([^"]+)""#).expect("valid regex"));
 
 // ---------------------------------------------------------------------------
 // project.toml
@@ -18,7 +14,8 @@ static JSON_VERSION_RE: LazyLock<regex::Regex> =
 
 /// Version file engine for `project.toml`.
 ///
-/// Detects a top-level `version = "..."` (before any `[section]` header).
+/// Uses only the top-level key `version`. Another value than a string, such as `1`,
+/// counts too and becomes a string, but a table does not count.
 #[derive(Debug, Clone, Copy)]
 pub struct ProjectTomlVersionFile;
 
@@ -32,63 +29,23 @@ impl VersionFile for ProjectTomlVersionFile {
     }
 
     fn detect(&self, content: &str) -> bool {
-        for line in content.lines() {
-            let trimmed = line.trim();
-            if trimmed.starts_with('[') {
-                return false;
-            }
-            if trimmed.starts_with("version") && trimmed.contains('=') {
-                return true;
-            }
-        }
-        false
+        self.read_version(content).is_some()
     }
 
     fn read_version(&self, content: &str) -> Option<String> {
-        for line in content.lines() {
-            let trimmed = line.trim();
-            if trimmed.starts_with('[') {
-                return None;
-            }
-            if trimmed.starts_with("version")
-                && let Some(eq_pos) = trimmed.find('=')
-            {
-                let value = trimmed[eq_pos + 1..].trim();
-                return Some(value.trim_matches('"').to_string());
-            }
+        match find(content, &["version"])? {
+            Value::String(version, _) => Some(version),
+            Value::Other(place) => Some(content[place].to_string()),
+            Value::Table => None,
         }
-        None
     }
 
     fn write_version(&self, content: &str, new_version: &str) -> Result<String, VersionFileError> {
-        let mut result = String::new();
-        let mut replaced = false;
-
-        for line in content.lines() {
-            let trimmed = line.trim();
-            if !replaced
-                && !trimmed.starts_with('[')
-                && trimmed.starts_with("version")
-                && let Some(eq_pos) = line.find('=')
-            {
-                let prefix = &line[..=eq_pos];
-                result.push_str(prefix);
-                result.push_str(&format!(" \"{new_version}\""));
-                result.push('\n');
-                replaced = true;
-                continue;
-            }
-            result.push_str(line);
-            result.push('\n');
+        match find(content, &["version"]) {
+            Some(Value::String(_, place)) => Ok(replace(content, place, new_version)),
+            Some(Value::Other(place)) => Ok(replace(content, place, &format!("\"{new_version}\""))),
+            Some(Value::Table) | None => Err(VersionFileError::NoVersionField),
         }
-
-        if !replaced {
-            return Err(VersionFileError::NoVersionField);
-        }
-        if !content.ends_with('\n') && result.ends_with('\n') {
-            result.pop();
-        }
-        Ok(result)
     }
 }
 
@@ -98,7 +55,7 @@ impl VersionFile for ProjectTomlVersionFile {
 
 /// Version file engine for `project.json`.
 ///
-/// Uses regex matching to support both strict JSON and JSONC with comments.
+/// Uses only the top-level field `version`, in strict JSON and in JSON with comments.
 #[derive(Debug, Clone, Copy)]
 pub struct ProjectJsonVersionFile;
 
@@ -112,38 +69,15 @@ impl VersionFile for ProjectJsonVersionFile {
     }
 
     fn detect(&self, content: &str) -> bool {
-        JSON_VERSION_RE.is_match(content)
+        jsonc_version(content).is_some()
     }
 
     fn read_version(&self, content: &str) -> Option<String> {
-        JSON_VERSION_RE
-            .captures(content)
-            .and_then(|caps| caps.get(1))
-            .map(|m| m.as_str().to_string())
+        jsonc_version(content).map(|(version, _)| version)
     }
 
     fn write_version(&self, content: &str, new_version: &str) -> Result<String, VersionFileError> {
-        let re = &*JSON_VERSION_RE;
-        if !re.is_match(content) {
-            return Err(VersionFileError::NoVersionField);
-        }
-        let mut replaced = false;
-        let result = re.replace(content, |caps: &regex::Captures<'_>| {
-            if replaced {
-                return caps[0].to_string();
-            }
-            replaced = true;
-            let full = &caps[0];
-            let version_start = caps.get(1).unwrap().start() - caps.get(0).unwrap().start();
-            let version_end = caps.get(1).unwrap().end() - caps.get(0).unwrap().start();
-            format!(
-                "{}{}{}",
-                &full[..version_start],
-                new_version,
-                &full[version_end..],
-            )
-        });
-        Ok(result.into_owned())
+        write_jsonc_version(content, new_version)
     }
 }
 

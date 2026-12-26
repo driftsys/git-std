@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use standard_version::VersionFile;
 
+use super::syntax::readable_toml;
+
 /// A version file that cannot be read or written.
 #[derive(Debug)]
 pub struct VersionFileFailure {
@@ -29,6 +31,15 @@ impl VersionFileFailure {
             path,
             action: Action::Write,
             source,
+        }
+    }
+
+    /// A file that the bump must not write, because of `cause`.
+    pub(super) fn update(path: &Path, cause: &str) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            action: Action::Update,
+            source: io::Error::other(cause),
         }
     }
 
@@ -74,11 +85,7 @@ pub(super) fn refuse_link(repository: &Path, path: &Path) -> Result<(), VersionF
         .skip(1)
         .take_while(|dir| *dir != repository && dir.starts_with(repository));
     if path.is_symlink() || directories.any(Path::is_symlink) {
-        return Err(VersionFileFailure {
-            path: path.to_path_buf(),
-            action: Action::Update,
-            source: io::Error::other("symbolic link"),
-        });
+        return Err(VersionFileFailure::update(path, "symbolic link"));
     }
     Ok(())
 }
@@ -89,12 +96,17 @@ pub(super) fn read(path: &Path) -> Result<String, VersionFileFailure> {
 }
 
 /// The content of a file that can have a version for `engine`. `None` if it is not
-/// valid UTF-8 and has no version.
+/// valid UTF-8 and has no version. A TOML file does not have to be valid for this.
 pub(super) fn read_candidate(
     path: &Path,
     engine: &dyn VersionFile,
 ) -> Result<Option<String>, VersionFileFailure> {
-    read_if(path, |content| engine.detect(content))
+    let is_toml = path
+        .extension()
+        .is_some_and(|extension| extension == "toml");
+    read_if(path, |content| {
+        engine.detect(content) || is_toml && engine.detect(&readable_toml(content).to_string())
+    })
 }
 
 /// Like [`read_candidate`], with `has_version` in place of an engine.

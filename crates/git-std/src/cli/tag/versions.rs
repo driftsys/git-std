@@ -82,16 +82,14 @@ fn check_custom(
             if let Some(Refused::Always(message)) = refused {
                 return Err(refuse(message.clone()));
             }
-            if !path.exists() {
+            let bytes = if let Some(Refused::OtherCase(_, content)) = refused {
+                content.clone()
+            } else if path.exists() {
+                read_source(root, &path, &name)?
+            } else {
                 continue;
-            }
-            require(path.is_file(), format!("missing version source: {name}"))?;
-            require(
-                path.canonicalize()?.starts_with(root.canonicalize()?),
-                "version source escapes release snapshot",
-            )?;
+            };
             let engine = RegexVersionFile::new(&source).map_err(|e| refuse(e.to_string()))?;
-            let bytes = std::fs::read(&path)?;
             // A pattern for several files can also match an image, which the bump
             // skips. In UTF-16, no version is visible, so the bump stops.
             let is_utf16 = bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]);
@@ -104,7 +102,7 @@ fn check_custom(
             let Some(value) = engine.read_version(&content) else {
                 continue;
             };
-            if let Some(Refused::WithVersion(message)) = refused {
+            if let Some(Refused::WithVersion(message) | Refused::OtherCase(message, _)) = refused {
                 return Err(refuse(message.clone()));
             }
             // The bump writes the version of the root last.
@@ -124,6 +122,16 @@ fn check_custom(
         }
     }
     Ok(custom)
+}
+
+/// The content of the custom version file `path`, with the name `name` in the release.
+fn read_source(root: &Path, path: &Path, name: &str) -> Result<Vec<u8>> {
+    require(path.is_file(), format!("missing version source: {name}"))?;
+    require(
+        path.canonicalize()?.starts_with(root.canonicalize()?),
+        "version source escapes release snapshot",
+    )?;
+    Ok(std::fs::read(path)?)
 }
 
 /// Check a package in the root of the repository, if the root has a version too.

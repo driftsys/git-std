@@ -70,17 +70,68 @@ fn a_literal_path_that_names_a_directory_link_or_a_submodule_is_refused() {
     }
 }
 
-/// On a file system that ignores case, the bump changes the file and does not
-/// commit it.
+/// On a file system that ignores case, the bump stops at such a path.
 #[test]
 fn a_path_that_differs_only_in_case_is_refused() {
-    let files = [("docs/Version.txt", "app 1.0.0\n")];
-    let r = release(&entries(&["docs/version.txt"]), &files, SUBJECT);
+    // Also with the version of the release.
+    for content in ["app 1.0.0\n", "app 1.1.0\n"] {
+        let files = [("docs/Version.txt", content)];
+        let r = release(&entries(&["docs/version.txt"]), &files, SUBJECT);
+
+        let error = refusal(r.path());
+
+        let message = "docs/version.txt differs from docs/Version.txt only in case";
+        assert!(error.contains(message), "{content}: {error}");
+    }
+}
+
+/// The bump gives only a warning for such an entry. The second one reads the same
+/// directory with its tracked name.
+#[test]
+fn a_path_that_differs_only_in_case_is_skipped_without_a_version() {
+    let files = [
+        ("docs/version.txt", "nothing\n"),
+        ("docs/app.txt", "app 1.1.0\n"),
+    ];
+    let paths = ["Docs/version.txt", "docs/app.txt"];
+    let r = release(&entries(&paths), &files, SUBJECT);
+    assert_accepted(r.path());
+
+    let r = project(&entries(&["Docs/version.txt"]), &files[..1]);
+    assert_bump_is_accepted(r.path(), &[]);
+}
+
+/// The bump can read neither a submodule nor what is outside the commit. It skips a
+/// link that leads to nothing.
+#[test]
+fn a_link_or_submodule_that_differs_only_in_case_is_checked() {
+    for (mode, content, is_refused) in [
+        ("160000", &b""[..], true),
+        ("120000", b"../outside", true),
+        ("120000", b"stored", true),
+        ("120000", b"gone", false),
+    ] {
+        let files = [("stored/x", "")];
+        let r = release(&entries(&["App.txt"]), &files, "chore: initial");
+        commit_entry(r.path(), mode, content, "app.txt", SUBJECT);
+        if is_refused {
+            let error = refusal(r.path());
+            assert!(error.contains("differs from app.txt"), "{error}");
+        } else {
+            assert_accepted(r.path());
+        }
+    }
+}
+
+/// The content of the file is not in the commit.
+#[test]
+fn an_lfs_pointer_whose_path_differs_only_in_case_is_refused() {
+    let pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 1\n";
+    let r = release(&entries(&["App.txt"]), &[("app.txt", pointer)], SUBJECT);
 
     let error = refusal(r.path());
 
-    assert!(error.contains("docs/version.txt"), "{error}");
-    assert!(error.contains("docs/Version.txt"), "{error}");
+    assert!(error.contains("LFS pointer"), "{error}");
 }
 
 #[test]

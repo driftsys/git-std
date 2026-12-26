@@ -13,7 +13,7 @@ use super::rust::{is_private, package_field};
 use super::{PackageVersions, RootManifest};
 
 /// Stands for the new version, which is not known yet in each place.
-const PROBE: &str = "0.0.0-git-std-probe";
+pub(super) const PROBE: &str = "0.0.0-git-std-probe";
 
 /// The manifests of the members of the workspace in `root`, without excluded crates.
 pub(crate) fn member_manifests(root: &Path) -> Vec<PathBuf> {
@@ -113,14 +113,14 @@ impl Workspace {
 }
 
 /// A comment can have any encoding.
-fn read_lossy(path: &Path) -> String {
+pub(super) fn read_lossy(path: &Path) -> String {
     let bytes = std::fs::read(path).unwrap_or_default();
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// The manifest `path` with `content` after the update by `engine`, if the bump
 /// writes it, and by the entries in `custom_files`.
-fn updated(
+pub(super) fn updated(
     root: &Path,
     path: &Path,
     content: &str,

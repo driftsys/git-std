@@ -1,4 +1,4 @@
-//! The check that a bump can read and update all version files, before it changes any file.
+//! The checks that a bump can read and update the version files, before it changes any file.
 
 use std::path::Path;
 
@@ -7,17 +7,19 @@ use standard_version::{CargoVersionFile, CustomVersionFile, RegexVersionFile};
 use super::members::member_manifests;
 use super::rust::is_private;
 use super::{
-    PackageVersions, VersionFileFailure, all_ecosystems, dry_run_version_files, file_io, plain,
+    PackageVersions, TrackedNames, VersionFileFailure, all_ecosystems, dry_run_version_files,
+    file_io, plain,
 };
 
 /// Check that no file in which the bump of `root` writes the version is a symbolic
-/// link, or is behind one in `repository`. It does not write the manifest of another
-/// package.
-pub(crate) fn refuse_links(
+/// link, or is behind one in `repository`, and that Git tracks no file of an entry only
+/// with another case. The bump does not write the manifest of another package.
+pub(crate) fn check_release_paths(
     repository: &Path,
     root: &Path,
     custom_files: &[CustomVersionFile],
     packages: &PackageVersions,
+    tracked: &TrackedNames,
 ) -> Result<(), VersionFileFailure> {
     for file in dry_run_version_files(root, custom_files, packages) {
         // #771: only the version of a dependency can change in this manifest.
@@ -32,7 +34,21 @@ pub(crate) fn refuse_links(
             file_io::refuse_link(repository, &file.path)?;
         }
     }
+    for file in custom_files {
+        let path = root.join(&file.path);
+        if finds_version(&path, file) {
+            tracked.refuse_other_case(root, &path)?;
+        }
+    }
     Ok(())
+}
+
+/// Whether the pattern of `file` finds a version in `path`.
+fn finds_version(path: &Path, file: &CustomVersionFile) -> bool {
+    let Ok(content) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    RegexVersionFile::new(file).is_ok_and(|engine| engine.read_version(&content).is_some())
 }
 
 /// Check that the bump can read each file in `root` that can have a version.
