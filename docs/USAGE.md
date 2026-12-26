@@ -155,7 +155,11 @@ pushes the branch and the release tags (only in text output, and in a dry run
 only with `--stable`). `--stable` needs a checked-out branch, and prints the
 command that pushes the new branch. `--push` ends with exit code `2` before any
 change if the Git setting `push.recurseSubmodules` is `only`, because Git then
-does not push the release.
+does not push the release. After a failed push, the text output prints the
+command that pushes the branch and the release tags. It prints none if the remote
+already has one of the tags, or if the remote branch has other commits: a rebase
+leaves the release tag on the old commit, so make the release again on top of
+them.
 
 **Exit codes:** `0` = success, `1` = refused by a check, or failed lifecycle
 hook (`2` with `--format json`), `2` = any other error. With `--stable`, most
@@ -274,7 +278,7 @@ Consolidates hook setup and bootstrap scaffolding for maintainers.
 ```bash
 git std init              # scaffold everything interactively
 git std init --force      # overwrite existing files
-git std init --refresh    # merge config defaults without overwriting hooks
+git std init --refresh    # only create a missing .git-std.toml
 ```
 
 **What it does:**
@@ -285,12 +289,13 @@ git std init --refresh    # merge config defaults without overwriting hooks
 4. Prompts which hooks to enable, writes shims.
 5. Generates `./bootstrap` script.
 6. Generates `.githooks/bootstrap.hooks`.
-7. Creates `.git-std.toml` with taplo schema directive. If the file
-   exists without some default keys, adds them, removes the comments and saves
-   the old file as `.git-std.toml.backup`. With `--force`, replaces the file
-   without a backup.
+7. Creates `.git-std.toml` with taplo schema directive. An existing file
+   stays as it is, except with `--force`, which replaces it. Without `--force`,
+   and with `--refresh`, a file that cannot be read as UTF-8 text stops `init`
+   before it changes anything.
 8. Appends post-clone section to `README.md` and `AGENTS.md` (if found).
-9. Stages all created files.
+9. Stages all created files, and an existing `.git-std.toml` that is untracked
+   and not ignored.
 
 If LFS rules are detected during interactive setup, `init` offers to configure
 Git LFS and add its pre-push command. Non-interactive setup leaves LFS disabled;
@@ -302,10 +307,10 @@ driftsys/git-std`) — `init` does not scaffold skills.
 
 **Flags:**
 
-| Flag        | Description                                     |
-| ----------- | ----------------------------------------------- |
-| `--force`   | Overwrite existing files                        |
-| `--refresh` | Merge config defaults without overwriting hooks |
+| Flag        | Description                                                   |
+| ----------- | ------------------------------------------------------------- |
+| `--force`   | Overwrite existing files                                      |
+| `--refresh` | Only create a missing `.git-std.toml`; keep hooks and scripts |
 
 **Exit codes:** `0` = success, `1` = error.
 
@@ -399,7 +404,8 @@ git std bootstrap --dry-run    # print what would be done
 | `.git-blame-ignore-revs` | `git config blame.ignoreRevsFile .git-blame-ignore-revs` |
 
 After built-in checks, runs `.githooks/bootstrap.hooks` if present.
-Bootstrap scans root and nested `.gitattributes` files for `filter=lfs`. With
+Bootstrap scans root and nested `.gitattributes` files of the work tree for
+`filter=lfs`; it does not find a file that is only in the index. With
 managed hooks, it uses `git lfs install --local --skip-repo` and preserves the
 tracked pre-push policy. Detection does not inspect other branches or historical
 commits, so uploads are controlled by the explicit hook entry rather than a
@@ -413,11 +419,16 @@ per-push attribute check.
 
 ## `git std doctor`
 
-Show everything about your local git-std setup in one command.
-Three sections: **Status**, **Hooks**, **Configuration**.
-Problems appear as hints at the bottom.
-When LFS rules are declared, doctor checks for an active managed LFS pre-push
-entry. It reports custom pre-push wrappers as unverified.
+Show everything about your local git-std setup in one command. Three sections:
+**Status**, **Hooks**, **Configuration**. Problems appear as hints at the
+bottom. When LFS rules are declared, doctor checks for an active managed LFS
+pre-push entry. It reports custom pre-push wrappers as unverified. It also
+reports a `.git-std.toml` or `.hooks` file that it cannot read, and a deleted
+`.hooks` file whose shim is active. It reports a hook that has commands but was
+never installed. It searches the `.gitattributes` files only until the first LFS
+rule, so it does not report every one that it cannot read. If `.githooks/`
+exists and `core.hooksPath` does not name it, the hint names
+`git std bootstrap`.
 
 ```bash
 git std doctor              # show all sections, exit 0 (no problems) or 1

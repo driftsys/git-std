@@ -8,7 +8,7 @@ use super::apply::finalize_bump;
 use super::current_version::{latest_release, project_version, refuse_project_links};
 use super::error::{read_changelog, refuse_existing_tag, version_file_failure};
 use super::push::{
-    needs_push_command, print_planned_push, push_command, refuse_submodule_only_push,
+    needs_push_command, print_planned_push, push_command, push_target, refuse_submodule_only_push,
 };
 use super::stable_config::with_patch_scheme;
 use super::{BumpOptions, FinalizeContext};
@@ -252,12 +252,13 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
     };
 
     let exit = finalize_bump(dir, config, opts, &ctx);
-    if exit != 0 {
-        return exit;
+    // After a failed push, the release exists and the stable branch is not pushed yet.
+    let has_failed_push = push_target(opts).is_some()
+        && git::resolve_rev(dir, &format!("refs/tags/{tag_name}")).is_ok();
+    if exit == 0 || has_failed_push {
+        ui::info(&format!("Push stable: {push_stable}"));
+        ui::blank();
     }
 
-    ui::info(&format!("Push stable: {push_stable}"));
-    ui::blank();
-
-    0
+    exit
 }

@@ -31,6 +31,29 @@ mod unix {
         format!("{}:{}", bin.display(), std::env::var("PATH").expect("PATH"))
     }
 
+    /// In a clone, the hooks are there, so only `bootstrap` is needed.
+    #[test]
+    fn install_without_hooks_path_names_bootstrap() {
+        let repo = tempfile::tempdir().expect("repository");
+        init(repo.path());
+        let status = std::process::Command::new("git")
+            .args(["config", "--unset", "core.hooksPath"])
+            .current_dir(repo.path())
+            .status()
+            .expect("git config");
+        assert!(status.success());
+
+        Command::cargo_bin("git-std")
+            .expect("binary")
+            .args(["lfs", "install"])
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .current_dir(repo.path())
+            .assert()
+            .code(1)
+            .stderr(predicates::str::contains("run 'git std bootstrap'"));
+    }
+
     #[test]
     fn explicit_install_restores_a_commented_entry_once() {
         let repo = tempfile::tempdir().expect("repository");

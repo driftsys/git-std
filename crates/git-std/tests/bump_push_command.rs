@@ -7,6 +7,13 @@ use bump_push_support::{Fixture, MODES, bump, fixture, git, stderr};
 
 const PUSH: &str = "git push --atomic --no-follow-tags --recurse-submodules=check origin";
 
+const MAIN: &str = "refs/heads/main:refs/heads/main";
+
+/// The refspec that pushes `name` to the ref of the same name.
+fn to_itself(name: &str) -> String {
+    format!("{name}:{name}")
+}
+
 /// The printed command, without the text before it.
 fn printed_command(text: &str) -> &str {
     let (_, command) = text.split_once("Push with: ").expect(text);
@@ -30,8 +37,12 @@ fn run(repo: &std::path::Path, command: &str) -> bool {
 #[test]
 fn the_command_names_the_branch_and_each_release_tag() {
     let expected = [
-        format!("{PUSH} refs/heads/main refs/tags/v1.1.0"),
-        format!("{PUSH} refs/heads/main refs/tags/v1.1.0 refs/tags/a@1.1.0"),
+        format!("{PUSH} {MAIN} {}", to_itself("refs/tags/v1.1.0")),
+        format!(
+            "{PUSH} {MAIN} {} {}",
+            to_itself("refs/tags/v1.1.0"),
+            to_itself("refs/tags/a@1.1.0")
+        ),
     ];
     for ((config, _), expected) in MODES.into_iter().zip(expected) {
         let Fixture { repo, remote, .. } = &fixture(config);
@@ -92,7 +103,10 @@ fn without_a_branch_the_command_has_a_placeholder() {
     let text = stderr(&bump(repo, &["--yes"]));
     assert_eq!(
         printed_command(&text),
-        format!("{PUSH} HEAD:refs/heads/<branch> refs/tags/v1.1.0")
+        format!(
+            "{PUSH} HEAD:refs/heads/<branch> {}",
+            to_itself("refs/tags/v1.1.0")
+        )
     );
 }
 
@@ -142,8 +156,8 @@ fn the_command_uses_the_remote_of_the_branch() {
 
 #[test]
 fn stable_prints_a_command_for_each_branch() {
-    let release = format!("{PUSH} refs/heads/main refs/tags/v2.0.0");
-    let stable = format!("{PUSH} refs/heads/stable-v1.0");
+    let release = format!("{PUSH} {MAIN} {}", to_itself("refs/tags/v2.0.0"));
+    let stable = format!("{PUSH} {}", to_itself("refs/heads/stable-v1.0"));
     for (options, has_release_command) in [
         (&["--dry-run"][..], true),
         (&["--dry-run", "--no-tag"], false),
@@ -180,7 +194,11 @@ fn the_stable_branch_goes_to_the_remote_of_the_release() {
         let output = bump(repo, &[&options, dry_run].concat());
         let text = stderr(&output);
         assert_eq!(output.status.code(), Some(0), "{text}");
-        let command = PUSH.replace("origin", "other") + " refs/heads/stable-v1.0";
+        let command = format!(
+            "{} {}",
+            PUSH.replace("origin", "other"),
+            to_itself("refs/heads/stable-v1.0")
+        );
         assert!(text.lines().any(|line| line.ends_with(&command)), "{text}");
     }
 }
@@ -195,7 +213,7 @@ fn a_hook_that_changes_the_branch_does_not_change_the_command() {
         git(repo, &["commit", "-q", "-m", "chore: change the hook"]);
         let text = stderr(&bump(repo, &[]));
         assert_eq!(git(repo, &["branch", "--show-current"]).trim(), "later");
-        let expected = format!("{PUSH} refs/heads/main refs/tags/v1.1.0");
+        let expected = format!("{PUSH} {MAIN} {}", to_itself("refs/tags/v1.1.0"));
         assert!(printed_command(&text).starts_with(&expected), "{text}");
     }
 }

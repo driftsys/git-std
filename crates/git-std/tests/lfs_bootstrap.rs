@@ -60,6 +60,77 @@ mod unix {
         assert!(!repo.path().join(".githooks").exists());
     }
 
+    fn bootstrap_dry_run(root: &Path) -> std::process::Output {
+        let path = fake_lfs(root);
+        assert_cmd::Command::cargo_bin("git-std")
+            .expect("binary")
+            .args(["--color", "never", "bootstrap", "--dry-run"])
+            .env("PATH", path)
+            .env("GIT_STD_TEST_LFS_LOG", root.join("lfs.log"))
+            .current_dir(root)
+            .output()
+            .expect("bootstrap dry-run")
+    }
+
+    /// Add `sub/.gitattributes` to the index.
+    fn track_nested_attributes(root: &Path) {
+        std::fs::create_dir(root.join("sub")).expect("sub");
+        std::fs::write(root.join("sub/.gitattributes"), "*.txt text\n").expect("attributes");
+        let status = Command::new("git")
+            .args(["add", "sub/.gitattributes"])
+            .current_dir(root)
+            .status()
+            .expect("git add");
+        assert!(status.success());
+    }
+
+    #[test]
+    fn attributes_that_are_not_utf8_are_read() {
+        let repo = repo();
+        std::fs::write(
+            repo.path().join(".gitattributes"),
+            b"# donn\xe9es\n*.bin filter=lfs\n",
+        )
+        .expect("attributes");
+
+        let output = bootstrap_dry_run(repo.path());
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stderr}");
+        assert!(stderr.contains("LFS objects downloaded"), "{stderr}");
+    }
+
+    #[test]
+    fn a_directory_replaced_by_a_file_is_skipped() {
+        let repo = repo();
+        track_nested_attributes(repo.path());
+        std::fs::remove_dir_all(repo.path().join("sub")).expect("remove");
+        std::fs::write(repo.path().join("sub"), "file\n").expect("file");
+
+        let output = bootstrap_dry_run(repo.path());
+
+        assert!(output.status.success(), "{output:?}");
+    }
+
+    #[test]
+    fn an_error_names_the_attributes_file() {
+        let repo = repo();
+        track_nested_attributes(repo.path());
+        let file = repo.path().join("sub/.gitattributes");
+        std::fs::remove_file(&file).expect("remove");
+        // It cannot be read as a file, also when the tests run as root.
+        std::fs::create_dir(&file).expect("directory");
+
+        let output = bootstrap_dry_run(repo.path());
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{stderr}");
+        assert!(
+            stderr.contains("cannot read sub/.gitattributes"),
+            "{stderr}"
+        );
+    }
+
     #[test]
     fn bootstrap_dry_run_does_not_install_or_pull_lfs() {
         let repo = repo();
@@ -180,7 +251,7 @@ mod unix {
             .expect("bootstrap");
         assert!(!output.status.success());
         let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(stderr.contains("cannot inspect .gitattributes"), "{stderr}");
+        assert!(stderr.contains("cannot read .gitattributes: "), "{stderr}");
     }
 
     #[test]

@@ -103,8 +103,13 @@ fn build_status_section(root: &Path) -> (Vec<ToolVersion>, Vec<Hint>) {
         update_notice: None,
     });
 
-    // git-lfs (only when .gitattributes has filter=lfs)
-    if has_lfs_in_gitattributes(root) {
+    // git-lfs (only when .gitattributes has filter=lfs). The error is reported
+    // here only, although the hooks section reads the files too.
+    let has_lfs = super::lfs::has_declarations(root).unwrap_or_else(|error| {
+        hints.push(Hint(error.to_string()));
+        false
+    });
+    if has_lfs {
         let lfs_ver = git_lfs_version();
         if lfs_ver.is_none() {
             hints.push(Hint(
@@ -184,10 +189,10 @@ fn build_hooks_section(root: &Path) -> (Vec<HookEntry>, Vec<Hint>) {
         match hooks_path.as_deref() {
             Some(".githooks") => {}
             Some(other) => hints.push(Hint(format!(
-                "core.hooksPath is '{other}', expected '.githooks' — run 'git std init'"
+                "core.hooksPath is '{other}', expected '.githooks' — run 'git std bootstrap'"
             ))),
             None => hints.push(Hint(
-                "core.hooksPath not configured — run 'git std init'".to_owned(),
+                "core.hooksPath not configured — run 'git std bootstrap'".to_owned(),
             )),
         }
 
@@ -218,11 +223,8 @@ fn build_hooks_section(root: &Path) -> (Vec<HookEntry>, Vec<Hint>) {
     let entries = all_hooks
         .iter()
         .filter_map(|hook_name| {
-            let template = hooks_dir.join(format!("{hook_name}.hooks"));
-            if !template.exists() {
-                return None; // skip hooks with no .hooks file
-            }
-            let content = std::fs::read_to_string(&template).unwrap_or_default();
+            // Skip hooks with no .hooks file.
+            let content = read_hook_file(&hooks_dir, hook_name, &mut hints)?;
             let is_lifecycle = LIFECYCLE_HOOKS.contains(hook_name);
             // A bump runs their lines without a glob filter.
             let commands = if is_lifecycle {
@@ -231,6 +233,13 @@ fn build_hooks_section(root: &Path) -> (Vec<HookEntry>, Vec<Hint>) {
                 standard_githooks::parse(&content)
             };
             let enabled = is_lifecycle || hooks_dir.join(hook_name).exists();
+            let is_disabled = hooks_dir.join(format!("{hook_name}.off")).exists();
+            if !enabled && !is_disabled && !commands.is_empty() {
+                hints.push(Hint(format!(
+                    "{hook_name}.hooks has commands, but Git does not run them \
+                     — run 'git std init'"
+                )));
+            }
             Some(HookEntry {
                 name: hook_name,
                 enabled,
@@ -238,8 +247,29 @@ fn build_hooks_section(root: &Path) -> (Vec<HookEntry>, Vec<Hint>) {
             })
         })
         .collect();
+    // Not a listed hook, but `git std bootstrap` runs its commands.
+    read_hook_file(&hooks_dir, "bootstrap", &mut hints);
 
     (entries, hints)
+}
+
+/// The content of the `.hooks` file of `name`, or `None` if there is no such file and
+/// no shim runs it. A file that cannot be read gives a hint and counts as empty.
+fn read_hook_file(hooks_dir: &Path, name: &str, hints: &mut Vec<Hint>) -> Option<String> {
+    let path = hooks_dir.join(format!("{name}.hooks"));
+    let error = match std::fs::read_to_string(&path) {
+        Ok(content) => return Some(content),
+        Err(error) => error,
+    };
+    // A script of the user can have the name of a hook and needs no `.hooks` file.
+    let run = format!("git std hook run {name}");
+    let has_shim =
+        std::fs::read_to_string(hooks_dir.join(name)).is_ok_and(|shim| shim.contains(&run));
+    if error.kind() == std::io::ErrorKind::NotFound && !path.is_symlink() && !has_shim {
+        return None;
+    }
+    hints.push(Hint(format!("cannot read .githooks/{name}.hooks: {error}")));
+    Some(String::new())
 }
 
 // ── Configuration section ─────────────────────────────────────────────────────
@@ -296,9 +326,15 @@ fn build_config_section(root: &Path) -> (Vec<ConfigRow>, Vec<Hint>) {
     // warning to stderr (which would break JSON output).
     let mut toml_is_valid = true;
     if has_file {
-        let content = std::fs::read_to_string(&config_path).unwrap_or_default();
-        if let Err(e) = content.parse::<toml::Table>() {
-            hints.push(Hint(format!(".git-std.toml invalid: {e}")));
+        let problem = match std::fs::read_to_string(&config_path) {
+            Ok(content) => content
+                .parse::<toml::Table>()
+                .err()
+                .map(|e| format!(".git-std.toml invalid: {e}")),
+            Err(e) => Some(format!("cannot read .git-std.toml: {e}")),
+        };
+        if let Some(problem) = problem {
+            hints.push(Hint(problem));
             toml_is_valid = false;
         }
     }

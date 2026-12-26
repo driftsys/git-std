@@ -32,7 +32,7 @@ fn skip_hint_names_the_command_that_skips_the_hook() {
     for (hook, command) in [
         ("pre-commit", "git commit --no-verify"),
         ("commit-msg", "git commit --no-verify"),
-        ("pre-push", "git push --no-verify"),
+        ("pre-push", "add --no-verify to the git push command"),
         ("prepare-commit-msg", "GIT_STD_SKIP_HOOKS=1 git commit"),
         ("post-commit", "GIT_STD_SKIP_HOOKS=1 git commit"),
         ("post-merge", "GIT_STD_SKIP_HOOKS=1 git merge"),

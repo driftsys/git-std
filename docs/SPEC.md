@@ -557,17 +557,27 @@ codes in monorepo mode.
 the remote rejects one of them, or does not support atomic pushes, the bump ends
 with exit code `2`. If the remote already has one of the release tags on another
 object, the bump ends with exit code `2` before the push. The local release
-commit and tags stay. This also holds in monorepo mode. With the Git setting
-`push.recurseSubmodules=only`, `git push` does not push the release, so a bump
-that would push one ends with exit code `2` before it changes anything, also in
-a dry run.
+commit and tags stay. This also holds in monorepo mode. After any other failed
+push, the text output prints the command that pushes the branch and each release
+tag. If the remote branch then has a commit that the release does not have, it
+prints no command, but a hint: a rebase leaves the release tag on the old
+commit, so make the release again on top of the other commits. To find this, the
+bump reads the branch from each push URL with `git ls-remote` and compares it
+with `HEAD`. A commit that is not in the local repository counts as another
+commit. If the branch cannot be read, the command is printed. With the Git
+setting `push.recurseSubmodules=only`, `git push` does not push the release, so
+a bump that would push one ends with exit code `2` before it changes anything,
+also in a dry run.
 
 Without `--push`, a bump with text output prints a command that pushes the
-branch and each release tag, all of them or none. The command uses the remote to
-which `git push` pushes the branch, or else the only remote, or `origin`. It
-fails if the remote has one of the tags on another object, or if a commit of a
-submodule is on no remote. With `--no-tag` or `--no-commit` there is no such
-command. A dry run prints it only with `--stable`.
+branch and each release tag, all of them or none. It names each ref with its
+destination, such as `refs/heads/main:refs/heads/main`, so that
+`remote.<name>.push` and `push.default` do not change what the command pushes.
+The command uses the remote to which `git push` pushes the branch, or else the
+only remote, or `origin`. It fails if the remote has one of the tags on another
+object, or if a commit of a submodule is on no remote. With `--no-tag` or
+`--no-commit` there is no such command. A dry run prints it only with
+`--stable`.
 
 **Output:**
 
@@ -590,7 +600,7 @@ $ git std bump
   Committed: chore(release): 2.0.0
   Tagged:    v2.0.0
 
-  Push with: git push --atomic --no-follow-tags --recurse-submodules=check origin refs/heads/main refs/tags/v2.0.0
+  Push with: git push --atomic --no-follow-tags --recurse-submodules=check origin refs/heads/main:refs/heads/main refs/tags/v2.0.0:refs/tags/v2.0.0
 ```
 
 **Version file resolution:** git-std auto-detects
@@ -611,8 +621,9 @@ with `publish = false` and their own version. The bump uses the `version_files`
 of the root, not those of the packages. A `VERSION` file that a package lists
 there does not change. Without a checked-out branch, the command stops with
 exit code `1` before any change. It does not push the new branch, also with
-`--push`, but prints a command that does. The command uses the remote of
-`--push`, or else the one for the original branch.
+`--push`, but prints a command that does. It prints this command also when the
+push of the release fails. The command uses the remote of `--push`, or else the
+one for the original branch.
 
 **Calver support:** when `scheme = "calver"`, date-based
 segments are computed from the current date. Default
@@ -903,19 +914,20 @@ with the tag of the package as heading. The output names each file once.
 
 **Lock files:** they are synced after the version files of all packages and of
 the root are written. A lock file in the repository root is synced if a package
-with a new version uses its ecosystem, also when the root gets no new version. A
-lock file in a package directory is synced when that package gets a new version,
-except next to a `package.json` without `"version"` that the bump does not
-change. If the bump changes a `package.json`, the nearest Node lock file in its
-directory or above it, up to the root of the repository, is synced too. So a
-workspace in a subdirectory gets its lock file synced. A Node lock file is
+with a new version uses its ecosystem, also when the root gets no new version.
+A lock file in a package directory is synced when that package gets a new
+version, except next to a `package.json` without `"version"` that the bump does
+not change. If the bump changes a `package.json`, the nearest Node lock file in
+its directory or above it, up to the root of the repository, is synced too. So
+a workspace in a subdirectory gets its lock file synced. A Node lock file is
 synced only if a `package.json` is in the same directory; a pnpm workspace root
-needs one too. With `GIT_DIR` set by hand, also set `GIT_WORK_TREE`: otherwise
-the search that selects the package manager does not go above the directory of a
-package, and the bump can run npm in a yarn workspace. If the bump writes
-dependencies into a manifest, each `Cargo.lock` in its directory or above it is
-synced too, also without monorepo mode. See step 8 in §2.3 for the commands and
-for the files in the release commit.
+needs one too. With `GIT_DIR` set by hand, also set `GIT_WORK_TREE` to the
+absolute path of the root of the work tree: otherwise the search that selects
+the package manager does not go above the directory of a package, and the bump
+can run npm in a yarn workspace. If the bump writes dependencies into a
+manifest, each `Cargo.lock` in its directory or above it is synced too, also
+without monorepo mode. See step 8 in §2.3 for the commands and for the files in
+the release commit.
 
 **Dependency cascade:**
 
@@ -1557,6 +1569,10 @@ matches it. The first one is an argument, which `sh` expands, so `shellcheck`
 checks all scripts there. `$@` is the complete staged-file list, also with the
 files that do not match the pattern.
 
+For `pre-push`, the first hint is `add --no-verify to the git push command`: a
+`git push --no-verify` without the refs of the failed push can push a release
+commit without its tag.
+
 #### 2.5.3 `git std hook list`
 
 Display the git hooks and their commands:
@@ -1668,9 +1684,14 @@ It does not require Git LFS when no declaration is detected. Dry-run leaves
 filters, objects, and tracked hook policy unchanged.
 
 Detection scans tracked and visible untracked `.gitattributes` files, including
-nested files. It recognizes a `filter=lfs` attribute token on a non-comment
-line. It does not resolve macros, global attributes, or attributes in other
-branches or past commits. Detection only guides setup; it does not gate a push.
+nested files. It reads a file that is not valid UTF-8, and it recognizes a
+`filter=lfs` attribute token on a non-comment line. It does not resolve macros,
+global attributes, or attributes in other branches or past commits. It reads the
+files of the work tree: it does not find the rules of an attributes file that is
+only in the index, such as one that a sparse checkout leaves out. The scan ends
+at the first such attribute. If it finds a file before that cannot be read, `git
+std bootstrap` and `git std init` name the file and exit with `1`. Detection
+only guides setup; it does not gate a push.
 
 #### 2.7.2 Custom commands (`.githooks/bootstrap.hooks`)
 
@@ -1709,16 +1730,17 @@ command that project maintainers run once and commit.
    git-std and delegates to `git std bootstrap`.
 6. Generates `.githooks/bootstrap.hooks` template.
 7. Creates `.git-std.toml` with a taplo `#:schema`
-   directive and commented-out common fields. If the file
-   exists without some default keys, adds them and writes
-   the file again without its comments; the old file is
-   saved as `.git-std.toml.backup`. One of these keys is
-   `scopes = "auto"`, so strict linting then requires a scope
-   if the repository has scope directories. With `--force`,
-   the file is replaced without a backup.
+   directive and commented-out common fields. An existing
+   file stays as it is, except with `--force`, which
+   replaces it. Without `--force`, and with `--refresh`,
+   a file that cannot be read as UTF-8 text stops
+   `init` with exit code `1` before it changes anything.
 8. Appends a post-clone reminder to `AGENTS.md` and
    `README.md` (idempotent, HTML comment marker).
-9. Stages all created/modified files.
+9. Stages all created and modified files, and an
+   existing `.git-std.toml` that is untracked and not
+   ignored. A tracked `.git-std.toml` with uncommitted
+   edits is not staged.
 
 If LFS declarations are detected during interactive init, the maintainer may
 choose LFS setup. Non-interactive init leaves that choice to an explicit
@@ -1733,14 +1755,15 @@ choose LFS setup. Non-interactive init leaves that choice to an explicit
 
 **Flags:**
 
-| Flag      | Description              |
-| --------- | ------------------------ |
-| `--force` | Overwrite existing files |
+| Flag        | Description                                                   |
+| ----------- | ------------------------------------------------------------- |
+| `--force`   | Overwrite existing files                                      |
+| `--refresh` | Only create a missing `.git-std.toml`; keep hooks and scripts |
 
 **Exit codes:** `0` success, `1` failure.
 
-A second run keeps the hook files and scripts. It can add keys to
-`.git-std.toml` (step 7).
+A second run keeps the `.hooks` files, the scripts and `.git-std.toml`. It
+writes the shims again, for the hooks that are selected in that run.
 
 ### 2.9 `git std lfs install`
 
@@ -1759,10 +1782,15 @@ pre-push shell hook. The hook runner forwards Git's remote arguments and an
 independent copy of the ref-update stream to LFS. LFS decides which pushed
 objects need upload; deletion-only pushes are passed to LFS.
 
-`git std doctor` reports missing LFS tooling or a missing managed upload
-entry when LFS attributes are declared. It reports custom pre-push wrappers
-as unverified because their behavior cannot be established from the
-declarative hook file.
+`git std doctor` reports an attributes file that the detection (section 2.7.1)
+cannot read. It reports missing LFS tooling or a missing managed upload entry
+when LFS attributes are declared. It reports custom pre-push wrappers as
+unverified because their behavior cannot be established from the declarative
+hook file. `git std doctor` also reports a `.git-std.toml` or `.hooks` file that
+it cannot read. A missing `.hooks` file is reported if it is a broken link, or
+if a shim that runs `git std hook run <hook>` is active for it. A Git hook whose
+`.hooks` file has commands, but that has neither a shim nor a `.off` file, is
+reported too: Git does not run it.
 
 Comment out this entry to disable LFS uploads while retaining other pre-push
 checks. `git std hook disable pre-push` disables the whole hook. Bootstrap
@@ -1995,10 +2023,13 @@ regex = '<version>(.*)</version>'
 **Location:** git-std reads the file in the root of the work tree, also when a
 command runs in a subdirectory. In a linked worktree, that is the root of the
 linked worktree, also in a hook, where Git sets `GIT_DIR` but not
-`GIT_WORK_TREE`. A `GIT_DIR` of another repository stays in effect. `git std
-tag` reads the file from the target commit instead. Outside a work tree,
-commands that do not need a repository, such as `git std lint`, read the file in
-the current directory.
+`GIT_WORK_TREE`. A `GIT_DIR` of another repository stays in effect. If you set
+`GIT_DIR` to the Git directory of the main worktree by hand, also set
+`GIT_WORK_TREE` to the absolute path of the root of the work tree: without it,
+Git and git-std take the current directory as the root of the work tree. `git
+std tag` reads the file from the target commit instead. Outside a work tree,
+commands that do not need a repository, such as `git std lint`, read the file
+in the current directory.
 
 Paths in the file are relative to the root, except in `packages.version_files`,
 where they are relative to the package. A file path given to `--file` or

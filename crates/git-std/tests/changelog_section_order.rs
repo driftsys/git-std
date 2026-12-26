@@ -175,17 +175,3 @@ fn monorepo_changelogs_have_the_order_of_their_sections() {
 
     assert_monorepo_changelogs(repo.path());
 }
-
-#[test]
-fn a_refresh_of_the_configuration_keeps_the_order_of_the_sections() {
-    let repo = repository(&monorepo_configuration());
-    let path = repo.path();
-
-    git_std(path, &["init", "--refresh"]);
-
-    let refreshed = std::fs::read_to_string(path.join(".git-std.toml")).unwrap();
-    assert_ne!(refreshed, monorepo_configuration());
-    git(path, &["add", "."]);
-    git(path, &["commit", "-q", "-m", "chore: refresh"]);
-    assert_monorepo_changelogs(path);
-}

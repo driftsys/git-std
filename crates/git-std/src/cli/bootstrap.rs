@@ -89,14 +89,14 @@ fn check_hooks_path(root: &Path, dry_run: bool) -> bool {
 
 /// Detect `filter=lfs` in `.gitattributes` and run LFS setup.
 ///
-/// Returns `false` only when LFS rules are detected but `git-lfs` is not
-/// installed — this is a hard failure (exit 1).
+/// Returns `false` if the attributes files cannot be read, or if LFS rules are
+/// detected but the setup fails — this is a hard failure (exit 1).
 fn check_lfs(root: &Path, dry_run: bool) -> bool {
     match super::lfs::has_declarations(root) {
         Ok(false) => return true,
         Ok(true) => {}
         Err(error) => {
-            ui::error(&format!("cannot inspect .gitattributes: {error}"));
+            ui::error(&format!("cannot inspect LFS rules: {error}"));
             return false;
         }
     }

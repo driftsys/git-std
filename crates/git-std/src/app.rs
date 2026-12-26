@@ -236,7 +236,7 @@ pub enum Command {
         /// Overwrite existing files.
         #[arg(long)]
         force: bool,
-        /// Merge config defaults without overwriting hooks.
+        /// Only create a missing .git-std.toml; keep hooks and scripts.
         #[arg(long)]
         refresh: bool,
     },

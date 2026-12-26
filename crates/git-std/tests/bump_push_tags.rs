@@ -187,6 +187,8 @@ fn assert_taken(repo: &Path, remote: &Path, pushed_to: &str, tag: &str) {
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     let error = format!("cannot push to {pushed_to}: the remote already has the tag {tag}");
     assert!(stderr(&output).contains(&error), "{output:?}");
+    // The same push would fail again.
+    assert!(!stderr(&output).contains("git push "), "{output:?}");
     assert_eq!(git(remote, &["for-each-ref"]), before);
 }
 
