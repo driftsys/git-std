@@ -85,6 +85,11 @@ fn signatures_do_not_change_the_changelog() {
         format!("## Unreleased (2026-01-01)\n\n### Features\n\n- add a thing ({hash})\n");
     let text = git_std(repo.path(), &["changelog"]);
     assert!(text.contains(&expected), "{text}");
+
+    git(repo.path(), &["tag", "v9.0.0"]);
+    let expected = expected.replace("Unreleased", "9.0.0");
+    let text = git_std(repo.path(), &["changelog", "--full"]);
+    assert!(text.contains(&expected), "{text}");
 }
 
 #[test]

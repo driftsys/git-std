@@ -369,3 +369,22 @@ fn a_manifest_in_which_only_dependencies_change() {
         assert_stops(&files, "crates/c/Cargo.toml");
     }
 }
+
+/// The output has the files of the packages that have the new version already.
+#[test]
+fn a_failure_after_another_file_was_written() {
+    let files = [
+        (".git-std.toml", MONOREPO),
+        ("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n"),
+        ("crates/a/Cargo.toml", CARGO_A),
+        ("VERSION", "1.0.0\n"),
+    ];
+    let repo = repository(&files);
+    make_read_only(&repo.path().join("VERSION"));
+    let output = bump(repo.path(), &[]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let changed = git(repo.path(), &["diff", "--name-only"]);
+    assert_eq!(changed, "crates/a/Cargo.toml\n");
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert!(text.contains("crates/a/Cargo.toml"), "{text}");
+}

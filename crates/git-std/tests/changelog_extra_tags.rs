@@ -137,13 +137,22 @@ fn a_later_tag_with_a_higher_rank_does_not_move_the_release() {
             git(path, &["tag", "-d", tag], 5);
             git(path, &["tag", "-a", "-m", tag, &tag[1..], commit.trim()], 5);
         }
-        assert_eq!(changelogs(path), before);
+        // The links have the names of the new tags.
+        let renamed = before.map(|text| {
+            let parts = text.split("compare/v").collect::<Vec<_>>();
+            parts.join("compare/").replace("...v", "...")
+        });
+        assert_eq!(changelogs(path), renamed);
         git(
             path,
             &["tag", "-a", "-m", "new", "v1.0.0", "1.0.0^{commit}"],
             10,
         );
-        assert_eq!(changelogs(path), before);
+        let renamed = renamed.map(|text| {
+            text.replace("compare/1.0.0...", "compare/v1.0.0...")
+                .replace("...1.0.0\n", "...v1.0.0\n")
+        });
+        assert_eq!(changelogs(path), renamed);
     }
 }
 

@@ -240,14 +240,14 @@ Output goes to stdout by default. Pass `-w` / `--write` to
 write to `CHANGELOG.md` in the root of the work tree, or in
 the package with `--package`, or `-w <path>` for a custom path.
 A new section goes directly below the title and replaces the
-"Unreleased" sections that git-std wrote at the top.
+"Unreleased" sections that git-std wrote at the top. With `--range`, it writes
+them again, without the commits of the range.
 `--full` regenerates the root changelog from the history. In monorepo mode, the
-changelog of each package only gets its unreleased section. With `--package`,
-the command writes the unreleased changes of the package, and ignores `--range`
-and `--full`.
+changelog of each package in its own directory only gets its unreleased section.
+With `--package`, the command writes the unreleased changes of the package.
 
-`--full` and `--range` are mutually exclusive. Without
-either, generates an incremental changelog from the commits
+`--full`, `--range` and `--package` are mutually exclusive. Without
+them, generates an incremental changelog from the commits
 that no tag contains.
 
 A `--range` has the form `A..B`. An omitted `A` or `B` is `HEAD`. If it ends at

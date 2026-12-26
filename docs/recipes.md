@@ -283,7 +283,8 @@ hidden = ["chore"]             # show more commit types for core
 
 Each package gets its own `CHANGELOG.md` in its root
 directory (e.g. `crates/core/CHANGELOG.md`). The root
-`CHANGELOG.md` includes all commits from all packages.
+`CHANGELOG.md` includes all commits from all packages. A
+package with `path = "."` has no changelog of its own.
 
 ## Git hooks
 

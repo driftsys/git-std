@@ -1,9 +1,13 @@
 //! Build releases from the commits and tags of the repository.
 
+use std::collections::HashSet;
+
 use anyhow::Result;
 use standard_changelog::{ChangelogConfig, VersionRelease};
 
 use crate::git;
+
+use super::history::release_commits;
 
 /// Shorten each commit id to 7 characters and call `f` with `(&str, &str)` pairs.
 fn with_commit_pairs<T>(commits: &[(String, String)], f: impl FnOnce(&[(&str, &str)]) -> T) -> T {
@@ -20,11 +24,11 @@ fn with_commit_pairs<T>(commits: &[(String, String)], f: impl FnOnce(&[(&str, &s
 pub(crate) fn build_release_from_commits(
     commits: &[(String, String)],
     version: &str,
-    prev_tag: Option<&str>,
+    compare: Option<(&str, &str)>,
     config: &ChangelogConfig,
 ) -> Option<VersionRelease> {
     with_commit_pairs(commits, |refs| {
-        standard_changelog::build_release(refs, version, prev_tag, config)
+        standard_changelog::build_release(refs, version, compare, config)
     })
 }
 
@@ -36,11 +40,11 @@ pub(crate) fn build_release_from_commits(
 pub(crate) fn build_tagged_release_from_commits(
     commits: &[(String, String)],
     version: &str,
-    prev_tag: Option<&str>,
+    compare: Option<(&str, &str)>,
     config: &ChangelogConfig,
 ) -> VersionRelease {
     with_commit_pairs(commits, |refs| {
-        standard_changelog::build_tagged_release(refs, version, prev_tag, config)
+        standard_changelog::build_tagged_release(refs, version, compare, config)
     })
 }
 
@@ -55,14 +59,18 @@ fn release_tags(dir: &std::path::Path, tag_prefix: &str) -> Result<Vec<(String, 
     Ok(tags)
 }
 
-/// The changes in `HEAD` that no tag contains. The compare link starts at `prev_tag`.
+/// The changes in `HEAD` that no tag contains, without the commits `excluded`. The
+/// compare link starts at `prev_tag`.
 fn unreleased(
     dir: &std::path::Path,
     prev_tag: Option<&str>,
+    excluded: &HashSet<&str>,
     config: &ChangelogConfig,
 ) -> Result<Option<VersionRelease>> {
-    let commits = git::walk_untagged(dir)?;
-    let Some(mut release) = build_release_from_commits(&commits, "Unreleased", prev_tag, config)
+    let mut commits = git::walk_untagged(dir)?;
+    commits.retain(|(id, _)| !excluded.contains(id.as_str()));
+    let compare = prev_tag.map(|tag| (tag, "HEAD"));
+    let Some(mut release) = build_release_from_commits(&commits, "Unreleased", compare, config)
     else {
         return Ok(None);
     };
@@ -70,16 +78,17 @@ fn unreleased(
     Ok(Some(release))
 }
 
-/// Build only the unreleased version.
+/// Build only the unreleased version, without the commits `excluded`.
 pub(super) fn build_unreleased(
     dir: &std::path::Path,
     config: &ChangelogConfig,
     tag_prefix: &str,
+    excluded: &HashSet<&str>,
 ) -> Result<Option<VersionRelease>> {
     let tags = release_tags(dir, tag_prefix)?;
     let history = git::tags_in_history(dir)?;
     let newest = tags.iter().find(|(_, name)| history.contains(name));
-    unreleased(dir, newest.map(|(_, name)| name.as_str()), config)
+    unreleased(dir, newest.map(|(_, name)| name.as_str()), excluded, config)
 }
 
 /// Build version releases from git history.
@@ -89,31 +98,19 @@ pub(super) fn build_releases(
     tag_prefix: &str,
 ) -> Result<Vec<VersionRelease>> {
     let tags = release_tags(dir, tag_prefix)?;
+    let ids: Vec<&str> = tags.iter().map(|(id, _)| id.as_str()).collect();
+    let history = git::history(dir, &ids)?;
 
-    let mut releases: Vec<VersionRelease> = unreleased(dir, None, config)?.into_iter().collect();
-
-    for (i, (tag_oid, tag_name)) in tags.iter().enumerate() {
-        let prev_tag = tags.get(i + 1).map(|(_, name)| name.clone());
-        let prev_oid = tags.get(i + 1).map(|(oid, _)| oid.as_str());
-
-        let version = standard_changelog::without_v(tag_name);
-
-        let date = git::commit_date(dir, tag_oid)?;
-
-        let commits = git::walk_commits(dir, tag_oid, prev_oid)?;
-
-        // A release always contains its own commits. An empty range is an
-        // extra tag (for example `latest`) and is not a release.
-        if commits.is_empty() {
-            continue;
-        }
-
+    let unreleased = unreleased(dir, None, &HashSet::new(), config)?;
+    let mut releases: Vec<VersionRelease> = unreleased.into_iter().collect();
+    for ((_, tag), found) in tags.iter().zip(release_commits(&history, &ids)) {
+        let compare = found.previous.map(|i| (tags[i].1.as_str(), tag.as_str()));
+        let version = standard_changelog::without_v(tag);
         let mut release =
-            build_tagged_release_from_commits(&commits, version, prev_tag.as_deref(), config);
-        release.date = date;
+            build_tagged_release_from_commits(&found.commits, version, compare, config);
+        release.date = found.date;
         releases.push(release);
     }
-
     Ok(releases)
 }
 

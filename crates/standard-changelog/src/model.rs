@@ -17,12 +17,13 @@ pub struct ChangelogEntry {
 /// A version release with grouped commits.
 #[derive(Debug, Clone)]
 pub struct VersionRelease {
-    /// The version tag (e.g. `"0.2.0"`).
+    /// The name of the release in the heading (e.g. `"0.2.0"`).
     pub tag: String,
     /// The release date (e.g. `"2026-03-13"`).
     pub date: String,
-    /// The previous tag for generating compare URLs.
-    pub prev_tag: Option<String>,
+    /// The two ends of the compare link, as Git names them: the previous tag, and the one
+    /// of this release or `HEAD` (e.g. `"v0.1.0"` and `"v0.2.0"`).
+    pub compare: Option<(String, String)>,
     /// Grouped entries: `(section_name, entries)`.
     pub groups: Vec<(String, Vec<ChangelogEntry>)>,
     /// `BREAKING CHANGE` footer values.

@@ -205,8 +205,8 @@ pub enum Command {
     /// Generate a changelog (incremental by default, --full to regenerate).
     Changelog {
         /// Regenerate the root changelog from the history. In monorepo mode, the
-        /// changelog of each package only gets its unreleased section. With
-        /// --package, --full has no effect.
+        /// changelog of each package in its own directory only gets its unreleased
+        /// section.
         #[arg(long)]
         full: bool,
         /// Write to file instead of stdout. Optionally specify a path (default:
@@ -217,7 +217,7 @@ pub enum Command {
         #[arg(long, conflicts_with = "full")]
         range: Option<String>,
         /// Generate changelog for a specific package (monorepo only).
-        #[arg(short = 'p', long = "package")]
+        #[arg(short = 'p', long = "package", conflicts_with_all = ["full", "range"])]
         package: Option<String>,
     },
     /// Post-clone environment setup.

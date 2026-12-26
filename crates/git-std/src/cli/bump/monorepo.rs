@@ -10,7 +10,7 @@ use crate::app::OutputFormat;
 use crate::config::deps::{self, DependencyGraph};
 use crate::config::{PackageConfig, ProjectConfig, Scheme};
 use crate::contract::ContractMetadata;
-use crate::ecosystem::{PackageVersions, VersionFileFailure};
+use crate::ecosystem::{CrateVersions, LockSyncs, PackageVersions, VersionFileFailure};
 use crate::git;
 use crate::ui;
 
@@ -23,6 +23,10 @@ use super::error::{
 use super::lifecycle::run_lifecycle_hook;
 use super::monorepo_options::refused_level;
 use super::monorepo_root::{RootPlan, patch_level, plan_root};
+use super::package_tags::{
+    PackageTags, build_tag_name, find_latest_calver_package_tag, find_latest_package_tag,
+    package_release_tags, resolve_scheme,
+};
 use super::plan::parse_release_level;
 use super::push::{
     print_planned_push, push_release, push_target, refuse_submodule_only_push, release_push_command,
@@ -88,75 +92,6 @@ struct MonorepoPlanJson {
     dry_run: bool,
 }
 
-/// Find the latest tag matching a per-package tag template.
-///
-/// Given a tag template like `{name}@{version}`, computes the prefix for
-/// the package name (e.g. `core@`) and finds the best semver tag from the
-/// pre-collected tag list.
-fn find_latest_package_tag(
-    tags: &[(String, String)],
-    template: &str,
-    pkg_name: &str,
-) -> Option<(String, semver::Version)> {
-    let prefix = template
-        .replace("{name}", pkg_name)
-        .replace("{version}", "");
-
-    let mut best: Option<(String, semver::Version)> = None;
-    for (oid, name) in tags {
-        let ver_str = match name.strip_prefix(&prefix) {
-            Some(s) => s,
-            None => continue,
-        };
-        let ver = match semver::Version::parse(ver_str) {
-            Ok(v) => v,
-            Err(_) => continue,
-        };
-        match &best {
-            Some((_, current_best)) if ver <= *current_best => {}
-            _ => best = Some((oid.clone(), ver)),
-        }
-    }
-    best
-}
-
-/// Find the latest calver tag matching a per-package tag template.
-///
-/// Calver tags are matched by date-sorted order (newest creator date first).
-/// Returns `(commit_oid, version_string)`.
-fn find_latest_calver_package_tag(
-    tags: &[(String, String)],
-    template: &str,
-    pkg_name: &str,
-) -> Option<(String, String)> {
-    let prefix = template
-        .replace("{name}", pkg_name)
-        .replace("{version}", "");
-
-    for (oid, name) in tags {
-        let ver_str = match name.strip_prefix(&prefix) {
-            Some(s) => s,
-            None => continue,
-        };
-        if ver_str.starts_with(|c: char| c.is_ascii_digit()) {
-            return Some((oid.clone(), ver_str.to_string()));
-        }
-    }
-    None
-}
-
-/// Resolve the effective versioning scheme for a package.
-fn resolve_scheme(pkg: &PackageConfig, global: &Scheme) -> Scheme {
-    pkg.scheme.clone().unwrap_or_else(|| global.clone())
-}
-
-/// Build a tag name from the template, package name, and version string.
-fn build_tag_name(template: &str, pkg_name: &str, version: &str) -> String {
-    template
-        .replace("{name}", pkg_name)
-        .replace("{version}", version)
-}
-
 /// Format a bump level as a human-readable reason string.
 ///
 /// When `is_pre1` is true, labels reflect the pre-1.0 downshift
@@ -190,7 +125,7 @@ fn plan_package(
     pkg: &PackageConfig,
     head_oid: &str,
     tag_template: &str,
-    tags: &[(String, String)],
+    tags: &PackageTags,
     config: &ProjectConfig,
     opts: &BumpOptions,
 ) -> Result<Option<PackageBumpPlan>, i32> {
@@ -262,7 +197,7 @@ fn plan_package_calver(
     pkg: &PackageConfig,
     head_oid: &str,
     tag_template: &str,
-    tags: &[(String, String)],
+    tags: &PackageTags,
     config: &ProjectConfig,
     opts: &BumpOptions,
 ) -> Result<Option<PackageBumpPlan>, i32> {
@@ -371,22 +306,12 @@ pub(super) fn plan_monorepo_bump(
     let tag_template = &config.versioning.tag_template;
 
     // Collect all tags once to avoid O(n) git subprocess calls.
-    let tags =
-        git::collect_tags(&workdir).and_then(|tags| Ok((tags, git::tags_in_history(&workdir)?)));
-    let (mut all_tags, history) = match tags {
+    let all_tags = match package_release_tags(&workdir, config, &all_packages) {
         Ok(tags) => tags,
         Err(e) => {
             return git_failure(opts, format!("cannot read tags: {e}"));
         }
     };
-    for pkg in &all_packages {
-        if resolve_scheme(pkg, &config.scheme) != Scheme::Calver {
-            let prefix = build_tag_name(tag_template, &pkg.name, "");
-            git::retain_releases(&mut all_tags, &history, &prefix, || {
-                package_version(&workdir, pkg, config)
-            });
-        }
-    }
 
     // A level applies only to a package that has a release.
     let untagged = packages
@@ -509,7 +434,7 @@ fn apply_cascade(
     plans: &mut Vec<PackageBumpPlan>,
     all_packages: &[PackageConfig],
     dep_graph: &DependencyGraph,
-    tags: &[(String, String)],
+    tags: &PackageTags,
     config: &ProjectConfig,
     opts: &BumpOptions,
 ) -> Result<(), i32> {
@@ -563,7 +488,7 @@ fn create_cascade_plan(
     pkg: &PackageConfig,
     tag_template: &str,
     cascade_source: &str,
-    tags: &[(String, String)],
+    tags: &PackageTags,
     config: &ProjectConfig,
     opts: &BumpOptions,
 ) -> Result<PackageBumpPlan, i32> {
@@ -604,7 +529,7 @@ fn create_cascade_plan_calver(
     pkg: &PackageConfig,
     tag_template: &str,
     cascade_source: &str,
-    tags: &[(String, String)],
+    tags: &PackageTags,
     config: &ProjectConfig,
     opts: &BumpOptions,
 ) -> Result<PackageBumpPlan, i32> {
@@ -754,9 +679,39 @@ fn write_versions(
     root_plan: &Option<RootPlan>,
     package_plans: &[PackageBumpPlan],
 ) -> Result<(Vec<PathBuf>, Vec<String>), VersionFileFailure> {
+    let mut updated = Vec::new();
+    let result = write_version_files(workdir, config, root_plan, package_plans, &mut updated);
+    // After a failure too, the packages before the one that failed have the new version.
+    if opts.format != OutputFormat::Json {
+        print_versions(workdir, &updated);
+    }
+    let (mut all_modified, mut lock_syncs, crates) = result?;
+
+    let manifests = crates.update_dependencies()?;
+    lock_syncs.add_crates(workdir, &manifests);
+    for manifest in manifests {
+        let path = workdir.join(&manifest);
+        if opts.format != OutputFormat::Json && !all_modified.contains(&path) {
+            ui::item(&manifest.display().to_string(), DEPENDENCIES);
+        }
+        all_modified.push(path);
+    }
+
+    Ok((all_modified, lock_syncs.run(workdir)))
+}
+
+/// Write the new versions, and add each change to `updated`. Returns the modified paths,
+/// the lock files to sync, and the crates whose dependency entries need an update.
+fn write_version_files(
+    workdir: &Path,
+    config: &ProjectConfig,
+    root_plan: &Option<RootPlan>,
+    package_plans: &[PackageBumpPlan],
+    updated: &mut Vec<standard_version::UpdateResult>,
+) -> Result<(Vec<PathBuf>, LockSyncs, CrateVersions), VersionFileFailure> {
     let all_packages = config.resolved_packages(workdir);
     let mut all_modified: Vec<PathBuf> = Vec::new();
-    let mut lock_syncs = crate::ecosystem::LockSyncs::default();
+    let mut lock_syncs = LockSyncs::default();
     // Directories with version files of the packages.
     let mut package_dirs: Vec<PathBuf> = Vec::new();
 
@@ -785,7 +740,7 @@ fn write_versions(
     }
 
     let all_dirs: Vec<PathBuf> = all_packages.iter().map(|p| workdir.join(&p.path)).collect();
-    let crates = crate::ecosystem::CrateVersions::read(workdir, &all_dirs);
+    let crates = CrateVersions::read(workdir, &all_dirs);
 
     for plan in package_plans {
         let pkg_dir = workdir.join(&plan.path);
@@ -798,15 +753,7 @@ fn write_versions(
             &versions,
         )?;
 
-        for r in &bump_result.update_results {
-            if opts.format != OutputFormat::Json {
-                let rel = r.path.strip_prefix(workdir).unwrap_or(&r.path).display();
-                ui::item(
-                    &rel.to_string(),
-                    &format!("{} \u{2192} {}", r.old_version, r.new_version),
-                );
-            }
-        }
+        updated.extend(bump_result.update_results.iter().cloned());
 
         all_modified.extend(bump_result.update_results.iter().map(|r| r.path.clone()));
         all_modified.extend(bump_result.modified_paths);
@@ -825,31 +772,30 @@ fn write_versions(
             crate::config::resolve_custom_version_files(workdir, &config.version_files);
         let bump_result =
             crate::ecosystem::write_versions(workdir, &root.new_version, &custom_files, &versions)?;
-        for r in &bump_result.update_results {
-            if opts.format != OutputFormat::Json {
-                let rel = r.path.strip_prefix(workdir).unwrap_or(&r.path).display();
-                ui::item(
-                    &rel.to_string(),
-                    &format!("{} \u{2192} {}", r.old_version, r.new_version),
-                );
-            }
-        }
+        updated.extend(bump_result.update_results.iter().cloned());
         all_modified.extend(bump_result.update_results.iter().map(|r| r.path.clone()));
         all_modified.extend(bump_result.modified_paths);
         lock_syncs.add("", bump_result.lock_ecosystems);
     }
 
-    let manifests = crates.update_dependencies()?;
-    lock_syncs.add_crates(workdir, &manifests);
-    for manifest in manifests {
-        let path = workdir.join(&manifest);
-        if opts.format != OutputFormat::Json && !all_modified.contains(&path) {
-            ui::item(&manifest.display().to_string(), DEPENDENCIES);
-        }
-        all_modified.push(path);
-    }
+    Ok((all_modified, lock_syncs, crates))
+}
 
-    Ok((all_modified, lock_syncs.run(workdir)))
+/// Print each file once, with its version before and after the bump. The root and a
+/// package in its directory can write the same file.
+fn print_versions(workdir: &Path, updated: &[standard_version::UpdateResult]) {
+    for (i, first) in updated.iter().enumerate() {
+        let is_same = |other: &&standard_version::UpdateResult| other.path == first.path;
+        if updated[..i].iter().any(|other| is_same(&other)) {
+            continue;
+        }
+        let last = updated.iter().rfind(is_same).unwrap_or(first);
+        let path = first.path.strip_prefix(workdir).unwrap_or(&first.path);
+        ui::item(
+            &path.display().to_string(),
+            &format!("{} \u{2192} {}", first.old_version, last.new_version),
+        );
+    }
 }
 
 /// Generate per-package and root changelogs. Returns additional modified paths,
@@ -867,53 +813,71 @@ fn write_changelogs(
     let pkg_configs: std::collections::HashMap<&str, &PackageConfig> =
         all_packages.iter().map(|p| (p.name.as_str(), p)).collect();
     let mut paths = Vec::new();
+    let mut written = Vec::new();
+    let versioning = &config.versioning;
 
     for plan in package_plans {
-        let pkg_changelog_path = workdir.join(&plan.path).join("CHANGELOG.md");
+        let dir = workdir.join(&plan.path);
+        // The section of the root has the commits of this package too.
+        let is_in_root = dir == workdir;
+        if is_in_root && root_plan.is_some() {
+            continue;
+        }
+        let pkg_changelog_path = dir.join("CHANGELOG.md");
 
         let pkg_cl_override = pkg_configs
             .get(plan.name.as_str())
             .and_then(|pc| pc.changelog.as_ref());
         let pkg_cl_config = config.to_package_changelog_config(pkg_cl_override);
 
+        let prev_tag = plan.prev_version.as_ref();
+        let prev_tag =
+            prev_tag.map(|version| build_tag_name(&versioning.tag_template, &plan.name, version));
         let release = super::release_section::build_version_release(
             &plan.raw_commits,
-            &plan.new_version,
-            plan.prev_version.as_deref(),
+            // In the file of the root, a plain version is one of the root.
+            if is_in_root {
+                &plan.tag_name
+            } else {
+                &plan.new_version
+            },
+            prev_tag.as_deref().map(|tag| (tag, plan.tag_name.as_str())),
             &pkg_cl_config,
         );
         let existing = read_changelog(opts, workdir, &pkg_changelog_path)?;
         let output = standard_changelog::prepend_release(&existing, &release, &pkg_cl_config, host);
         write_changelog(workdir, &pkg_changelog_path, &output, opts)?;
+        written.push(&plan.tag_name);
         paths.push(pkg_changelog_path);
     }
 
     if let Some(root) = root_plan {
         let root_changelog_path = workdir.join("CHANGELOG.md");
+        let prev_tag = root.prev_version.as_ref();
+        let prev_tag = prev_tag.map(|version| format!("{}{version}", versioning.tag_prefix));
         let release = super::release_section::build_version_release(
             &root.raw_commits,
             &root.new_version,
-            root.prev_version.as_deref(),
+            prev_tag.as_deref().map(|tag| (tag, root.tag.as_str())),
             changelog_config,
         );
         let existing = read_changelog(opts, workdir, &root_changelog_path)?;
         let output =
             standard_changelog::prepend_release(&existing, &release, changelog_config, host);
         write_changelog(workdir, &root_changelog_path, &output, opts)?;
+        written.push(&root.tag);
         paths.push(root_changelog_path);
     }
 
     if opts.format != OutputFormat::Json {
         ui::blank();
         ui::info("Changelog:");
-        for plan in package_plans {
+        for (path, tag) in paths.iter().zip(written) {
+            let path = path.strip_prefix(workdir).unwrap_or(path);
             ui::item(
-                &format!("{}/CHANGELOG.md", plan.path),
-                &format!("prepended {} section", plan.tag_name),
+                &path.display().to_string(),
+                &format!("prepended {tag} section"),
             );
-        }
-        if let Some(root) = root_plan {
-            ui::item("CHANGELOG.md", &format!("prepended {} section", root.tag));
         }
     }
 

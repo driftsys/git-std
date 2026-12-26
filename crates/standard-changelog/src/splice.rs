@@ -2,8 +2,9 @@
 
 use crate::hidden::in_code_block_or_comment;
 use crate::link::without_v;
+use crate::targets::{definition_label, needed};
 use crate::title::{front_matter, title_end};
-use crate::unreleased::{generated_section, is_blank, is_section_start};
+use crate::unreleased::{generated_section, is_blank, is_generated_heading, is_section_start};
 
 /// Insert `section` directly below the title of `existing`, and remove the
 /// generated "Unreleased" sections at the top. All other text stays as it is,
@@ -35,14 +36,34 @@ pub(crate) fn splice(existing: &str, section: &str, title: &str) -> String {
     }
     out.push_str(&generated(section));
 
-    let (before, after) = without_generated_sections(rest, section);
-    for part in [before, after] {
+    let (before, targets, after) = without_generated_sections(head, rest, section);
+    for part in [before, &targets, after] {
         if !part.is_empty() {
+            if !out.ends_with('\n') {
+                out.push_str(line_end);
+            }
             out.push_str(line_end);
             out.push_str(&part.concat());
         }
     }
     out
+}
+
+/// Whether the first section of `changelog` is an "Unreleased" section that this crate
+/// wrote, so [`crate::prepend_release`] removes it. `title` is the configured title.
+pub fn starts_with_unreleased(changelog: &str, title: &str) -> bool {
+    let text = changelog.strip_prefix('\u{feff}').unwrap_or(changelog);
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let front_matter = front_matter(&lines);
+    let start = title_end(&lines, front_matter, title).unwrap_or(front_matter);
+    let rest = &lines[start..];
+    first_section(rest).is_some_and(|first| is_generated_heading(rest[first]))
+}
+
+/// The position of the first line that starts a section.
+fn first_section(lines: &[&str]) -> Option<usize> {
+    let hidden = in_code_block_or_comment(lines);
+    (0..lines.len()).find(|&i| !hidden[i] && is_section_start(lines[i]))
 }
 
 /// Whether `changelog` has a section of level 2 for `version`, with or without a `v`.
@@ -58,25 +79,31 @@ pub fn has_section(changelog: &str, version: &str) -> bool {
         .any(|name| without_v(name) == version)
 }
 
-/// The lines before and after the generated "Unreleased" sections, if the first
-/// section is one. Else, all lines are in the second part. The parts have no
-/// empty lines where they meet other text.
+/// The parts of `lines` before and after the generated "Unreleased" sections, if the
+/// first section is one, and between them the targets of links in these sections that other
+/// text needs, also `head`. Else, all lines are in the last part. The parts have no empty lines
+/// where they meet other text.
 fn without_generated_sections<'a, 'b>(
+    head: &[&str],
     lines: &'a [&'b str],
     new: &str,
-) -> (&'a [&'b str], &'a [&'b str]) {
-    let hidden = in_code_block_or_comment(lines);
-    let first = (0..lines.len()).find(|&i| !hidden[i] && is_section_start(lines[i]));
-    let (before, mut after) = lines.split_at(first.unwrap_or(0));
+) -> (&'a [&'b str], Vec<&'b str>, &'a [&'b str]) {
+    let (before, mut after) = lines.split_at(first_section(lines).unwrap_or(0));
     let mut is_removed = false;
+    let mut targets = Vec::new();
     while let Some(length) = generated_section(after, new) {
+        let section = after[..length].iter().copied();
+        targets.extend(section.filter(|line| definition_label(line).is_some()));
         after = trim_start(&after[length..]);
         is_removed = true;
     }
     if is_removed {
-        (trim_end(trim_start(before)), after)
+        let before = trim_end(trim_start(before));
+        let new: Vec<&str> = new.split_inclusive('\n').collect();
+        let targets = needed(&targets, &[head, before, &new, after].concat());
+        (before, targets, after)
     } else {
-        (&[], trim_start(lines))
+        (&[], Vec::new(), trim_start(lines))
     }
 }
 

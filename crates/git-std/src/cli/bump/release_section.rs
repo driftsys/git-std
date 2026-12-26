@@ -15,11 +15,11 @@ use super::{BumpOptions, FinalizeContext};
 pub(super) fn build_version_release(
     commits: &[(String, String)],
     version: &str,
-    prev_tag: Option<&str>,
+    compare: Option<(&str, &str)>,
     config: &standard_changelog::ChangelogConfig,
 ) -> VersionRelease {
     let mut release = super::super::changelog::build_tagged_release_from_commits(
-        commits, version, prev_tag, config,
+        commits, version, compare, config,
     );
 
     // Use today's date.
@@ -44,10 +44,14 @@ pub(super) fn planned_changelog(
         return Ok(None);
     }
     let changelog_config = config.to_changelog_config();
+    let tag = |version: &str| format!("{}{version}", config.versioning.tag_prefix);
+    let tags = ctx
+        .prev_version
+        .map(|prev| (tag(prev), tag(&ctx.new_version)));
     let release = build_version_release(
         ctx.raw_commits,
         &ctx.new_version,
-        ctx.prev_version,
+        tags.as_ref().map(|(from, to)| (from.as_str(), to.as_str())),
         &changelog_config,
     );
     let existing = read_changelog(opts, workdir, &workdir.join("CHANGELOG.md"))?;

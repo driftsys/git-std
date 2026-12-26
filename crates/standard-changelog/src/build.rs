@@ -1,4 +1,3 @@
-use crate::link::without_v;
 use crate::{ChangelogConfig, ChangelogEntry, VersionRelease};
 
 /// Build a [`VersionRelease`] from raw commit data.
@@ -9,6 +8,9 @@ use crate::{ChangelogConfig, ChangelogEntry, VersionRelease};
 /// get no entry, and neither do commits whose type is missing from
 /// [`ChangelogConfig::sections`]. A breaking commit of either kind still
 /// contributes its breaking change notes.
+///
+/// `compare` has the two ends of the link in the heading: the name of the previous tag,
+/// and the one of the release or `HEAD`.
 ///
 /// Returns `None` when no visible groups or breaking changes are produced.
 ///
@@ -30,10 +32,10 @@ use crate::{ChangelogConfig, ChangelogEntry, VersionRelease};
 pub fn build_release(
     commits: &[(&str, &str)],
     version: &str,
-    prev_tag: Option<&str>,
+    compare: Option<(&str, &str)>,
     config: &ChangelogConfig,
 ) -> Option<VersionRelease> {
-    let release = assemble_release(commits, version, prev_tag, config);
+    let release = assemble_release(commits, version, compare, config);
     if release.groups.is_empty() && release.breaking_changes.is_empty() {
         None
     } else {
@@ -56,23 +58,23 @@ pub fn build_release(
 ///
 /// let commits = vec![("abc1234", "chore(deps): update x")];
 /// let config = ChangelogConfig::default();
-/// let release = build_tagged_release(&commits, "1.0.1", Some("v1.0.0"), &config);
+/// let release = build_tagged_release(&commits, "1.0.1", Some(("v1.0.0", "v1.0.1")), &config);
 /// assert!(release.groups.is_empty());
-/// assert_eq!(release.prev_tag.as_deref(), Some("1.0.0"));
+/// assert_eq!(release.compare, Some(("v1.0.0".to_string(), "v1.0.1".to_string())));
 /// ```
 pub fn build_tagged_release(
     commits: &[(&str, &str)],
     version: &str,
-    prev_tag: Option<&str>,
+    compare: Option<(&str, &str)>,
     config: &ChangelogConfig,
 ) -> VersionRelease {
-    assemble_release(commits, version, prev_tag, config)
+    assemble_release(commits, version, compare, config)
 }
 
 fn assemble_release(
     commits: &[(&str, &str)],
     version: &str,
-    prev_tag: Option<&str>,
+    compare: Option<(&str, &str)>,
     config: &ChangelogConfig,
 ) -> VersionRelease {
     use std::collections::{HashMap, HashSet};
@@ -165,7 +167,7 @@ fn assemble_release(
     VersionRelease {
         tag: version.to_string(),
         date: String::new(),
-        prev_tag: prev_tag.map(|tag| without_v(tag).to_string()),
+        compare: compare.map(|(from, to)| (from.to_string(), to.to_string())),
         groups,
         breaking_changes,
     }
@@ -179,11 +181,14 @@ mod tests {
     fn build_tagged_release_returns_empty_release_when_all_hidden() {
         let config = ChangelogConfig::default();
         let commits = vec![("abc1234", "chore(deps): update x\n")];
-        let release = build_tagged_release(&commits, "1.0.1", Some("v1.0.0"), &config);
+        let release = build_tagged_release(&commits, "1.0.1", Some(("v1.0.0", "v1.0.1")), &config);
         assert_eq!(release.tag, "1.0.1");
         assert!(release.groups.is_empty());
         assert!(release.breaking_changes.is_empty());
-        assert_eq!(release.prev_tag, Some("1.0.0".to_string()));
+        assert_eq!(
+            release.compare,
+            Some(("v1.0.0".to_string(), "v1.0.1".to_string()))
+        );
     }
 
     #[test]
@@ -206,7 +211,7 @@ mod tests {
             "abc1234",
             "build!: drop support for Rust 1.70\n\nBREAKING CHANGE: MSRV is now 1.80",
         )];
-        let release = build_tagged_release(&commits, "2.0.0", Some("v1.0.0"), &config);
+        let release = build_tagged_release(&commits, "2.0.0", Some(("v1.0.0", "v1.0.1")), &config);
         assert_eq!(release.breaking_changes, vec!["MSRV is now 1.80"]);
         assert!(release.groups.is_empty());
         let rendered = crate::render_version(&release, &config, &crate::RepoHost::Unknown);
@@ -288,9 +293,13 @@ mod tests {
             "abc1234",
             "feat: new api\n\nBREAKING CHANGE: removed old endpoints",
         )];
-        let release = build_release(&commits, "2.0.0", Some("v1.0.0"), &config).unwrap();
+        let release =
+            build_release(&commits, "2.0.0", Some(("v1.0.0", "v1.0.1")), &config).unwrap();
         assert_eq!(release.breaking_changes, vec!["removed old endpoints"]);
-        assert_eq!(release.prev_tag, Some("1.0.0".to_string()));
+        assert_eq!(
+            release.compare,
+            Some(("v1.0.0".to_string(), "v1.0.1".to_string()))
+        );
     }
 
     #[test]
@@ -405,7 +414,8 @@ mod squash_tests {
                 "Multi-line  note.\n\nSecond paragraph.",
             ]
         );
-        let other = build_release(&commits[..1], "2.0.0", Some("1.0.0"), &config).unwrap();
+        let other =
+            build_release(&commits[..1], "2.0.0", Some(("v1.0.0", "v2.0.0")), &config).unwrap();
         assert_eq!(other.breaking_changes.len(), 1);
     }
 
@@ -416,7 +426,7 @@ mod squash_tests {
             "abc1234",
             "custom!: drop X\n\nBREAKING CHANGE: X is removed",
         )];
-        let release = build_tagged_release(&commits, "2.0.0", Some("v1.0.0"), &config);
+        let release = build_tagged_release(&commits, "2.0.0", Some(("v1.0.0", "v1.0.1")), &config);
         assert_eq!(release.breaking_changes, vec!["X is removed"]);
         assert!(release.groups.is_empty());
         let rendered = crate::render_version(&release, &config, &crate::RepoHost::Unknown);

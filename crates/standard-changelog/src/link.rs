@@ -172,53 +172,26 @@ pub fn without_v(tag: &str) -> &str {
         .unwrap_or(tag)
 }
 
-/// The tag of a release: a plain version has the prefix `v`, and any other name is
-/// complete.
-fn tag_name(name: &str) -> String {
-    let prefix = if name.starts_with(|c: char| c.is_ascii_digit()) {
-        "v"
-    } else {
-        ""
-    };
-    format!("{prefix}{name}")
-}
-
 /// Format a version heading with an optional compare link (reference-style).
 pub(crate) fn version_heading(
     release: &VersionRelease,
     host: &RepoHost,
     defs: &mut LinkDefs,
 ) -> String {
-    let version_link = if let Some(prev) = &release.prev_tag {
-        match host {
-            RepoHost::GitHub { url } => {
-                add_link_def(
-                    defs,
-                    &release.tag,
-                    &format!(
-                        "{url}/compare/{}...{}",
-                        tag_name(prev),
-                        tag_name(&release.tag)
-                    ),
-                );
-                format!("[{tag}]", tag = release.tag)
-            }
-            RepoHost::GitLab { url } => {
-                add_link_def(
-                    defs,
-                    &release.tag,
-                    &format!(
-                        "{url}/-/compare/{}...{}",
-                        tag_name(prev),
-                        tag_name(&release.tag)
-                    ),
-                );
-                format!("[{tag}]", tag = release.tag)
-            }
-            RepoHost::Unknown => release.tag.clone(),
+    let tag = &release.tag;
+    let base = match host {
+        RepoHost::GitHub { url } => Some(format!("{url}/compare")),
+        RepoHost::GitLab { url } => Some(format!("{url}/-/compare")),
+        RepoHost::Unknown => None,
+    };
+    let version_link = match base.zip(release.compare.as_ref()) {
+        Some((base, (from, to))) => {
+            // Git allows these characters, but in a URL they have another meaning.
+            let [from, to] = [from, to].map(|tag| tag.replace('%', "%25").replace('#', "%23"));
+            add_link_def(defs, tag, &format!("{base}/{from}...{to}"));
+            format!("[{tag}]")
         }
-    } else {
-        release.tag.clone()
+        None => tag.clone(),
     };
 
     format!("## {version_link} ({date})", date = release.date)

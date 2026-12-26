@@ -1,5 +1,6 @@
 //! The changelog of a revision range.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use standard_changelog::{ChangelogConfig, RepoHost};
@@ -9,7 +10,8 @@ use crate::git::{self, GitError};
 use crate::ui;
 
 use super::releases::{
-    build_release_from_commits, build_tagged_release_from_commits, one_tag_per_commit,
+    build_release_from_commits, build_tagged_release_from_commits, build_unreleased,
+    one_tag_per_commit,
 };
 use super::{ChangelogOptions, existing_or_error, write_output};
 
@@ -86,11 +88,11 @@ pub(super) fn run_range(
 
     // A release has the maintenance line when no commit is visible, and a compare
     // link. A range without a tag at each end can be a part of a release.
-    let release = if let (Some(from), Some(_)) = (&from_tag, &end_tag) {
+    let release = if let (Some(from), Some(to)) = (&from_tag, &end_tag) {
         Some(build_tagged_release_from_commits(
             &commits,
             version,
-            Some(from),
+            Some((from, to)),
             config,
         ))
     } else {
@@ -129,7 +131,19 @@ pub(super) fn run_range(
         ui::error(&format!("{name} already has a section for {version}"));
         return 1;
     }
-    let output = standard_changelog::prepend_release(&existing, &release, config, host);
+    let mut releases = vec![release];
+    if standard_changelog::starts_with_unreleased(&existing, &config.title) {
+        // The new sections replace this one, so write it again.
+        let in_range: HashSet<&str> = commits.iter().map(|(id, _)| id.as_str()).collect();
+        match build_unreleased(dir, config, &opts.tag_prefix, &in_range) {
+            Ok(unreleased) => releases.splice(0..0, unreleased),
+            Err(e) => {
+                ui::error(&e.to_string());
+                return 1;
+            }
+        };
+    }
+    let output = standard_changelog::prepend_releases(&existing, &releases, config, host);
     write_output(&output, opts)
 }
 

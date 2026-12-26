@@ -1,8 +1,11 @@
 //! The changelogs of the packages in a monorepo.
 
+use std::path::Path;
+
 use standard_changelog::{ChangelogConfig, RepoHost};
 
-use crate::config::ProjectConfig;
+use crate::cli::bump::package_tags::{PackageTags, latest_package_release, package_release_tags};
+use crate::config::{PackageConfig, ProjectConfig};
 use crate::git;
 use crate::ui;
 
@@ -12,7 +15,7 @@ use super::{ChangelogOptions, DEFAULT_FILE, existing_or_error, run_full};
 /// Generate changelog for a single package using path-filtered commits and the
 /// changelog settings of the package.
 pub(super) fn run_package_changelog(
-    dir: &std::path::Path,
+    dir: &Path,
     project_config: &ProjectConfig,
     host: &RepoHost,
     opts: &ChangelogOptions,
@@ -34,9 +37,28 @@ pub(super) fn run_package_changelog(
             return 1;
         }
     };
+    let tags = match package_release_tags(&workdir, project_config, &packages) {
+        Ok(tags) => tags,
+        Err(e) => {
+            ui::error(&e.to_string());
+            return 1;
+        }
+    };
+    write_package_changelog(&workdir, project_config, host, opts, pkg, &tags)
+}
+
+/// Write or print the unreleased changes of `pkg`.
+fn write_package_changelog(
+    workdir: &Path,
+    project_config: &ProjectConfig,
+    host: &RepoHost,
+    opts: &ChangelogOptions,
+    pkg: &PackageConfig,
+    tags: &PackageTags,
+) -> i32 {
     let config = &project_config.to_package_changelog_config(pkg.changelog.as_ref());
 
-    let head_oid = match git::head_oid(dir) {
+    let head_oid = match git::head_oid(workdir) {
         Ok(oid) => oid,
         Err(e) => {
             ui::error(&format!("cannot resolve HEAD: {e}"));
@@ -44,32 +66,12 @@ pub(super) fn run_package_changelog(
         }
     };
 
-    // Find latest per-package tag.
-    let tag_template = &opts.tag_template;
-    let prefix = tag_template
-        .replace("{name}", pkg_name)
-        .replace("{version}", "");
-
-    let tags = match git::collect_commit_tags(dir) {
-        Ok(t) => t,
-        Err(e) => {
-            ui::error(&e.to_string());
-            return 1;
-        }
-    };
-
-    let latest_tag: Option<(String, String)> = tags
-        .iter()
-        .filter(|(_, name)| name.starts_with(&prefix))
-        .max_by_key(|(_, name)| {
-            name.strip_prefix(&prefix)
-                .and_then(|v| semver::Version::parse(v).ok())
-        })
-        .map(|(oid, name)| (oid.clone(), name.clone()));
+    // The changes that the next bump releases.
+    let latest_tag = latest_package_release(tags, project_config, pkg);
 
     let tag_oid = latest_tag.as_ref().map(|(oid, _)| oid.as_str());
     // The path of the package is relative to the root of the work tree.
-    let commits = match git::walk_commits_for_path(&workdir, &head_oid, tag_oid, &[&pkg.path]) {
+    let commits = match git::walk_commits_for_path(workdir, &head_oid, tag_oid, &[&pkg.path]) {
         Ok(c) => c,
         Err(e) => {
             ui::error(&format!("cannot walk commits: {e}"));
@@ -78,20 +80,20 @@ pub(super) fn run_package_changelog(
     };
 
     if commits.is_empty() {
-        ui::print(&format!("no unreleased changes found for {pkg_name}"));
+        ui::print(&format!("no unreleased changes found for {}", pkg.name));
         return 0;
     }
 
-    let prev_tag_name = latest_tag.as_ref().map(|(_, name)| name.as_str());
-    let release = match build_release_from_commits(&commits, "Unreleased", prev_tag_name, config) {
+    let compare = latest_tag.as_ref().map(|(_, name)| (name.as_str(), "HEAD"));
+    let release = match build_release_from_commits(&commits, "Unreleased", compare, config) {
         Some(mut r) => {
-            if let Ok(date) = git::commit_date(dir, &head_oid) {
+            if let Ok(date) = git::commit_date(workdir, &head_oid) {
                 r.date = date;
             }
             r
         }
         None => {
-            ui::print(&format!("no conventional commits found for {pkg_name}"));
+            ui::print(&format!("no conventional commits found for {}", pkg.name));
             return 0;
         }
     };
@@ -104,7 +106,7 @@ pub(super) fn run_package_changelog(
 
     let filename = filename.as_deref().unwrap_or(DEFAULT_FILE);
     let output_path = workdir.join(&pkg.path).join(filename);
-    let name = output_path.strip_prefix(&workdir).unwrap_or(&output_path);
+    let name = output_path.strip_prefix(workdir).unwrap_or(&output_path);
     let Some(existing) = existing_or_error(&output_path, &name.display().to_string()) else {
         return 1;
     };
@@ -119,9 +121,9 @@ pub(super) fn run_package_changelog(
 }
 
 /// Full monorepo changelog: regenerate the root changelog and add the unreleased
-/// changes to the changelog of each package.
+/// changes to the changelog of each package in its own directory.
 pub(super) fn run_full_monorepo(
-    dir: &std::path::Path,
+    dir: &Path,
     project_config: &ProjectConfig,
     config: &ChangelogConfig,
     host: &RepoHost,
@@ -135,12 +137,21 @@ pub(super) fn run_full_monorepo(
         }
     };
 
-    let packages = project_config.resolved_packages(&workdir);
+    // The changelog of a package in the root is the one of the root.
+    let mut packages = project_config.resolved_packages(&workdir);
+    let tags = match package_release_tags(&workdir, project_config, &packages) {
+        Ok(tags) => tags,
+        Err(e) => {
+            ui::error(&e.to_string());
+            return 1;
+        }
+    };
+    packages.retain(|pkg| workdir.join(&pkg.path) != workdir);
     if opts.write.is_some() {
         // The changelogs of the packages are not replaced. Find one that cannot be
         // read before the first one is written.
         for pkg in &packages {
-            let path = std::path::Path::new(&pkg.path).join("CHANGELOG.md");
+            let path = Path::new(&pkg.path).join("CHANGELOG.md");
             let name = path.display().to_string();
             if existing_or_error(&workdir.join(&path), &name).is_none() {
                 return 1;
@@ -161,10 +172,9 @@ pub(super) fn run_full_monorepo(
             range: None,
             package: Some(pkg.name.clone()),
             monorepo: true,
-            tag_template: opts.tag_template.clone(),
             tag_prefix: opts.tag_prefix.clone(),
         };
-        let code = run_package_changelog(dir, project_config, host, &pkg_opts, &pkg.name);
+        let code = write_package_changelog(&workdir, project_config, host, &pkg_opts, pkg, &tags);
         if code != 0 {
             return code;
         }
