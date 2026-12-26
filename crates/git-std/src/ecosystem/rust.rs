@@ -4,12 +4,12 @@ use std::path::Path;
 
 use standard_version::{CargoVersionFile, UpdateResult, VersionFile};
 
+use super::readable::read_member;
 use super::workspace_deps::{dependency_version, update_workspace_deps};
 use super::{
     Ecosystem, PackageVersions, SyncOutcome, VersionFileFailure, WriteOutcome, file_io,
     native_write, try_sync,
 };
-use crate::ui;
 
 pub struct Rust;
 
@@ -30,7 +30,7 @@ pub(super) fn detect_workspace_manifests(root: &Path) -> Vec<standard_version::D
     };
 
     let mut detected = Vec::new();
-    if preview_workspace_manifest(&content, "__git_std_preview_version__")
+    if updated_manifest(&content, "__git_std_preview_version__", false)
         .is_some_and(|updated| updated != content)
     {
         detected.push(standard_version::DetectedFile {
@@ -88,7 +88,8 @@ fn workspace_native_write(
 
     let root_content = match std::fs::read_to_string(&root_cargo) {
         Ok(c) => c,
-        Err(_) => return Ok(WriteOutcome::NotDetected),
+        // `native_write` reports the error.
+        Err(_) => return native_write(root, &CargoVersionFile, new_version),
     };
 
     // Parse to discover workspace members. Fall back to single-crate path on
@@ -162,7 +163,7 @@ fn workspace_native_write(
             &results,
         )
     };
-    if let Some(updated) = update_workspace_deps(&root_content_after, &parsed, version_of) {
+    if let Some(updated) = update_workspace_deps(&root_content_after, &parsed, version_of, true) {
         file_io::write(&root_cargo, &updated)?;
         if !results.iter().any(|result| result.path == root_cargo) {
             // Ensure the root manifest path is tracked even when another
@@ -187,6 +188,12 @@ fn workspace_native_write(
 
 /// Preview the root Cargo manifest bytes produced by the workspace writer.
 pub(crate) fn preview_workspace_manifest(content: &str, new_version: &str) -> Option<String> {
+    updated_manifest(content, new_version, true)
+}
+
+/// The manifest after the update. `is_reported` gives a warning for each entry that
+/// must be updated by hand.
+fn updated_manifest(content: &str, new_version: &str, is_reported: bool) -> Option<String> {
     let parsed: toml::Value = toml::from_str(content).ok()?;
     let has_members = parsed
         .get("workspace")
@@ -201,43 +208,35 @@ pub(crate) fn preview_workspace_manifest(content: &str, new_version: &str) -> Op
         .write_version(content, new_version)
         .unwrap_or_else(|_| content.to_string());
     let version_of = |_: &str| Some(new_version.to_string());
-    Some(update_workspace_deps(&version_updated, &parsed, version_of).unwrap_or(version_updated))
+    let updated = update_workspace_deps(&version_updated, &parsed, version_of, is_reported);
+    Some(updated.unwrap_or(version_updated))
 }
 
 /// Return `true` if the manifest contains `publish = false` in its
 /// `[package]` section — such crates are never published to crates.io and
 /// must not have their version dragged along with the workspace.
-fn is_publish_false(content: &str) -> bool {
-    let mut in_package = false;
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed == "[package]" {
-            in_package = true;
-        } else if trimmed.starts_with('[') {
-            in_package = false;
-        }
-        if in_package && trimmed.starts_with("publish") && trimmed.contains("false") {
-            return true;
-        }
-    }
-    false
+pub(super) fn is_publish_false(content: &str) -> bool {
+    let publish = package_field(content, "publish");
+    publish.is_some_and(|publish| publish.as_bool() == Some(false))
+}
+
+/// The value of `field` in `[package]`, if the manifest is valid.
+pub(super) fn package_field(content: &str, field: &str) -> Option<toml::Value> {
+    let manifest: toml::Table = content.parse().ok()?;
+    manifest.get("package")?.get(field).cloned()
 }
 
 /// Try to update a single member crate's `Cargo.toml`.
 ///
 /// Silently skips the file if it has no pinned `version` field (e.g. uses
-/// `version.workspace = true`). Emits a warning if it cannot read the file.
+/// `version.workspace = true`).
 fn update_member_crate(
     path: &Path,
     new_version: &str,
     results: &mut Vec<UpdateResult>,
 ) -> Result<(), VersionFileFailure> {
-    let content = match std::fs::read_to_string(path) {
-        Ok(c) => c,
-        Err(e) => {
-            ui::warning(&format!("{}: {e}", path.display()));
-            return Ok(());
-        }
+    let Some(content) = read_member(path)? else {
+        return Ok(());
     };
 
     // Skip crates with `publish = false` — they have their own release cycle

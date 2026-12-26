@@ -90,13 +90,27 @@ fn unpublished_members_still_validate_their_other_sources() {
         "publish=false\nversion='0.2.0'",
     ] {
         let r = workspace("", member);
-        std::fs::write(r.path().join("member/VERSION"), "0.3.0").unwrap();
+        std::fs::write(
+            r.path().join("member/package.json"),
+            "{\"version\": \"0.3.0\"}",
+        )
+        .unwrap();
         git(r.path(), &["add", "."]);
         git(r.path(), &["commit", "--amend", "--no-edit"]);
         let before = git(r.path(), &["show-ref"]);
         assert_eq!(tag(r.path(), &["HEAD"]).status.code(), Some(1));
         assert_eq!(git(r.path(), &["show-ref"]), before);
     }
+}
+
+/// A bump changes the file only if it has the version of the crate.
+#[test]
+fn the_plain_version_file_of_a_member_is_not_compared() {
+    let r = workspace("", "version.workspace=true");
+    std::fs::write(r.path().join("member/VERSION"), "0.3.0").unwrap();
+    git(r.path(), &["add", "."]);
+    git(r.path(), &["commit", "--amend", "--no-edit"]);
+    ok(tag(r.path(), &["HEAD"]));
 }
 
 #[test]

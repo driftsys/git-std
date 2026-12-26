@@ -3,6 +3,7 @@ use super::{
     types::{refuse, require},
 };
 use crate::config::{ProjectConfig, Scheme, VersionFileConfig};
+use crate::ecosystem::PackageVersions;
 use anyhow::{Context, Result};
 use standard_version::{CustomVersionFile, RegexVersionFile};
 use std::path::Path;
@@ -125,21 +126,26 @@ pub(super) fn check_in_root(
     Ok(basis(!custom.is_empty()))
 }
 
+/// Check the version sources in `root`. Without `packages`, it is a member of a Cargo
+/// workspace, and its `VERSION` file does not count.
 pub(super) fn check(
     root: &Path,
     workspace: &Path,
     expected: &str,
     configs: &[VersionFileConfig],
+    packages: Option<&PackageVersions>,
     is_monorepo: bool,
 ) -> Result<String> {
     let custom = check_custom(root, expected, configs, None)?;
     let structural = super::manifests::validate(root, expected, is_monorepo)?;
-    let is_plain_configured = crate::ecosystem::is_plain_file_configured(&custom);
+    let is_plain_configured =
+        packages.is_none_or(|packages| packages.has_configured_plain_file(root));
     let observed: Vec<_> = standard_version::detect_version_files(root, &custom)
         .map_err(|e| refuse(e.to_string()))?
         .into_iter()
         .filter(|file| !structural.paths.contains(&file.path))
-        // `check_custom` checked a configured file with its own pattern.
+        // Another check of the entry uses its own pattern. In a workspace member, a bump
+        // leaves a file with another version as it is.
         .filter(|file| !is_plain_configured || file.path != root.join("VERSION"))
         .collect();
     for file in &observed {

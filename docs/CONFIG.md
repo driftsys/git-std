@@ -228,8 +228,8 @@ version_files glob: <pattern>`) but does not fail the bump. A literal path
 
 Entries with a missing (non-glob) `path` or missing `regex` are silently
 skipped. These are in addition to auto-detected version files
-(e.g. `Cargo.toml`). An entry for the plain `VERSION` file replaces its
-built-in update.
+(e.g. `Cargo.toml`). An entry for a plain `VERSION` file replaces its
+built-in update, if the pattern matches the content.
 
 ### `[[packages]]`
 

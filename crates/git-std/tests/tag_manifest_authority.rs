@@ -75,3 +75,34 @@ fn strict_json_and_yaml_mapping_requirements_are_enforced() {
         assert_eq!(git(r.path(), &["show-ref"]), before);
     }
 }
+
+/// The version of Poetry counts if the project has none, as in `git std bump`.
+#[test]
+fn the_poetry_version_is_checked_if_the_project_has_none() {
+    let poetry = |version: &str| format!("[tool.poetry]\nversion = \"{version}\"\n");
+    let without = "[project]\nname = \"a\"\ndynamic = [\"version\"]\n\n";
+    let project = "[project]\nname = \"a\"\nversion = \"1.2.3\"\n\n";
+    for (content, is_accepted) in [
+        (poetry("9.9.9"), false),
+        (format!("{without}{}", poetry("9.9.9")), false),
+        (poetry("1.2.3"), true),
+        (format!("{without}{}", poetry("1.2.3")), true),
+        (format!("{project}{}", poetry("9.9.9")), true),
+        (format!("{}\n{project}", poetry("9.9.9")), true),
+    ] {
+        let r = manifest_repo("pyproject.toml", &content);
+        let before = git(r.path(), &["show-ref"]);
+        let output = tag(r.path(), &["HEAD", "--format", "json"]);
+        if is_accepted {
+            let value = ok(output);
+            assert_eq!(value["tags"][0]["version_basis"], "manifest", "{content}");
+        } else {
+            assert_eq!(output.status.code(), Some(1), "{content}: {output:?}");
+            assert_eq!(git(r.path(), &["show-ref"]), before, "{content}");
+            let output = tag(r.path(), &["HEAD"]);
+            let error = String::from_utf8_lossy(&output.stderr);
+            let expected = "version mismatch in pyproject.toml: expected 1.2.3, found 9.9.9";
+            assert!(error.contains(expected), "{content}: {error}");
+        }
+    }
+}

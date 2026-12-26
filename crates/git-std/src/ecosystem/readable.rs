@@ -1,0 +1,117 @@
+//! The check that a bump can read and update all version files, before it changes any file.
+
+use std::path::Path;
+
+use standard_version::{CargoVersionFile, CustomVersionFile, RegexVersionFile};
+
+use super::members::member_manifests;
+use super::rust::is_publish_false;
+use super::{
+    PackageVersions, VersionFileFailure, all_ecosystems, dry_run_version_files, file_io, plain,
+};
+
+/// Check that no file in which the bump of `root` writes the version is a symbolic
+/// link. It does not write the manifest of another package.
+pub(crate) fn refuse_links(
+    root: &Path,
+    custom_files: &[CustomVersionFile],
+    packages: &PackageVersions,
+) -> Result<(), VersionFileFailure> {
+    for file in dry_run_version_files(root, custom_files, packages) {
+        // #771: only the version of a dependency can change in this manifest.
+        if file.old_version.is_empty() {
+            continue;
+        }
+        let dir = file.path.parent().unwrap_or(root);
+        let is_custom = custom_files
+            .iter()
+            .any(|custom| root.join(&custom.path) == file.path);
+        if dir == root || is_custom || !packages.contains(dir) {
+            file_io::refuse_link(&file.path)?;
+        }
+    }
+    Ok(())
+}
+
+/// Check that the bump can read each file in `root` that can have a version.
+pub(crate) fn check_readable(
+    root: &Path,
+    custom_files: &[CustomVersionFile],
+    packages: &PackageVersions,
+) -> Result<(), VersionFileFailure> {
+    for eco in &all_ecosystems() {
+        if eco.name() == "plain" || !eco.detect(root) {
+            continue;
+        }
+        if let Some(engine) = eco.version_file_engine() {
+            for path in engine.filenames().iter().map(|name| root.join(name)) {
+                if path.exists() {
+                    let content = file_io::read_candidate(&path, engine.as_ref())?;
+                    // The bump also checks the version of a project that uses Poetry.
+                    if content.is_none()
+                        && eco.name() == "python"
+                        && root.join("poetry.lock").exists()
+                    {
+                        file_io::read(&path)?;
+                    }
+                }
+            }
+        }
+        if eco.name() == "rust" {
+            check_members(root)?;
+        }
+    }
+    for dir in plain::directories(root, custom_files, packages) {
+        file_io::read(&dir.join("VERSION"))?;
+    }
+    for file in custom_files {
+        let path = root.join(&file.path);
+        if path.exists() {
+            read_custom(&path, file)?;
+        }
+    }
+    Ok(())
+}
+
+/// Check that the bump can read the manifests of the workspace members. The one of a
+/// crate with `publish = false` can have any encoding.
+fn check_members(root: &Path) -> Result<(), VersionFileFailure> {
+    let path = root.join("Cargo.toml");
+    if file_io::read_candidate(&path, &CargoVersionFile)?.is_none() {
+        // Without its members, a workspace would get no version.
+        let bytes = std::fs::read(&path).unwrap_or_default();
+        let is_workspace = String::from_utf8_lossy(&bytes).contains("[workspace");
+        return if is_workspace {
+            file_io::read(&path).map(drop)
+        } else {
+            Ok(())
+        };
+    }
+    for path in member_manifests(root) {
+        read_member(&path)?;
+    }
+    Ok(())
+}
+
+/// A file with an entry in `version_files`. `None` if it is not valid UTF-8 and has no
+/// version: a pattern for several files can also match an image.
+pub(super) fn read_custom(
+    path: &Path,
+    file: &CustomVersionFile,
+) -> Result<Option<String>, VersionFileFailure> {
+    match RegexVersionFile::new(file) {
+        Ok(engine) => file_io::read_if(path, |content| engine.detect(content)),
+        Err(_) => file_io::read(path).map(Some),
+    }
+}
+
+/// The manifest of a workspace member. `None` if it is not valid UTF-8 and gets no
+/// version from the bump.
+pub(super) fn read_member(path: &Path) -> Result<Option<String>, VersionFileFailure> {
+    let is_private =
+        std::fs::read(path).is_ok_and(|bytes| is_publish_false(&String::from_utf8_lossy(&bytes)));
+    if is_private {
+        return Ok(std::fs::read_to_string(path).ok());
+    }
+    file_io::read_candidate(path, &CargoVersionFile)
+}

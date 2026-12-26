@@ -75,13 +75,18 @@ pub(super) fn read_changelog(
     })
 }
 
-/// Report a version file that cannot be written, and return the exit code.
+/// Report a version file that cannot be read or written, and return the exit code.
 pub(super) fn version_file_failure(
     opts: &BumpOptions,
     workdir: &Path,
     failure: &VersionFileFailure,
 ) -> i32 {
-    machine_or_human_error(opts, "GITSTD-IO-WRITE", failure.message(workdir), 2)
+    let code = if failure.is_read() {
+        "GITSTD-IO-READ"
+    } else {
+        "GITSTD-IO-WRITE"
+    };
+    machine_or_human_error(opts, code, failure.message(workdir), 2)
 }
 
 pub(super) fn plan_diverged(opts: &BumpOptions, expected: &str, actual: &str) -> i32 {

@@ -15,7 +15,7 @@ use crate::git;
 use crate::ui;
 
 use super::BumpOptions;
-use super::current_version::package_version;
+use super::current_version::{package_version, refuse_links};
 use super::error::{
     git_failure, lifecycle_failure, machine_or_human_error, read_changelog, refuse_existing_tag,
     version_file_failure,
@@ -463,6 +463,14 @@ pub(super) fn plan_monorepo_bump(
         return code;
     }
 
+    let released: Vec<&str> = package_plans
+        .iter()
+        .map(|plan| plan.name.as_str())
+        .collect();
+    if let Err(failure) = refuse_links(&workdir, config, &released, root_plan.is_some()) {
+        return version_file_failure(opts, &workdir, &failure);
+    }
+
     // Find a changelog that cannot be read before the bump changes anything.
     if !opts.skip_changelog {
         let packages = package_plans.iter().map(|plan| workdir.join(&plan.path));
@@ -761,6 +769,8 @@ fn write_versions(
         let new_version = plan.map(|p| p.new_version.as_str());
         versions.insert(&workdir.join(&package.path), new_version);
     }
+    let root_files = crate::config::find_custom_version_files(workdir, &config.version_files);
+    versions.insert_configured(workdir, &root_files);
     let mut custom_files = std::collections::HashMap::new();
     for package in &all_packages {
         let plan = package_plans.iter().find(|p| p.name == package.name);
@@ -772,6 +782,7 @@ fn write_versions(
         } else {
             crate::config::find_custom_version_files(&dir, files)
         };
+        versions.insert_configured(&dir, &files);
         versions.insert_crates(&dir, &files, new_version);
         custom_files.insert(package.name.as_str(), files);
     }
@@ -876,7 +887,7 @@ fn write_changelogs(
             .and_then(|pc| pc.changelog.as_ref());
         let pkg_cl_config = config.to_package_changelog_config(pkg_cl_override);
 
-        let release = super::apply::build_version_release(
+        let release = super::release_section::build_version_release(
             &plan.raw_commits,
             &plan.new_version,
             plan.prev_version.as_deref(),
@@ -890,7 +901,7 @@ fn write_changelogs(
 
     if let Some(root) = root_plan {
         let root_changelog_path = workdir.join("CHANGELOG.md");
-        let release = super::apply::build_version_release(
+        let release = super::release_section::build_version_release(
             &root.raw_commits,
             &root.new_version,
             root.prev_version.as_deref(),

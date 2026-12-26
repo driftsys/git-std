@@ -178,7 +178,32 @@ fn a_root_crate_that_is_listed_as_a_member_is_accepted() {
     }
 }
 
-/// The bump writes the version of the root last into a file of both.
+/// A manifest of the package in the root has the version of the root, or the one of
+/// the package if the root gets no new version.
+#[test]
+fn a_manifest_of_the_root_and_a_package_has_the_version_of_the_root() {
+    let cargo = "[package]\nname = \"a\"\nversion = \"2.0.0\"\nedition = \"2021\"\n";
+    let npm = "{\n  \"name\": \"a\",\n  \"version\": \"2.0.0\"\n}\n";
+    for (file, manifest) in [("Cargo.toml", cargo), ("package.json", npm)] {
+        let files = [
+            (".git-std.toml", PACKAGE.replace("'one'", "'.'")),
+            (file, manifest.to_string()),
+            ("src/lib.rs", String::new()),
+        ];
+        for (new_root, version, tags) in [
+            (true, "2.1.0", "a@1.1.0\nv2.1.0"),
+            (false, "1.1.0", "a@1.1.0"),
+        ] {
+            let r = release(&files, new_root);
+            let written = std::fs::read_to_string(r.path().join(file)).unwrap();
+            assert_eq!(written, manifest.replace("2.0.0", version), "{file}");
+            assert_eq!(tagged(r.path()).trim(), tags, "{file}");
+        }
+    }
+}
+
+/// The bump writes the version of the root last into a file of both. If only the
+/// package lists `VERSION`, it has the version of the package.
 #[test]
 fn a_version_file_of_the_root_and_a_package_in_the_root_is_accepted() {
     let root = "version_files=[{path='a.txt', regex='a (.*)'}]\n";
@@ -189,12 +214,12 @@ fn a_version_file_of_the_root_and_a_package_in_the_root_is_accepted() {
         "path='a.txt', regex='a (.*)'",
         "path='VERSION', regex='(.+)'",
     );
-    for (files, file) in [(in_both, "a.txt"), (built_in, "VERSION")] {
+    for (files, file, version) in [(in_both, "a.txt", "2.1.0"), (built_in, "VERSION", "1.1.0")] {
         let r = release(&files, true);
         assert_eq!(tagged(r.path()).trim(), "a@1.1.0\nv2.1.0", "{file}");
 
         let r = release(&files, true);
-        amend(r.path(), file, "2.1.0", "3.0.0");
+        amend(r.path(), file, version, "3.0.0");
         assert_refused(r.path(), "found 3.0.0");
     }
 }

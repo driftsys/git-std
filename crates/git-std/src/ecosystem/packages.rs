@@ -1,17 +1,22 @@
 //! The packages of a monorepo and their new versions.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use standard_version::{CargoVersionFile, CustomVersionFile, RegexVersionFile, VersionFile};
 
+use super::plain;
+
 /// The directory of each package, with its new version if it gets one. Also the
 /// directory of each crate that has its version from a package.
 ///
-/// Empty outside monorepo mode, where no member of a workspace has its own tag.
+/// Has no directories outside monorepo mode, where no member of a workspace has its own
+/// tag.
 #[derive(Default)]
 pub struct PackageVersions {
     by_dir: HashMap<PathBuf, Option<String>>,
+    /// The `VERSION` files with an entry of the root or of a package.
+    configured: HashSet<PathBuf>,
 }
 
 impl PackageVersions {
@@ -20,6 +25,20 @@ impl PackageVersions {
     pub fn insert(&mut self, dir: &Path, new_version: Option<&str>) {
         self.by_dir
             .insert(canonical(dir), new_version.map(str::to_string));
+    }
+
+    /// Record the `VERSION` files that `files` of the root or a package in `dir` list.
+    pub fn insert_configured(&mut self, dir: &Path, files: &[CustomVersionFile]) {
+        self.configured.extend(plain::configured_in(dir, files));
+    }
+
+    pub(super) fn is_configured(&self, file: &Path) -> bool {
+        self.configured.contains(file)
+    }
+
+    /// Whether only an entry in the configuration updates the `VERSION` file in `dir`.
+    pub fn has_configured_plain_file(&self, dir: &Path) -> bool {
+        plain::path_in(dir).is_some_and(|path| self.is_configured(&path))
     }
 
     /// Record the crates in whose manifest the package in `dir` writes its

@@ -1,11 +1,11 @@
 //! The files in which a single-package bump writes versions.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
-use standard_version::{CustomVersionFile, DetectedFile, VersionFile};
+use standard_version::{CustomVersionFile, DetectedFile, RegexVersionFile, VersionFile};
 
-use crate::ecosystem;
+use crate::ecosystem::{self, PackageVersions};
 
 /// Shown for a manifest in which only dependencies change.
 pub(super) const DEPENDENCIES: &str = "dependencies updated";
@@ -23,15 +23,23 @@ pub struct VersionFiles {
 
 impl VersionFiles {
     /// Plan the writes of `new_version` in `root`.
-    pub(super) fn plan(root: &Path, custom_files: &[CustomVersionFile], new_version: &str) -> Self {
-        let detected = ecosystem::dry_run_version_files(root, custom_files);
+    pub(super) fn plan(
+        root: &Path,
+        custom_files: &[CustomVersionFile],
+        packages: &PackageVersions,
+        new_version: &str,
+    ) -> Self {
+        let detected = ecosystem::dry_run_version_files(root, custom_files, packages);
         let versions: BTreeMap<String, String> = detected
             .iter()
             .filter_map(|file| {
                 let target = file.path.strip_prefix(root).unwrap_or(&file.path);
                 let target = normal(target);
                 let bytes = std::fs::read(&file.path).ok()?;
-                let content = preview_version_file(&target, &bytes, new_version)?;
+                let content = match configured_plain_file(&target, &bytes, custom_files) {
+                    Some(entries) => preview_entries(&entries, &bytes, new_version)?,
+                    None => preview_version_file(&target, &bytes, new_version)?,
+                };
                 Some((target, content))
             })
             .collect();
@@ -75,8 +83,43 @@ impl VersionFiles {
 
 /// `path` without `.` components.
 fn normal(path: &Path) -> String {
-    let path: PathBuf = path.components().collect();
+    let parts = path.components();
+    let path: PathBuf = parts.filter(|part| *part != Component::CurDir).collect();
     path.to_string_lossy().into_owned()
+}
+
+/// The entries that update the `VERSION` file `target`, if there are any.
+fn configured_plain_file<'a>(
+    target: &str,
+    bytes: &[u8],
+    custom_files: &'a [CustomVersionFile],
+) -> Option<Vec<&'a CustomVersionFile>> {
+    let is_plain = Path::new(target).file_name()? == "VERSION";
+    let entries = custom_files.iter();
+    let entries: Vec<_> = entries
+        .filter(|file| normal(&file.path) == target)
+        .collect();
+    let content = std::str::from_utf8(bytes).ok()?;
+    let has_match = entries
+        .iter()
+        .any(|entry| RegexVersionFile::new(entry).is_ok_and(|engine| engine.detect(content)));
+    (is_plain && has_match).then_some(entries)
+}
+
+/// The content after the update by each of `entries`.
+fn preview_entries(
+    entries: &[&CustomVersionFile],
+    bytes: &[u8],
+    new_version: &str,
+) -> Option<String> {
+    let mut content = std::str::from_utf8(bytes).ok()?.to_string();
+    for entry in entries {
+        let engine = RegexVersionFile::new(entry).ok()?;
+        if engine.detect(&content) {
+            content = engine.write_version(&content, new_version).ok()?;
+        }
+    }
+    Some(content)
 }
 
 fn preview_version_file(target: &str, bytes: &[u8], new_version: &str) -> Option<String> {
@@ -94,7 +137,9 @@ fn preview_version_file(target: &str, bytes: &[u8], new_version: &str) -> Option
         "project.yaml" => Box::new(standard_version::ProjectYamlVersionFile),
         "pubspec.yaml" => Box::new(standard_version::PubspecVersionFile),
         "pyproject.toml" => Box::new(standard_version::PyprojectVersionFile),
-        "VERSION" => Box::new(standard_version::PlainVersionFile),
+        _ if target == "VERSION" || target.ends_with("/VERSION") => {
+            Box::new(standard_version::PlainVersionFile)
+        }
         _ => return None,
     };
     engine.write_version(content, new_version).ok()

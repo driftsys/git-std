@@ -9,13 +9,14 @@ mod monorepo_options;
 mod monorepo_root;
 mod plan;
 mod push;
+mod release_section;
 mod result;
 mod stable;
 mod stable_config;
 mod version_facts;
 mod version_files;
 
-pub(in crate::cli) use current_version::latest_release;
+pub(in crate::cli) use current_version::{latest_release, written_packages};
 
 use std::io::IsTerminal;
 
@@ -190,6 +191,14 @@ pub fn run(config: &crate::config::ProjectConfig, opts: &BumpOptions) -> i32 {
                 }
             }
         }
+    }
+
+    // Before the plan of the bump, because the current version can come from these files.
+    if let Ok(workdir) = git::workdir(std::path::Path::new("."))
+        && let Err(failure) =
+            current_version::check_readable(&workdir, config, opts.stable.is_some())
+    {
+        return error::version_file_failure(opts, &workdir, &failure);
     }
 
     if opts.stable.is_some() {

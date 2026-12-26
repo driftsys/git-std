@@ -1,4 +1,3 @@
-use standard_changelog::VersionRelease;
 use yansi::Paint;
 
 use std::path::PathBuf;
@@ -6,10 +5,10 @@ use std::path::PathBuf;
 use crate::app::OutputFormat;
 use crate::config::ProjectConfig;
 use crate::contract::ContractMetadata;
-use crate::ecosystem::PackageVersions;
 use crate::git;
 use crate::ui;
 
+use super::current_version::{project_files, refuse_project_links};
 use super::error::{
     lifecycle_failure, machine_or_human_error, plan_diverged, read_changelog, refuse_existing_tag,
     version_file_failure,
@@ -18,34 +17,11 @@ use super::lifecycle::run_lifecycle_hook;
 use super::push::{
     print_planned_push, push_release, push_target, refuse_submodule_only_push, release_push_command,
 };
+use super::release_section::planned_changelog;
 use super::result::{BumpResultJson, UpdatedFileJson};
 use super::version_facts::collect_version_facts;
 use super::version_files::{DEPENDENCIES, VersionFiles};
 use super::{BumpOptions, FinalizeContext};
-
-/// Build a `VersionRelease` from raw commits for changelog generation.
-///
-/// The release always exists: a version with no visible commits gets a
-/// maintenance note instead of being skipped.
-pub(super) fn build_version_release(
-    commits: &[(String, String)],
-    version: &str,
-    prev_tag: Option<&str>,
-    config: &standard_changelog::ChangelogConfig,
-) -> VersionRelease {
-    let mut release = super::super::changelog::build_tagged_release_from_commits(
-        commits, version, prev_tag, config,
-    );
-
-    // Use today's date.
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64;
-    release.date = standard_changelog::format_date(secs);
-
-    release
-}
 
 /// Shared finalize logic for both semver and calver bump paths.
 ///
@@ -78,7 +54,8 @@ pub(super) fn finalize_bump(
 
     let custom_files: Vec<standard_version::CustomVersionFile> =
         crate::config::resolve_custom_version_files(workdir, &config.version_files);
-    let version_files = VersionFiles::plan(workdir, &custom_files, new_version);
+    let packages = project_files(workdir, config);
+    let version_files = VersionFiles::plan(workdir, &custom_files, &packages, new_version);
     let detected = &version_files.detected;
     let lock_files = version_files.lock_files(workdir);
     let changelog_after = match planned_changelog(dir, workdir, config, opts, ctx) {
@@ -110,6 +87,10 @@ pub(super) fn finalize_bump(
     let tag_name = format!("{tag_prefix}{new_version}");
     if let Err(code) = refuse_existing_tag(dir, opts, [tag_name.as_str()]) {
         return code;
+    }
+
+    if let Err(failure) = refuse_project_links(workdir, config) {
+        return version_file_failure(opts, workdir, &failure);
     }
 
     // --- Dry run: print plan and exit ---
@@ -214,7 +195,7 @@ pub(super) fn finalize_bump(
     // A pre-bump hook is opaque and may have changed a declared input. Recheck
     // a guarded apply before git-std performs its own writes.
     if opts.expect_plan.is_some() {
-        let current_files = VersionFiles::plan(workdir, &custom_files, new_version);
+        let current_files = VersionFiles::plan(workdir, &custom_files, &packages, new_version);
         let current_locks = current_files.lock_files(workdir);
         let current = match super::contract::build_contract(
             workdir,
@@ -237,15 +218,11 @@ pub(super) fn finalize_bump(
 
     // Update all detected version files and sync ecosystem lock files.
     let crates = crate::ecosystem::CrateVersions::read(workdir, &[]);
-    let bump_result = match crate::ecosystem::write_versions(
-        workdir,
-        new_version,
-        &custom_files,
-        &PackageVersions::default(),
-    ) {
-        Ok(result) => result,
-        Err(failure) => return version_file_failure(opts, workdir, &failure),
-    };
+    let bump_result =
+        match crate::ecosystem::write_versions(workdir, new_version, &custom_files, &packages) {
+            Ok(result) => result,
+            Err(failure) => return version_file_failure(opts, workdir, &failure),
+        };
     let version_results = bump_result.update_results;
     let mut extra_modified = bump_result.modified_paths;
     let changed_dependencies = match crates.update_dependencies() {
@@ -475,30 +452,4 @@ pub(super) fn finalize_bump(
     }
 
     0
-}
-
-fn planned_changelog(
-    dir: &std::path::Path,
-    workdir: &std::path::Path,
-    config: &ProjectConfig,
-    opts: &BumpOptions,
-    ctx: &FinalizeContext<'_>,
-) -> Result<Option<String>, i32> {
-    if opts.skip_changelog {
-        return Ok(None);
-    }
-    let changelog_config = config.to_changelog_config();
-    let release = build_version_release(
-        ctx.raw_commits,
-        &ctx.new_version,
-        ctx.prev_version,
-        &changelog_config,
-    );
-    let existing = read_changelog(opts, workdir, &workdir.join("CHANGELOG.md"))?;
-    Ok(Some(standard_changelog::prepend_release(
-        &existing,
-        &release,
-        &changelog_config,
-        &git::detect_host(dir),
-    )))
 }

@@ -9,7 +9,9 @@ use std::path::Path;
 use standard_version::{CustomVersionFile, RegexVersionFile};
 
 use crate::config::{PackageConfig, ProjectConfig, Scheme, find_custom_version_files};
-use crate::ecosystem::{CrateVersions, PackageVersions, dry_run_version_files};
+use crate::ecosystem::{
+    self, CrateVersions, PackageVersions, VersionFileFailure, dry_run_version_files,
+};
 use crate::git;
 
 /// The commit and the version of the latest release of this branch, for the
@@ -34,18 +36,106 @@ pub(in crate::cli) fn latest_release(
     Ok(git::highest_version_tag(&tags, prefix))
 }
 
+/// Check that the bump can read the version files of the root and of all packages.
+pub(super) fn check_readable(
+    root: &Path,
+    config: &ProjectConfig,
+    is_stable: bool,
+) -> Result<(), VersionFileFailure> {
+    let custom = find_custom_version_files(root, &config.version_files);
+    if is_stable {
+        // This bump writes one version into all files.
+        ecosystem::check_readable(root, &custom, &project_files(root, config))?;
+    }
+    let packages = written_packages(root, config);
+    ecosystem::check_readable(root, &custom, &packages)?;
+    if !config.monorepo {
+        return Ok(());
+    }
+    for package in &config.resolved_packages(root) {
+        let dir = root.join(&package.path);
+        ecosystem::check_readable(&dir, &custom_files(&dir, package), &packages)?;
+    }
+    Ok(())
+}
+
+/// Check that no version file of the packages with a new version, in `released`, or
+/// of the root, if it gets one, is a symbolic link.
+pub(super) fn refuse_links(
+    root: &Path,
+    config: &ProjectConfig,
+    released: &[&str],
+    is_root_released: bool,
+) -> Result<(), VersionFileFailure> {
+    let packages = written_packages(root, config);
+    for package in &config.resolved_packages(root) {
+        if released.contains(&package.name.as_str()) {
+            let dir = root.join(&package.path);
+            ecosystem::refuse_links(&dir, &custom_files(&dir, package), &packages)?;
+        }
+    }
+    if is_root_released {
+        let custom = find_custom_version_files(root, &config.version_files);
+        ecosystem::refuse_links(root, &custom, &packages)?;
+    }
+    Ok(())
+}
+
+/// Like [`packages`], with the `VERSION` files that only an entry in the
+/// configuration updates. They still show the current version. Outside monorepo mode,
+/// a bump ignores the packages.
+pub(in crate::cli) fn written_packages(root: &Path, config: &ProjectConfig) -> PackageVersions {
+    let packages = if config.monorepo {
+        packages(root, config)
+    } else {
+        PackageVersions::default()
+    };
+    with_configured_files(packages, root, config)
+}
+
+/// For a bump that writes one version into all files, also in a monorepo: only the
+/// `VERSION` files that an entry in the configuration updates.
+pub(super) fn project_files(root: &Path, config: &ProjectConfig) -> PackageVersions {
+    with_configured_files(PackageVersions::default(), root, config)
+}
+
+fn with_configured_files(
+    mut packages: PackageVersions,
+    root: &Path,
+    config: &ProjectConfig,
+) -> PackageVersions {
+    let root_files = find_custom_version_files(root, &config.version_files);
+    packages.insert_configured(root, &root_files);
+    if config.monorepo {
+        for package in &config.resolved_packages(root) {
+            let dir = root.join(&package.path);
+            packages.insert_configured(&dir, &custom_files(&dir, package));
+        }
+    }
+    packages
+}
+
+/// Check that a bump that writes one version into all files writes no symbolic link.
+pub(super) fn refuse_project_links(
+    root: &Path,
+    config: &ProjectConfig,
+) -> Result<(), VersionFileFailure> {
+    let custom = find_custom_version_files(root, &config.version_files);
+    ecosystem::refuse_links(root, &custom, &project_files(root, config))
+}
+
 /// The version of a project whose files all get the same version.
 pub(super) fn project_version(dir: &Path, config: &ProjectConfig) -> Option<semver::Version> {
     let root = git::workdir(dir).ok()?;
     let custom = find_custom_version_files(&root, &config.version_files);
-    highest(&root, &custom, &PackageVersions::default())
+    highest(&root, &custom, &project_files(&root, config))
 }
 
 /// The version of the root in monorepo mode.
 pub(super) fn root_version(dir: &Path, config: &ProjectConfig) -> Option<semver::Version> {
     let root = git::workdir(dir).ok()?;
     let custom = find_custom_version_files(&root, &config.version_files);
-    highest(&root, &custom, &packages(&root, config))
+    highest(&root, &custom, &written_packages(&root, config))
 }
 
 /// The version of `package` in monorepo mode. A crate can inherit it from its
@@ -72,7 +162,8 @@ fn packages(root: &Path, config: &ProjectConfig) -> PackageVersions {
     }
     for package in &all_packages {
         let dir = root.join(&package.path);
-        packages.insert_crates(&dir, &custom_files(&dir, package), None);
+        let files = custom_files(&dir, package);
+        packages.insert_crates(&dir, &files, None);
     }
     packages
 }
@@ -88,10 +179,12 @@ fn highest(
     custom: &[CustomVersionFile],
     packages: &PackageVersions,
 ) -> Option<semver::Version> {
-    let detected = dry_run_version_files(dir, &[]).into_iter().filter(|file| {
-        let file_dir = file.path.parent().unwrap_or(dir);
-        file_dir == dir || !packages.contains(file_dir)
-    });
+    let detected = dry_run_version_files(dir, &[], packages)
+        .into_iter()
+        .filter(|file| {
+            let file_dir = file.path.parent().unwrap_or(dir);
+            file_dir == dir || !packages.contains(file_dir)
+        });
     let custom = custom.iter().filter_map(|file| {
         let content = std::fs::read_to_string(dir.join(&file.path)).ok()?;
         RegexVersionFile::new(file).ok()?.read_version(&content)
