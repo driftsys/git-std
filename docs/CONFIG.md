@@ -226,10 +226,16 @@ version_files glob: <pattern>`) but does not fail the bump. A literal path
 | `path`  | string | File path or glob pattern, relative to repo root |
 | `regex` | string | Regex with capture group containing version      |
 
-Entries with a missing (non-glob) `path` or missing `regex` are silently
-skipped. These are in addition to auto-detected version files
-(e.g. `Cargo.toml`). An entry for a plain `VERSION` file replaces its
-built-in update, if the pattern matches the content.
+An entry without a `regex` is silently skipped. A bump gives a warning for a
+`path` without a file and for a `regex` that does not match, and does not fail.
+These entries are in addition to auto-detected version files (e.g.
+`Cargo.toml`). An entry for a plain `VERSION` file replaces its built-in update,
+if the pattern matches the content.
+
+The capture group must contain the whole version, also a pre-release or build
+part. A `regex` that captures only `1.1.0` of `1.1.0-rc.0` leaves the old
+`-rc.0` behind the new version. Only if the whole new version already stands
+there does the file stay as it is.
 
 ### `[[packages]]`
 

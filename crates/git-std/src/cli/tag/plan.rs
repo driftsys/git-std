@@ -135,6 +135,11 @@ pub(super) fn build(root: &Path, options: &TagOptions, plan: &mut TagPlan) -> Re
             format!("package is absent from release: {selected}"),
         )?;
     }
+    // `bump --stable` in a monorepo writes one version into all files, and only
+    // the version into its subject, without `v`.
+    let is_one_version = !config.monorepo
+        || matches!(entries.as_slice(), [(None, version)]
+            if subject.starts_with(&format!("chore(release): {version}")));
     let written = written_packages(snapshot.path(), &config);
     let mut names = BTreeSet::new();
     let root_entry = entries.iter().find(|(package, _)| package.is_none());
@@ -167,19 +172,28 @@ pub(super) fn build(root: &Path, options: &TagOptions, plan: &mut TagPlan) -> Re
         let basis = match &root_version {
             Some(root_version) if package.is_some() && directory == snapshot.path() => {
                 let root_custom = config.version_files.as_slice();
-                versions::check_in_root(&directory, &version, root_version, custom, root_custom)?
+                versions::check_in_root(
+                    &directory,
+                    &snapshot,
+                    &version,
+                    root_version,
+                    custom,
+                    root_custom,
+                )?
             }
             _ => versions::check(
                 &directory,
-                snapshot.path(),
+                &snapshot,
                 &version,
                 custom,
                 Some(&written),
-                config.monorepo,
+                !is_one_version,
             )?,
         };
         if !config.monorepo {
-            super::cargo_workspace::check(snapshot.path(), &version, &written)?;
+            super::cargo_workspace::check(&snapshot, &version)?;
+        } else if is_one_version {
+            super::cargo_workspace::check_written(&snapshot, &version)?;
         }
         require(names.insert(name.clone()), "release tag names collide")?;
         require(

@@ -5,6 +5,8 @@
 //! or the `[workspace.package]` section (workspace manifest) while preserving
 //! formatting.
 
+use toml::de::{DeTable, DeValue};
+
 use crate::toml_helpers;
 use crate::version_file::{VersionFile, VersionFileError};
 
@@ -13,6 +15,59 @@ const PACKAGE_SECTION: &str = "[package]";
 
 /// TOML section header for a Cargo workspace manifest.
 const WORKSPACE_PACKAGE_SECTION: &str = "[workspace.package]";
+
+/// Write `new_version` in place of the string `[package].version`, in any TOML
+/// form: under a header, as a dotted key or in an inline table. All other text,
+/// also comments and quotes, stays as it is.
+///
+/// # Errors
+///
+/// Returns [`VersionFileError::NoVersionField`] if `content` is not valid TOML,
+/// or has no such string.
+///
+/// # Examples
+///
+/// ```
+/// use standard_version::cargo::write_package_version;
+///
+/// let manifest = "package.version = '1.0.0' # own\n";
+/// let updated = write_package_version(manifest, "1.1.0")?;
+/// assert_eq!(updated, "package.version = '1.1.0' # own\n");
+/// # Ok::<(), standard_version::VersionFileError>(())
+/// ```
+pub fn write_package_version(content: &str, new_version: &str) -> Result<String, VersionFileError> {
+    write_string(content, &["package", "version"], new_version)
+}
+
+/// Like [`write_package_version`], for `[workspace.package].version`.
+/// Returns the errors of [`write_package_version`].
+pub fn write_workspace_package_version(
+    content: &str,
+    new_version: &str,
+) -> Result<String, VersionFileError> {
+    write_string(content, &["workspace", "package", "version"], new_version)
+}
+
+/// Replace the text between the quotes of the string at `keys`.
+fn write_string(content: &str, keys: &[&str], new_text: &str) -> Result<String, VersionFileError> {
+    let missing = || VersionFileError::NoVersionField;
+    let document = DeTable::parse(content).map_err(|_| missing())?;
+    let (last, tables) = keys.split_last().ok_or_else(missing)?;
+    let mut table = document.get_ref();
+    for key in tables {
+        let value = table.get(*key).map(|value| value.get_ref());
+        table = value.and_then(DeValue::as_table).ok_or_else(missing)?;
+    }
+    let value = table.get(*last).ok_or_else(missing)?;
+    value.get_ref().as_str().ok_or_else(missing)?;
+    let span = value.span();
+    let source = &content[span.clone()];
+    let is_multiline = source.starts_with("\"\"\"") || source.starts_with("'''");
+    let quotes = if is_multiline { 3 } else { 1 };
+    let mut updated = content.to_string();
+    updated.replace_range(span.start + quotes..span.end - quotes, new_text);
+    Ok(updated)
+}
 
 /// Version file engine for `Cargo.toml`.
 ///
@@ -198,5 +253,46 @@ anyhow = "1"
             CargoVersionFile.read_version(content),
             Some("1.0.0".to_string()),
         );
+    }
+
+    // --- writes by key ---
+
+    #[test]
+    fn writes_each_form_of_the_shared_version() {
+        for content in [
+            "[workspace.package] # shared\nversion = '1.0.0' # keep\n",
+            "[workspace]\npackage = { version = \"1.0.0\" }\n",
+            "[workspace]\npackage.version = \"1.0.0\"\r\n",
+            "workspace.package.version = \"\"\"1.0.0\"\"\"",
+            "workspace.package.version = '''1.0.0'''",
+            "\u{feff}[workspace.package]\nversion = \"1.0.0\"\n",
+        ] {
+            let updated = write_workspace_package_version(content, "1.1.0").unwrap();
+            assert_eq!(updated, content.replace("1.0.0", "1.1.0"), "{content:?}");
+        }
+    }
+
+    #[test]
+    fn writes_only_the_version_of_the_named_table() {
+        let content = "[package]\nversion = \"1.0.0\"\n[workspace.package]\nversion = \"1.0.0\"\n";
+        assert_eq!(
+            write_package_version(content, "2.0.0").unwrap(),
+            content.replacen("1.0.0", "2.0.0", 1),
+        );
+    }
+
+    #[test]
+    fn a_version_that_is_no_string_is_not_written() {
+        for content in [
+            "[package]\nversion.workspace = true\n",
+            "[package]\nversion = 1\n",
+            "[package]\nname = \"a\"\n",
+            "[package\nversion = \"1.0.0\"\n",
+        ] {
+            assert!(
+                write_package_version(content, "1.1.0").is_err(),
+                "{content:?}"
+            );
+        }
     }
 }

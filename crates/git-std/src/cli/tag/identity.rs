@@ -31,12 +31,12 @@ pub(super) fn parse_release_subject(subject: &str, monorepo: bool) -> Result<Rel
             (Some(name.to_string()), version)
         } else {
             ensure!(index == 0, "root release must be first");
-            (
-                None,
-                entry
-                    .strip_prefix('v')
-                    .ok_or_else(|| anyhow::anyhow!("invalid root release entry"))?,
-            )
+            // `bump --stable` writes only the version, without `v`.
+            let version = entry
+                .strip_prefix('v')
+                .or_else(|| (entry == payload).then_some(entry))
+                .ok_or_else(|| anyhow::anyhow!("invalid root release entry"))?;
+            (None, version)
         };
         ensure!(
             !version.is_empty() && !version.chars().any(char::is_whitespace),
@@ -80,6 +80,7 @@ mod tests {
             "chore(release): ",
             "chore(release): api@1.0.0, api@2.0.0",
             "chore(release): api@1.0.0, v2.0.0",
+            "chore(release): 2.0.0, api@1.0.0",
         ] {
             assert!(parse_release_subject(subject, true).is_err(), "{subject}");
         }

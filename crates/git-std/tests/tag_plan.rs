@@ -55,11 +55,6 @@ fn bad_identity_versions_configuration_and_sources_refuse_without_refs() {
             "1.2.3",
             "chore(release): 1.2.3",
         ),
-        (
-            "[[version_files]]\npath='missing'\nregex='(.*)'",
-            "1.2.3",
-            "chore(release): 1.2.3",
-        ),
     ] {
         let r = repo(config, version, subject);
         let o = tag(r.path(), &["HEAD", "--format", "json"]);
@@ -101,13 +96,18 @@ fn explicit_branch_and_manifestless_release() {
 }
 #[cfg(unix)]
 #[test]
-fn symlink_source_is_refused() {
-    let r = repo("", "1.2.3", "chore: initial");
-    std::fs::remove_file(r.path().join("VERSION")).unwrap();
-    std::os::unix::fs::symlink("/etc/passwd", r.path().join("VERSION")).unwrap();
-    git(r.path(), &["add", "."]);
-    git(r.path(), &["commit", "-m", "chore(release): 1.2.3"]);
-    assert_eq!(tag(r.path(), &["HEAD"]).status.code(), Some(1));
+fn a_linked_version_file_that_leaves_the_tree_is_not_read() {
+    for target in ["../stored/old", "/stored/old"] {
+        let r = repo("", "1.2.3", "chore: initial");
+        std::fs::remove_file(r.path().join("VERSION")).unwrap();
+        std::fs::create_dir(r.path().join("stored")).unwrap();
+        std::fs::write(r.path().join("stored/old"), "0.9.0").unwrap();
+        std::os::unix::fs::symlink(target, r.path().join("VERSION")).unwrap();
+        git(r.path(), &["add", "."]);
+        git(r.path(), &["commit", "-m", "chore(release): 1.2.3"]);
+        let value = ok(tag(r.path(), &["HEAD", "--dry-run", "--format", "json"]));
+        assert_eq!(value["tags"][0]["version_basis"], "release_subject");
+    }
 }
 
 #[test]
@@ -129,14 +129,16 @@ fn workspace_discovery_cannot_escape_the_snapshot() {
 }
 
 #[test]
-fn configured_custom_file_must_match_its_own_regex() {
+fn a_plain_version_file_is_compared_if_its_pattern_does_not_match() {
     let r = repo(
         "[[version_files]]\npath='VERSION'\nregex='not-present=(.*)'",
-        "1.2.3",
+        "1.2.4",
         "chore(release): 1.2.3",
     );
     let o = tag(r.path(), &["HEAD"]);
     assert_eq!(o.status.code(), Some(1), "{o:?}");
+    let error = String::from_utf8_lossy(&o.stderr);
+    assert!(error.contains("version mismatch in VERSION"), "{error}");
 }
 
 #[test]

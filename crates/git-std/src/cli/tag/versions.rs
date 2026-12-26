@@ -1,5 +1,6 @@
 use super::{
-    snapshot::configured_path,
+    snapshot::{Snapshot, configured_path},
+    sources::Refused,
     types::{refuse, require},
 };
 use crate::config::{ProjectConfig, Scheme, VersionFileConfig};
@@ -46,9 +47,11 @@ impl RootVersion<'_> {
 }
 
 /// Check the custom version files of a release entry. A version that the bump of
-/// `root_version` overwrites can also be the one of the root.
+/// `root_version` overwrites can also be the one of the root. As the bump, skip a
+/// missing file and a file in which the pattern finds no version.
 fn check_custom(
     root: &Path,
+    snapshot: &Snapshot,
     expected: &str,
     configs: &[VersionFileConfig],
     root_version: Option<&RootVersion>,
@@ -73,22 +76,37 @@ fn check_custom(
                     .ok_or_else(|| refuse("non-UTF-8 version source"))?,
             )?;
             let path = root.join(&source.path);
-            require(
-                root.join(&source.path).is_file(),
-                format!("missing version source: {}", source.path.display()),
-            )?;
+            let name = path.strip_prefix(snapshot.path()).unwrap_or(&path);
+            let name = name.to_string_lossy();
+            let refused = snapshot.refused(&configured_path(&name)?);
+            if let Some(Refused::Always(message)) = refused {
+                return Err(refuse(message.clone()));
+            }
+            if !path.exists() {
+                continue;
+            }
+            require(path.is_file(), format!("missing version source: {name}"))?;
             require(
                 path.canonicalize()?.starts_with(root.canonicalize()?),
                 "version source escapes release snapshot",
             )?;
             let engine = RegexVersionFile::new(&source).map_err(|e| refuse(e.to_string()))?;
-            let content = std::fs::read_to_string(root.join(&source.path))?;
-            let value = engine.read_version(&content).ok_or_else(|| {
-                refuse(format!(
-                    "unreadable configured version: {}",
-                    source.path.display()
-                ))
-            })?;
+            let bytes = std::fs::read(&path)?;
+            // A pattern for several files can also match an image, which the bump
+            // skips. In UTF-16, no version is visible, so the bump stops.
+            let is_utf16 = bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]);
+            let is_skipped = !is_utf16 && !engine.detect(&String::from_utf8_lossy(&bytes));
+            let content = match String::from_utf8(bytes) {
+                Ok(content) => content,
+                Err(_) if is_skipped => continue,
+                Err(_) => return Err(refuse(format!("unreadable configured version: {name}"))),
+            };
+            let Some(value) = engine.read_version(&content) else {
+                continue;
+            };
+            if let Some(Refused::WithVersion(message)) = refused {
+                return Err(refuse(message.clone()));
+            }
             // The bump writes the version of the root last.
             let is_root_version = match root_version {
                 Some(root) if value == root.version => {
@@ -99,8 +117,7 @@ fn check_custom(
             require(
                 value == expected || is_root_version,
                 format!(
-                    "configured version mismatch in {}: expected {expected}, found {value}",
-                    source.path.display()
+                    "configured version mismatch in {name}: expected {expected}, found {value}"
                 ),
             )?;
             custom.push(source);
@@ -113,6 +130,7 @@ fn check_custom(
 /// The entry of the root checks the files that they share.
 pub(super) fn check_in_root(
     root: &Path,
+    snapshot: &Snapshot,
     expected: &str,
     root_version: &str,
     configs: &[VersionFileConfig],
@@ -122,7 +140,7 @@ pub(super) fn check_in_root(
         version: root_version,
         custom: crate::config::resolve_custom_version_files(root, root_configs),
     };
-    let custom = check_custom(root, expected, configs, Some(&root_version))?;
+    let custom = check_custom(root, snapshot, expected, configs, Some(&root_version))?;
     Ok(basis(!custom.is_empty()))
 }
 
@@ -130,14 +148,15 @@ pub(super) fn check_in_root(
 /// workspace, and its `VERSION` file does not count.
 pub(super) fn check(
     root: &Path,
-    workspace: &Path,
+    snapshot: &Snapshot,
     expected: &str,
     configs: &[VersionFileConfig],
     packages: Option<&PackageVersions>,
     is_monorepo: bool,
 ) -> Result<String> {
-    let custom = check_custom(root, expected, configs, None)?;
-    let structural = super::manifests::validate(root, expected, is_monorepo)?;
+    let workspace = snapshot.path();
+    let custom = check_custom(root, snapshot, expected, configs, None)?;
+    let structural = super::manifests::validate(root, workspace, expected, is_monorepo)?;
     let is_plain_configured =
         packages.is_none_or(|packages| packages.has_configured_plain_file(root));
     let observed: Vec<_> = standard_version::detect_version_files(root, &custom)
@@ -161,7 +180,10 @@ pub(super) fn check(
             version == expected,
             format!(
                 "version mismatch in {}: expected {expected}, found {}",
-                file.path.display(),
+                file.path
+                    .strip_prefix(workspace)
+                    .unwrap_or(&file.path)
+                    .display(),
                 file.old_version
             ),
         )?;

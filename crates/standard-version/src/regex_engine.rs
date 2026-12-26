@@ -71,6 +71,10 @@ impl RegexVersionFile {
     /// Return updated content with the first capture group replaced by
     /// `new_version`, preserving all surrounding text.
     ///
+    /// The content stays as it is if it already has the whole of `new_version`
+    /// where the group starts: the pattern can capture only the start of a
+    /// version, such as `1.1.0` of `1.1.0-rc.0`.
+    ///
     /// # Errors
     ///
     /// Returns [`VersionFileError::NoVersionField`] if the regex does not
@@ -86,6 +90,14 @@ impl RegexVersionFile {
             .ok_or(VersionFileError::NoVersionField)?;
 
         let group = caps.get(1).ok_or(VersionFileError::NoVersionField)?;
+
+        let is_version_text = |c: char| c.is_ascii_alphanumeric() || ".-+".contains(c);
+        let after = content[group.start()..].strip_prefix(new_version);
+        if new_version.len() > group.len()
+            && after.is_some_and(|after| !after.starts_with(is_version_text))
+        {
+            return Ok(content.to_string());
+        }
 
         let mut result = String::with_capacity(content.len());
         result.push_str(&content[..group.start()]);
@@ -294,5 +306,19 @@ mod tests {
             results.iter().all(|r| r.name != "version.txt"),
             "non-matching regex should be skipped"
         );
+    }
+
+    #[test]
+    fn a_version_that_already_stands_is_not_written_again() {
+        let engine = RegexVersionFile::new(&custom("v", r"(\d+\.\d+\.\d+)")).unwrap();
+        for (content, new_version, expected) in [
+            ("1.1.0-rc.0\n", "1.1.0-rc.0", "1.1.0-rc.0\n"),
+            ("'1.1.0+build.5'", "1.1.0+build.5", "'1.1.0+build.5'"),
+            ("1.1.0-rc.10", "1.1.0-rc.1", "1.1.0-rc.1-rc.10"),
+            ("1.10.0", "1.1", "1.1"),
+        ] {
+            let updated = engine.write_version(content, new_version).unwrap();
+            assert_eq!(updated, expected, "{content} {new_version}");
+        }
     }
 }

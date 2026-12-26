@@ -1,11 +1,13 @@
 mod cargo_workspace;
 mod configuration;
 mod identity;
+mod links;
 mod manifests;
 mod output;
 mod plan;
 mod remote;
 mod snapshot;
+mod sources;
 mod tags;
 mod types;
 mod versions;
