@@ -406,12 +406,9 @@ fn process_custom_files(
     paths: &mut Vec<PathBuf>,
 ) -> Result<(), VersionFileFailure> {
     for cf in custom_files {
-        let engine = match RegexVersionFile::new(cf) {
-            Ok(e) => e,
-            Err(e) => {
-                ui::warning(&format!("invalid custom version file regex: {e}"));
-                continue;
-            }
+        // The bump checked all patterns before.
+        let Ok(engine) = RegexVersionFile::new(cf) else {
+            continue;
         };
 
         let path = root.join(engine.path());

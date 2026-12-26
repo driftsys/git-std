@@ -31,7 +31,7 @@ impl RegexVersionFile {
     /// compile or contains no capture groups.
     pub fn new(custom: &CustomVersionFile) -> Result<Self, VersionFileError> {
         let pattern = Regex::new(&custom.pattern)
-            .map_err(|e| VersionFileError::InvalidRegex(format!("invalid regex: {e}")))?;
+            .map_err(|e| VersionFileError::InvalidRegex(e.to_string()))?;
 
         if pattern.captures_len() < 2 {
             return Err(VersionFileError::InvalidRegex(

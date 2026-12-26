@@ -190,3 +190,25 @@ fn a_mismatch_in_a_package_manifest_names_its_path() {
         assert!(error.contains(&format!("mismatch in {name}: ")), "{error}");
     }
 }
+
+/// As a bump, also if the file does not exist or the package is not in the release.
+#[test]
+fn an_entry_whose_regex_has_no_capture_group_is_named() {
+    let root = "version_files=[{path='PATH', regex='app .*'}]\n";
+    let package = "monorepo=true\n[[packages]]\nname='p'\npath='p'\n".to_string() + root;
+    for (config, owner) in [(root, ""), (&package, " of package 'p'")] {
+        for path in ["app.txt", "gone.txt", "gone/*.txt"] {
+            let files = [("app.txt", "app 1.1.0\n"), ("p/app.txt", "app 1.0.0\n")];
+            let r = release(&config.replace("PATH", path), &files, SUBJECT);
+
+            let error = refusal(r.path());
+
+            let expected = format!(
+                "in the release commit, .git-std.toml must be corrected: version_files \
+                 entry{owner} with path \
+                 '{path}' and regex 'app .*': invalid regex: regex must contain"
+            );
+            assert!(error.contains(&expected), "{error}");
+        }
+    }
+}

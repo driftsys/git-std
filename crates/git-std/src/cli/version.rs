@@ -8,7 +8,7 @@ use std::path::Path;
 
 use crate::app::OutputFormat;
 use crate::cli::bump::latest_release;
-use crate::config::{ProjectConfig, Scheme};
+use crate::config::{ProjectConfig, Scheme, check_version_file_patterns};
 use crate::contract::{ContractMetadata, Diagnostic, print_json_error};
 use crate::git;
 use crate::ui;
@@ -42,6 +42,11 @@ pub fn run(config: &ProjectConfig, opts: &VersionOptions) -> i32 {
 // ---------------------------------------------------------------------------
 
 fn run_semver(config: &ProjectConfig, opts: &VersionOptions, dir: &Path) -> i32 {
+    // The version files can decide which tag is the latest release.
+    if let Err(message) = check_version_file_patterns(config) {
+        return print_error(opts, "GITSTD-IO-READ", message);
+    }
+
     let current = match latest_release(dir, config) {
         Ok(Some((oid, ver))) => (oid, ver),
         Ok(None) => {

@@ -18,7 +18,8 @@ pub(crate) use load::parse_config;
 pub(crate) use load::read;
 pub use scope_hint::{meta_scope_suggested, unmatched_scope_dir};
 pub(crate) use version_files::{
-    expand_braces, find_custom_version_files, is_glob, resolve_custom_version_files,
+    check_version_file_patterns, expand_braces, find_custom_version_files, is_glob,
+    resolve_custom_version_files,
 };
 pub(crate) use workspace::discover_packages;
 

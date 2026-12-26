@@ -8,7 +8,10 @@ pub(super) fn parse(content: &str, diagnostics: &mut Vec<String>) -> Result<Proj
         .parse()
         .map_err(|e| refuse(format!("invalid .git-std.toml: {e}")))?;
     validate(&table, "root", diagnostics)?;
-    Ok(config::parse_config(content)?)
+    let config = config::parse_config(content)?;
+    config::check_version_file_patterns(&config)
+        .map_err(|message| refuse(format!("in the release commit, {message}")))?;
+    Ok(config)
 }
 
 fn validate(table: &toml::Table, kind: &str, diagnostics: &mut Vec<String>) -> Result<()> {

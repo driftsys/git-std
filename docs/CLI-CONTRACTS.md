@@ -47,6 +47,10 @@ code is `GITSTD-IO-READ`. `tag` reads the file of the target commit and refuses
 it with `GITSTD-TAG-REFUSED` (exit 1). `doctor` reports it with
 `GITSTD-DOCTOR-CHECK-FAILED`. `hook list` and `hook run` do not read it.
 
+A `version_files` entry whose `regex` does not compile or has no capture group
+is reported with the same codes by `bump`, `version` (except with calver) and
+`tag`.
+
 JSON failures contain an `exit_code` matching the process exit status and a
 `diagnostics` array with stable `code`, `severity`, and `message` fields.
 SARIF operational failures set `executionSuccessful = false`. For range lint,

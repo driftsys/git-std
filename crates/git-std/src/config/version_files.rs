@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::VersionFileConfig;
+use super::{ProjectConfig, VersionFileConfig};
 use crate::ui;
 
 /// Characters that mark a `path` string as a glob pattern rather than a
@@ -112,6 +112,32 @@ pub(crate) fn find_custom_version_files(
     configs: &[VersionFileConfig],
 ) -> Vec<standard_version::CustomVersionFile> {
     resolve(root, configs, |_| {})
+}
+
+/// Check that the `regex` of each `version_files` entry compiles and has a capture
+/// group, for the root and for all configured packages. This needs no file. The error
+/// names the first entry that is not valid.
+pub(crate) fn check_version_file_patterns(config: &ProjectConfig) -> Result<(), String> {
+    let root = config.version_files.iter().map(|entry| (None, entry));
+    let packages = config.packages.iter().flat_map(|package| {
+        let entries = package.version_files.iter().flatten();
+        entries.map(|entry| (Some(&package.name), entry))
+    });
+    for (package, entry) in root.chain(packages) {
+        let file = standard_version::CustomVersionFile {
+            path: PathBuf::from(&entry.path),
+            pattern: entry.regex.clone(),
+        };
+        if let Err(error) = standard_version::RegexVersionFile::new(&file) {
+            let owner = package.map_or_else(String::new, |name| format!(" of package '{name}'"));
+            return Err(format!(
+                ".git-std.toml must be corrected: version_files entry{owner} with path '{}' \
+                 and regex '{}': {error}",
+                entry.path, entry.regex
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn resolve(
