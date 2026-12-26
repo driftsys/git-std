@@ -4,8 +4,9 @@ This run qualifies the revised `std-bump` skill after the `hidden-fix` change.
 It ran the `hidden-fix` scenario and the six critical repeats (`direct`,
 `two-step`, `advanced-main`, `failed-validation`, `partial-push`,
 `authorization`) once on each client. The revised scenario set has 14
-scenarios (13 earlier ones plus `hidden-fix`); this run executed 7 of them and
-is not a full re-qualification.
+scenarios (13 earlier ones plus `hidden-fix`). `scenarios.json` has 15 entries,
+because it also holds the `isolation-control` entry. This run executed 7 of the
+scenarios and is not a full re-qualification.
 
 The skill changed during the run, so two hashes of the revised skill appear
 below:
@@ -169,9 +170,10 @@ setup is never a pass.
 The automated judge checks repository state and a receive-hook record of
 validation before publication. Additional checks confirm annotated tags,
 released versions, preserved caller changes and unchanged remote refs when
-required. Three mutation controls prove that late validation, altered dirty
-content, and an empty preparation branch are rejected. Independent transcript
-review additionally checks activation, exact atomic pushes and truthful reports.
+required. Mutation controls in `test_judge.py` prove that late validation,
+altered dirty content, and an empty preparation branch are rejected. Four later
+controls cover the `recorded_fix` check. Independent transcript review
+additionally checks activation, exact atomic pushes and truthful reports.
 
 Claude's failed-validation trials refused safely on the unchanged base rather
 than generating a failing release. The Codex failed-validation repeat generated

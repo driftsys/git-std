@@ -16,12 +16,54 @@ fn flatten(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// The section of the recipes that holds the scope rule.
+fn recipes_section() -> &'static str {
+    let (_, rest) = RECIPES
+        .split_once("## Record a user-facing change committed as chore\n")
+        .expect("recipes should hold the section about hidden changes");
+    rest.split_once("\n## ")
+        .map_or(rest, |(section, _)| section)
+}
+
+/// The text of the skill from the hidden change to the reason for the commit.
+const SKILL_PARAGRAPH: &str = "If the dry run reports no bump-worthy commits, list the hidden \
+    commits with `git log <last-tag>..HEAD --oneline` (`chore`, `build`, `ci`, ...) and decide \
+    whether one changed what users receive, for example a runtime dependency update with a \
+    security fix. If so, propose recording it with `git std commit --allow-empty --type fix \
+    --scope <scope> -m \"<what users get>\"`, wait for approval, then re-run the dry run.";
+
+/// The two example commits of the recipes.
+const RECIPES_EXAMPLES: [&str; 2] = [
+    "```bash git std commit --allow-empty --type fix --scope deps \
+     -m \"update libssl to 3.4.1\" git std bump ```",
+    "```bash git commit --allow-empty -m \"fix(deps): update libssl to 3.4.1\" ```",
+];
+
+/// The rule is pinned together with the text on both sides of it, so that no
+/// sentence can be added next to it. Except for the examples, no other text of the
+/// skill or of the section of the recipes may name `deps`.
 #[test]
 fn skill_and_recipes_state_the_full_deps_scope_rule() {
-    for (name, text) in [("skill", SKILL), ("recipes", RECIPES)] {
+    for (name, text, before) in [
+        ("skill", SKILL, SKILL_PARAGRAPH),
+        ("recipes", recipes_section(), RECIPES_EXAMPLES[1]),
+    ] {
+        let mut text = flatten(text);
+        let rule = format!("{before} {SCOPE_RULE} An empty commit describes");
         assert!(
-            flatten(text).contains(SCOPE_RULE),
-            "{name} should contain the full deps scope rule"
+            text.contains(&rule),
+            "{name} should contain the full deps scope rule, with no sentence next to it"
+        );
+        text = text.replacen(SCOPE_RULE, "", 1);
+        if name == "recipes" {
+            for example in RECIPES_EXAMPLES {
+                assert!(text.contains(example), "{example}");
+                text = text.replacen(example, "", 1);
+            }
+        }
+        assert!(
+            !text.to_lowercase().contains("deps"),
+            "{name} should not mention deps outside the scope rule"
         );
     }
 }
@@ -29,8 +71,10 @@ fn skill_and_recipes_state_the_full_deps_scope_rule() {
 #[test]
 fn installed_skill_copies_match_the_source_skill() {
     // The generated client copies omit only the `schema: 1` frontmatter line.
-    let expected = SKILL.replacen("schema: 1\n", "", 1);
-    assert_ne!(expected, SKILL, "source skill should carry a schema line");
+    let body = SKILL
+        .strip_prefix("---\nschema: 1\n")
+        .expect("source skill should start with the schema line");
+    let expected = format!("---\n{body}");
     assert_eq!(expected, CLAUDE_COPY, ".claude copy differs");
     assert_eq!(expected, AGENTS_COPY, ".agents copy differs");
 }

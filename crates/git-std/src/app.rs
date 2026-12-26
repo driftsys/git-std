@@ -296,24 +296,30 @@ pub enum Command {
     /// original arguments; for pre-push, $1 is the remote name, $2 is the remote
     /// URL, and ref updates are provided on stdin:
     ///
-    ///   ~ cargo fmt -- $@   *.rs
+    ///   ~ cargo fmt   *.rs
     ///   ! cargo clippy
     ///
     /// Examples (.githooks/pre-commit.hooks):
     ///
-    ///   ~ cargo fmt -- $@
-    ///   ~ npx prettier --write $@   *.{js,ts,json}
+    ///   ~ cargo fmt
+    ///   ~ npx prettier --write --ignore-unknown --no-error-on-unmatched-pattern -- "$@"   *.{js,ts,json}
     ///   ! cargo clippy --workspace -- -D warnings
+    ///
+    /// cargo fmt is not limited to the staged files: it also formats files that are
+    /// not staged, and the hook re-stages only the staged files. It does not format
+    /// files outside the workspace, such as those of an excluded crate. Prettier gets
+    /// every staged file and formats each one that it knows, such as Markdown,
+    /// also outside the glob.
     ///
     /// Examples (.githooks/pre-push.hooks):
     ///
     ///   ! cargo test --workspace
-    ///   ! npx markdownlint "**/*.md"
+    ///   ! npx markdownlint-cli "**/*.md"
     ///   ! [delete] ./scripts/check-ref-policy.sh
     ///
     /// Examples (.githooks/commit-msg.hooks):
     ///
-    ///   ! git std lint -f $1
+    ///   ! git std lint --file {msg}
     #[command(verbatim_doc_comment, about = "Git hooks management")]
     Hook {
         #[command(subcommand)]

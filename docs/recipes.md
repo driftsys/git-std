@@ -323,7 +323,8 @@ prefix that controls behaviour:
 The `~` prefix safely isolates staged content, runs the
 formatter, and re-stages the result.
 In `pre-commit`, `$@` is populated with the list of staged
-files, without deletions.
+files, without deletions. A glob at the end of a line does
+not filter this list.
 
 ### pre-commit: lint only
 
@@ -333,15 +334,20 @@ commit is blocked if any check fails.
 `.githooks/pre-commit.hooks`:
 
 ```text
-! cargo fmt --check -- $@
+! cargo fmt --check
 ! cargo clippy --workspace -- -D warnings
 ```
+
+Both commands check the files of the workspace in the work tree, also files and
+edits that are not staged. They do not check a staged version that differs from
+the work tree, or files outside the workspace, such as those of an excluded crate.
 
 ### pre-commit: auto-format
 
 Automatically format staged files and re-stage the result.
-The `~` prefix formats the staged content only. Unstaged edits
-of a staged file stay unstaged after the hook. When the
+With the `~` prefix, a command runs on the staged content of
+the staged files. Unstaged edits of a staged file stay
+unstaged after the hook. When the
 formatter changes the lines that an unstaged edit touches, the
 hook stops, restores your changes, and names a patch file that
 holds the edit.
@@ -357,13 +363,16 @@ command that recovers it.
 `.githooks/pre-commit.hooks`:
 
 ```text
-~ cargo fmt -- $@
+~ cargo fmt
 ! cargo clippy --workspace -- -D warnings
 ? cargo test --workspace
 ```
 
 This formats first, then lints (blocking), then runs tests
-(advisory — never blocks the commit).
+(advisory — never blocks the commit). `cargo fmt` is not limited to the staged
+files: it also formats files that are not staged, and the hook re-stages only the
+staged files. It does not format files outside the workspace, such as those of an
+excluded crate.
 
 ### commit-msg: validate message
 

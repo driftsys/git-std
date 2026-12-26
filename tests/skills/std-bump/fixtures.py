@@ -5,6 +5,10 @@ import os
 import shutil
 import subprocess
 
+# GIT_DIR and similar variables of the caller have priority over `git -C`.
+for name in subprocess.check_output(["git", "rev-parse", "--local-env-vars"], text=True).split():
+    os.environ.pop(name, None)
+
 
 def git(root, *args):
     return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
