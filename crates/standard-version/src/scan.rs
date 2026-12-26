@@ -43,7 +43,8 @@ fn builtin_engines() -> Vec<Box<dyn VersionFile>> {
 /// `new_version`. Then processes any user-defined `custom_files` using the
 /// [`RegexVersionFile`] engine.
 ///
-/// Updated content is written back to disk.
+/// Updated content is written back to disk. A TOML or JSON file that is not valid has no
+/// version for the built-in engines, so they skip it without an error.
 ///
 /// # Errors
 ///
@@ -134,7 +135,9 @@ pub fn update_version_files(
 /// Detect version files at `root` without modifying them.
 ///
 /// Returns a list of [`DetectedFile`] entries for each file that is found,
-/// detected, and has a readable version string. No files are written.
+/// detected, and has a readable version string. No files are written. A TOML or JSON
+/// file that is not valid has no version for the built-in engines, so they skip it
+/// without an error.
 ///
 /// # Errors
 ///

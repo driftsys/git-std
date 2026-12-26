@@ -81,8 +81,9 @@ pub(super) fn validate(
         let document: serde_json::Value = if name == "package.json" {
             serde_json::from_str(&content).map_err(|e| refuse(format!("invalid {file}: {e}")))?
         } else {
+            // The bump keeps a byte order mark, which the parser does not accept.
             jsonc_parser::parse_to_serde_value(
-                &content,
+                content.strip_prefix('\u{feff}').unwrap_or(&content),
                 &jsonc_parser::ParseOptions {
                     allow_comments: true,
                     allow_trailing_commas: true,

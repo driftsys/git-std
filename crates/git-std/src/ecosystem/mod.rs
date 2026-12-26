@@ -22,7 +22,9 @@ mod readable;
 mod requirements;
 mod root_manifest;
 mod rust;
+mod syntax;
 mod tool_results;
+mod tracked_names;
 
 pub use detected::dry_run_version_files;
 pub use file_io::VersionFileFailure;
@@ -30,9 +32,11 @@ pub(crate) use lock_sync::{LockSyncs, nested_lock_files, root_ecosystems_used_in
 pub(crate) use member_deps::CrateVersions;
 pub(crate) use members::member_manifests;
 pub(crate) use packages::PackageVersions;
-pub(crate) use readable::{check_readable, refuse_links};
+pub(crate) use readable::{check_readable, check_release_paths};
 pub(crate) use root_manifest::RootManifest;
 pub(crate) use rust::is_private;
+pub(crate) use syntax::check_syntax;
+pub(crate) use tracked_names::TrackedNames;
 
 use std::path::{Path, PathBuf};
 
@@ -94,6 +98,11 @@ pub trait Ecosystem {
     /// should return it here.
     fn version_file_engine(&self) -> Option<Box<dyn VersionFile>> {
         None
+    }
+
+    /// The engines for read-only detection, each for its own file names.
+    fn version_file_engines(&self) -> Vec<Box<dyn VersionFile>> {
+        self.version_file_engine().into_iter().collect()
     }
 }
 

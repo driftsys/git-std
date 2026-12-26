@@ -1,11 +1,17 @@
 //! JSON version file engines for `package.json` and `deno.json`/`deno.jsonc`.
 //!
 //! Provides [`JsonVersionFile`] for npm/Node `package.json` files (parsed via
-//! `serde_json`) and [`DenoVersionFile`] for Deno manifests (handled with
-//! line-level regex to support JSONC comments).
+//! `serde_json`) and [`DenoVersionFile`] for Deno manifests (parsed via
+//! `jsonc_parser` to support comments).
 
+use std::ops::Range;
 use std::sync::LazyLock;
 
+use jsonc_parser::ast::Value;
+use jsonc_parser::common::Ranged;
+use jsonc_parser::errors::ParseError;
+
+use crate::toml_helpers::replace;
 use crate::version_file::{VersionFile, VersionFileError};
 
 /// Regex pattern matching a JSON `"version"` field value.
@@ -75,14 +81,59 @@ impl VersionFile for JsonVersionFile {
 }
 
 // ---------------------------------------------------------------------------
+// JSON with comments
+// ---------------------------------------------------------------------------
+
+/// Whether the engines for `deno.json`, `deno.jsonc` and `project.json` can parse
+/// `content`. An empty file and a value that is not an object are valid too.
+pub fn is_valid_jsonc(content: &str) -> bool {
+    parse_jsonc(content).is_ok()
+}
+
+/// The parser accepts what Deno accepts, such as comments and a trailing comma.
+fn parse_jsonc(content: &str) -> Result<Option<Value<'_>>, ParseError> {
+    let text = without_mark(content);
+    let parsed = jsonc_parser::parse_to_ast(text, &Default::default(), &Default::default());
+    parsed.map(|parsed| parsed.value)
+}
+
+/// `content` without a byte order mark, which the parser does not accept.
+fn without_mark(content: &str) -> &str {
+    content.strip_prefix('\u{feff}').unwrap_or(content)
+}
+
+/// The string in the top-level field `version`, and the place of the text between its
+/// quotes. As in JavaScript, the last one of several fields counts. An empty string is
+/// not a version.
+pub(crate) fn jsonc_version(content: &str) -> Option<(String, Range<usize>)> {
+    let Some(Value::Object(object)) = parse_jsonc(content).ok()? else {
+        return None;
+    };
+    let mut fields = object.properties.iter().rev();
+    let field = fields.find(|field| field.name.as_str() == "version")?;
+    let version = field.value.as_string_lit()?;
+    let offset = content.len() - without_mark(content).len();
+    let place = offset + version.start() + 1..offset + version.end() - 1;
+    (!version.value.is_empty()).then(|| (version.value.to_string(), place))
+}
+
+/// Replace the version that [`jsonc_version`] finds.
+pub(crate) fn write_jsonc_version(
+    content: &str,
+    new_version: &str,
+) -> Result<String, VersionFileError> {
+    let (_, place) = jsonc_version(content).ok_or(VersionFileError::NoVersionField)?;
+    Ok(replace(content, place, new_version))
+}
+
+// ---------------------------------------------------------------------------
 // DenoVersionFile (deno.json / deno.jsonc)
 // ---------------------------------------------------------------------------
 
 /// Version file engine for `deno.json` and `deno.jsonc`.
 ///
-/// Uses line-level matching to find and replace the `"version"` field so that
-/// JSONC comments are preserved. The regex matches the first occurrence of
-/// `"version": "..."` in the file content.
+/// Uses only the top-level field `version`. All other text, also comments, stays as it
+/// is.
 #[derive(Debug, Clone, Copy)]
 pub struct DenoVersionFile;
 
@@ -96,42 +147,15 @@ impl VersionFile for DenoVersionFile {
     }
 
     fn detect(&self, content: &str) -> bool {
-        VERSION_RE.is_match(content)
+        jsonc_version(content).is_some()
     }
 
     fn read_version(&self, content: &str) -> Option<String> {
-        VERSION_RE
-            .captures(content)
-            .and_then(|caps| caps.get(1))
-            .map(|m| m.as_str().to_string())
+        jsonc_version(content).map(|(version, _)| version)
     }
 
     fn write_version(&self, content: &str, new_version: &str) -> Result<String, VersionFileError> {
-        let re = &*VERSION_RE;
-        if !re.is_match(content) {
-            return Err(VersionFileError::NoVersionField);
-        }
-
-        // Replace only the first occurrence.
-        let mut replaced = false;
-        let result = re.replace(content, |caps: &regex::Captures<'_>| {
-            if replaced {
-                // Return the original match unchanged for subsequent occurrences.
-                return caps[0].to_string();
-            }
-            replaced = true;
-            let full = &caps[0];
-            let version_start = caps.get(1).unwrap().start() - caps.get(0).unwrap().start();
-            let version_end = caps.get(1).unwrap().end() - caps.get(0).unwrap().start();
-            format!(
-                "{}{}{}",
-                &full[..version_start],
-                new_version,
-                &full[version_end..],
-            )
-        });
-
-        Ok(result.into_owned())
+        write_jsonc_version(content, new_version)
     }
 }
 

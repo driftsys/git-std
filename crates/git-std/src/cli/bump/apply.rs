@@ -8,7 +8,7 @@ use crate::contract::ContractMetadata;
 use crate::git;
 use crate::ui;
 
-use super::current_version::{project_files, refuse_project_links};
+use super::current_version::{check_project_paths, project_files};
 use super::error::{
     lifecycle_failure, machine_or_human_error, plan_diverged, read_changelog, refuse_existing_tag,
     version_file_failure,
@@ -84,13 +84,13 @@ pub(super) fn finalize_bump(
         return plan_diverged(opts, expected, &contract.plan_id);
     }
 
+    if let Err(failure) = check_project_paths(workdir, config) {
+        return version_file_failure(opts, workdir, &failure);
+    }
+
     let tag_name = format!("{tag_prefix}{new_version}");
     if let Err(code) = refuse_existing_tag(dir, opts, [tag_name.as_str()]) {
         return code;
-    }
-
-    if let Err(failure) = refuse_project_links(workdir, config) {
-        return version_file_failure(opts, workdir, &failure);
     }
 
     // --- Dry run: print plan and exit ---
@@ -193,6 +193,10 @@ pub(super) fn finalize_bump(
 
     if let Err(code) = run_lifecycle_hook("pre-bump", &[], opts.format) {
         return lifecycle_failure(opts, "pre-bump", code);
+    }
+    // The hook can change a version file.
+    if let Err(failure) = check_project_paths(workdir, config) {
+        return version_file_failure(opts, workdir, &failure);
     }
 
     // A pre-bump hook is opaque and may have changed a declared input. Recheck

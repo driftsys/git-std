@@ -8,7 +8,6 @@ use std::path::Path;
 
 use standard_version::{
     ProjectJsonVersionFile, ProjectTomlVersionFile, ProjectYamlVersionFile, VersionFile,
-    VersionFileError,
 };
 
 use super::{Ecosystem, SyncOutcome, VersionFileFailure, WriteOutcome, native_write};
@@ -59,50 +58,11 @@ impl Ecosystem for Project {
         vec![SyncOutcome::NoLockFile]
     }
 
-    fn version_file_engine(&self) -> Option<Box<dyn VersionFile>> {
-        Some(Box::new(ProjectMultiVersionFile))
-    }
-}
-
-/// Combined version file engine used for dry-run detection across all three
-/// project manifest formats.
-///
-/// Detection and reading dispatch by content, since TOML, JSON, and YAML
-/// patterns are mutually exclusive.
-struct ProjectMultiVersionFile;
-
-impl VersionFile for ProjectMultiVersionFile {
-    fn name(&self) -> &str {
-        "project"
-    }
-
-    fn filenames(&self) -> &[&str] {
-        &["project.toml", "project.json", "project.yaml"]
-    }
-
-    fn detect(&self, content: &str) -> bool {
-        ProjectTomlVersionFile.detect(content)
-            || ProjectJsonVersionFile.detect(content)
-            || ProjectYamlVersionFile.detect(content)
-    }
-
-    fn read_version(&self, content: &str) -> Option<String> {
-        ProjectTomlVersionFile
-            .read_version(content)
-            .or_else(|| ProjectJsonVersionFile.read_version(content))
-            .or_else(|| ProjectYamlVersionFile.read_version(content))
-    }
-
-    fn write_version(&self, content: &str, new_version: &str) -> Result<String, VersionFileError> {
-        if ProjectTomlVersionFile.detect(content) {
-            return ProjectTomlVersionFile.write_version(content, new_version);
-        }
-        if ProjectJsonVersionFile.detect(content) {
-            return ProjectJsonVersionFile.write_version(content, new_version);
-        }
-        if ProjectYamlVersionFile.detect(content) {
-            return ProjectYamlVersionFile.write_version(content, new_version);
-        }
-        Err(VersionFileError::NoVersionField)
+    fn version_file_engines(&self) -> Vec<Box<dyn VersionFile>> {
+        vec![
+            Box::new(ProjectTomlVersionFile),
+            Box::new(ProjectJsonVersionFile),
+            Box::new(ProjectYamlVersionFile),
+        ]
     }
 }

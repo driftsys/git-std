@@ -33,6 +33,7 @@ pub fn repository(files: &[(&str, &str)]) -> tempfile::TempDir {
     git(path, &["config", "user.name", "Test"]);
     git(path, &["config", "user.email", "test@test.com"]);
     git(path, &["config", "core.excludesFile", "/dev/null"]);
+    git(path, &["config", "core.attributesFile", "/dev/null"]);
     for name in ["a", "m", "n"] {
         std::fs::create_dir(path.join(name)).unwrap();
     }
@@ -82,6 +83,11 @@ pub fn released(repo: &Path, file: &str) -> String {
 
 pub fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).unwrap()
+}
+
+/// `printed` with the separator `/` in each path. In JSON, a `\` is written twice.
+pub fn with_slashes(printed: &str) -> String {
+    printed.replace("\\\\", "/").replace('\\', "/")
 }
 
 /// The plan has the hash of `file` after the bump.

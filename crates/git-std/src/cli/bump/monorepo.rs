@@ -15,7 +15,7 @@ use crate::git;
 use crate::ui;
 
 use super::BumpOptions;
-use super::current_version::{package_version, refuse_links};
+use super::current_version::{check_release_paths, package_version};
 use super::error::{
     git_failure, lifecycle_failure, machine_or_human_error, read_changelog, refuse_existing_tag,
     version_file_failure,
@@ -383,18 +383,18 @@ pub(super) fn plan_monorepo_bump(
     if let Err(code) = refuse_submodule_only_push(dir, opts) {
         return code;
     }
-    let root_tag = root_plan.iter().map(|plan| plan.tag.as_str());
-    let package_tags = package_plans.iter().map(|plan| plan.tag_name.as_str());
-    if let Err(code) = refuse_existing_tag(dir, opts, root_tag.chain(package_tags)) {
-        return code;
-    }
-
     let released: Vec<&str> = package_plans
         .iter()
         .map(|plan| plan.name.as_str())
         .collect();
-    if let Err(failure) = refuse_links(&workdir, config, &released, root_plan.is_some()) {
+    if let Err(failure) = check_release_paths(&workdir, config, &released, root_plan.is_some()) {
         return version_file_failure(opts, &workdir, &failure);
+    }
+
+    let root_tag = root_plan.iter().map(|plan| plan.tag.as_str());
+    let package_tags = package_plans.iter().map(|plan| plan.tag_name.as_str());
+    if let Err(code) = refuse_existing_tag(dir, opts, root_tag.chain(package_tags)) {
+        return code;
     }
 
     // Find a changelog that cannot be read before the bump changes anything.
@@ -601,6 +601,14 @@ fn finalize_monorepo_bump(
 
     if let Err(code) = run_lifecycle_hook("pre-bump", &[], opts.format) {
         return lifecycle_failure(opts, "pre-bump", code);
+    }
+    // The hook can change a version file.
+    let released: Vec<&str> = package_plans
+        .iter()
+        .map(|plan| plan.name.as_str())
+        .collect();
+    if let Err(failure) = check_release_paths(workdir, config, &released, root_plan.is_some()) {
+        return version_file_failure(opts, workdir, &failure);
     }
 
     let (all_modified, all_synced_locks) =

@@ -162,6 +162,16 @@ fn read_config(tree: &Tree) -> Result<String> {
         .map_err(|e| refuse(format!("cannot read .git-std.toml: not valid UTF-8: {e}")))
 }
 
+/// The content of the object `blob` for the file `path`, which is no LFS pointer.
+pub(super) fn source_content(root: &Path, path: &str, blob: &str) -> Result<Vec<u8>> {
+    let content = git::bytes(root, &["cat-file", "blob", blob])?;
+    require(
+        !content.starts_with(b"version https://git-lfs.github.com/spec/v1"),
+        format!("LFS pointer cannot supply release version: {path}"),
+    )?;
+    Ok(content)
+}
+
 struct Writer<'a> {
     root: &'a Path,
     directory: tempfile::TempDir,
@@ -185,11 +195,7 @@ impl Writer<'_> {
                 self.names.insert((folded, name));
             }
         }
-        let content = git::bytes(self.root, &["cat-file", "blob", blob])?;
-        require(
-            !content.starts_with(b"version https://git-lfs.github.com/spec/v1"),
-            format!("LFS pointer cannot supply release version: {path}"),
-        )?;
+        let content = source_content(self.root, path, blob)?;
         let target = self.directory.path().join(path);
         std::fs::create_dir_all(target.parent().context("missing source parent")?)?;
         std::fs::write(target, content)?;

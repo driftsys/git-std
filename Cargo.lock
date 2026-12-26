@@ -1498,6 +1498,7 @@ dependencies = [
 name = "standard-version"
 version = "0.13.0"
 dependencies = [
+ "jsonc-parser",
  "regex",
  "semver",
  "serde_json",

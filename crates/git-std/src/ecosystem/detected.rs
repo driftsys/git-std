@@ -11,7 +11,7 @@ use super::{PackageVersions, all_ecosystems, plain, rust};
 
 /// Detect version files through the ecosystem layer (read-only).
 ///
-/// Uses each ecosystem's `detect()` gate and `version_file_engine()` to
+/// Uses each ecosystem's `detect()` gate and `version_file_engines()` to
 /// find version files, mirroring the detection that [`write_versions`](super::write_versions) would
 /// perform. Custom `[[version_files]]` are appended via the regex engine.
 pub fn dry_run_version_files(
@@ -29,29 +29,28 @@ pub fn dry_run_version_files(
         if !eco.detect(root) {
             continue;
         }
-        let Some(engine) = eco.version_file_engine() else {
-            continue;
-        };
-        for filename in engine.filenames() {
-            let path = root.join(filename);
-            if !path.exists() {
-                continue;
+        for engine in eco.version_file_engines() {
+            for filename in engine.filenames() {
+                let path = root.join(filename);
+                if !path.exists() {
+                    continue;
+                }
+                let content = match fs::read_to_string(&path) {
+                    Ok(c) => c,
+                    Err(_) => continue,
+                };
+                if !engine.detect(&content) {
+                    continue;
+                }
+                let Some(old_version) = engine.read_version(&content) else {
+                    continue;
+                };
+                results.push(DetectedFile {
+                    path,
+                    name: engine.name().to_string(),
+                    old_version,
+                });
             }
-            let content = match fs::read_to_string(&path) {
-                Ok(c) => c,
-                Err(_) => continue,
-            };
-            if !engine.detect(&content) {
-                continue;
-            }
-            let Some(old_version) = engine.read_version(&content) else {
-                continue;
-            };
-            results.push(DetectedFile {
-                path,
-                name: engine.name().to_string(),
-                old_version,
-            });
         }
         if eco.name() == "rust" {
             results.extend(rust::detect_workspace_manifests(root));
