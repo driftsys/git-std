@@ -1,4 +1,4 @@
-//! The check that a bump can read and update all version files, before it changes any file.
+//! The checks that a bump can read and update the version files, before it changes any file.
 
 use std::path::Path;
 
@@ -6,6 +6,7 @@ use standard_version::{CargoVersionFile, CustomVersionFile, RegexVersionFile};
 
 use super::members::member_manifests;
 use super::rust::is_private;
+use super::syntax::check_syntax;
 use super::{
     PackageVersions, TrackedNames, VersionFileFailure, all_ecosystems, dry_run_version_files,
     file_io, plain,
@@ -13,7 +14,8 @@ use super::{
 
 /// Check that no file in which the bump of `root` writes the version is a symbolic
 /// link, or is behind one in `repository`, and that Git tracks no file of an entry only
-/// with another case. The bump does not write the manifest of another package.
+/// with another case. The bump does not write the manifest of another package. Also
+/// check that the TOML and JSON files of the built-in updates are valid.
 pub(crate) fn check_release_paths(
     repository: &Path,
     root: &Path,
@@ -40,7 +42,7 @@ pub(crate) fn check_release_paths(
             tracked.refuse_other_case(root, &path)?;
         }
     }
-    Ok(())
+    check_syntax(root, packages)
 }
 
 /// Whether the pattern of `file` finds a version in `path`.
@@ -61,7 +63,7 @@ pub(crate) fn check_readable(
         if eco.name() == "plain" || !eco.detect(root) {
             continue;
         }
-        if let Some(engine) = eco.version_file_engine() {
+        for engine in eco.version_file_engines() {
             for path in engine.filenames().iter().map(|name| root.join(name)) {
                 if path.exists() {
                     let content = file_io::read_candidate(&path, engine.as_ref())?;

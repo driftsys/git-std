@@ -93,8 +93,7 @@ fn try_poetry_version(root: &Path, new_version: &str) -> Result<WriteOutcome, Ve
 }
 
 /// Fail if the version of a Poetry project is not in `written`, the files that
-/// the bump changed. The built-in update knows only a `version` line below the
-/// header of a table, and not each TOML notation.
+/// the bump changed. The built-in update knows only a version that is a string.
 ///
 /// Without a `poetry.lock`, only the `tool.poetry` table shows that a project
 /// uses Poetry.
@@ -119,8 +118,7 @@ pub(super) fn check_poetry_version(
     };
     if is_stale {
         let cause = if manifest.is_some() {
-            "the built-in update needs the version as `version = \"...\"` on a line \
-             below the header of its table"
+            "the built-in update needs a version that is a string"
         } else {
             "it is not a valid TOML file"
         };

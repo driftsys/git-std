@@ -113,7 +113,7 @@ impl Workspace {
 }
 
 /// A comment can have any encoding.
-fn read_lossy(path: &Path) -> String {
+pub(super) fn read_lossy(path: &Path) -> String {
     let bytes = std::fs::read(path).unwrap_or_default();
     String::from_utf8_lossy(&bytes).into_owned()
 }

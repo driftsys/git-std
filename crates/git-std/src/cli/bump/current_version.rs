@@ -36,7 +36,9 @@ pub(in crate::cli) fn latest_release(
     Ok(git::highest_version_tag(&tags, prefix))
 }
 
-/// Check that the bump can read the version files of the root and of all packages.
+/// Check that the bump can read the version files of the root and of all packages. A
+/// stable bump always writes, so also check that its files are valid before the plan,
+/// which can take the current version from them.
 pub(super) fn check_readable(
     root: &Path,
     config: &ProjectConfig,
@@ -45,7 +47,9 @@ pub(super) fn check_readable(
     let custom = find_custom_version_files(root, &config.version_files);
     if is_stable {
         // This bump writes one version into all files.
-        ecosystem::check_readable(root, &custom, &project_files(root, config))?;
+        let files = project_files(root, config);
+        ecosystem::check_readable(root, &custom, &files)?;
+        ecosystem::check_syntax(root, &files)?;
     }
     let packages = written_packages(root, config);
     ecosystem::check_readable(root, &custom, &packages)?;
@@ -61,7 +65,8 @@ pub(super) fn check_readable(
 
 /// Check that no version file of the packages with a new version, in `released`, or
 /// of the root, if it gets one, is a symbolic link or is behind one, and that no entry
-/// of them names a file with another case than Git.
+/// of them names a file with another case than Git. Also check that the TOML and JSON
+/// files in which the bump writes these versions are valid.
 pub(super) fn check_release_paths(
     root: &Path,
     config: &ProjectConfig,
@@ -73,13 +78,8 @@ pub(super) fn check_release_paths(
     for package in &config.resolved_packages(root) {
         if released.contains(&package.name.as_str()) {
             let dir = root.join(&package.path);
-            ecosystem::check_release_paths(
-                root,
-                &dir,
-                &custom_files(&dir, package),
-                &packages,
-                &tracked,
-            )?;
+            let files = custom_files(&dir, package);
+            ecosystem::check_release_paths(root, &dir, &files, &packages, &tracked)?;
         }
     }
     if is_root_released {

@@ -1,20 +1,15 @@
 //! Cargo.toml version file engine.
 //!
 //! Implements [`VersionFile`] for Rust's `Cargo.toml` manifest, detecting and
-//! rewriting the `version` field inside the `[package]` section (regular crate)
-//! or the `[workspace.package]` section (workspace manifest) while preserving
-//! formatting.
+//! rewriting the `version` field inside the `[package]` table (regular crate)
+//! or the `[workspace.package]` table (workspace manifest). All other text stays
+//! as it is.
 
-use toml::de::{DeTable, DeValue};
-
-use crate::toml_helpers;
+use crate::toml_helpers::{Value, find, read_string, write_string};
 use crate::version_file::{VersionFile, VersionFileError};
 
-/// TOML section header for a regular crate manifest.
-const PACKAGE_SECTION: &str = "[package]";
-
-/// TOML section header for a Cargo workspace manifest.
-const WORKSPACE_PACKAGE_SECTION: &str = "[workspace.package]";
+const PACKAGE_VERSION: [&str; 2] = ["package", "version"];
+const SHARED_VERSION: [&str; 3] = ["workspace", "package", "version"];
 
 /// Write `new_version` in place of the string `[package].version`, in any TOML
 /// form: under a header, as a dotted key or in an inline table. All other text,
@@ -36,7 +31,7 @@ const WORKSPACE_PACKAGE_SECTION: &str = "[workspace.package]";
 /// # Ok::<(), standard_version::VersionFileError>(())
 /// ```
 pub fn write_package_version(content: &str, new_version: &str) -> Result<String, VersionFileError> {
-    write_string(content, &["package", "version"], new_version)
+    write_string(content, &PACKAGE_VERSION, new_version)
 }
 
 /// Like [`write_package_version`], for `[workspace.package].version`.
@@ -45,28 +40,7 @@ pub fn write_workspace_package_version(
     content: &str,
     new_version: &str,
 ) -> Result<String, VersionFileError> {
-    write_string(content, &["workspace", "package", "version"], new_version)
-}
-
-/// Replace the text between the quotes of the string at `keys`.
-fn write_string(content: &str, keys: &[&str], new_text: &str) -> Result<String, VersionFileError> {
-    let missing = || VersionFileError::NoVersionField;
-    let document = DeTable::parse(content).map_err(|_| missing())?;
-    let (last, tables) = keys.split_last().ok_or_else(missing)?;
-    let mut table = document.get_ref();
-    for key in tables {
-        let value = table.get(*key).map(|value| value.get_ref());
-        table = value.and_then(DeValue::as_table).ok_or_else(missing)?;
-    }
-    let value = table.get(*last).ok_or_else(missing)?;
-    value.get_ref().as_str().ok_or_else(missing)?;
-    let span = value.span();
-    let source = &content[span.clone()];
-    let is_multiline = source.starts_with("\"\"\"") || source.starts_with("'''");
-    let quotes = if is_multiline { 3 } else { 1 };
-    let mut updated = content.to_string();
-    updated.replace_range(span.start + quotes..span.end - quotes, new_text);
-    Ok(updated)
+    write_string(content, &SHARED_VERSION, new_version)
 }
 
 /// Version file engine for `Cargo.toml`.
@@ -76,16 +50,12 @@ fn write_string(content: &str, keys: &[&str], new_text: &str) -> Result<String, 
 #[derive(Debug, Clone, Copy)]
 pub struct CargoVersionFile;
 
-impl CargoVersionFile {
-    /// Return the section that contains the version field, if any.
-    fn active_section(content: &str) -> Option<&'static str> {
-        if toml_helpers::detect_version_in_section(content, PACKAGE_SECTION) {
-            Some(PACKAGE_SECTION)
-        } else if toml_helpers::detect_version_in_section(content, WORKSPACE_PACKAGE_SECTION) {
-            Some(WORKSPACE_PACKAGE_SECTION)
-        } else {
-            None
-        }
+/// The keys of the version that a bump replaces. The one of `[package]` counts, unless
+/// there is none or it is a table, such as `version = { workspace = true }`.
+fn version_keys(content: &str) -> &'static [&'static str] {
+    match find(content, &PACKAGE_VERSION) {
+        None | Some(Value::Table) => &SHARED_VERSION,
+        Some(_) => &PACKAGE_VERSION,
     }
 }
 
@@ -99,17 +69,15 @@ impl VersionFile for CargoVersionFile {
     }
 
     fn detect(&self, content: &str) -> bool {
-        Self::active_section(content).is_some()
+        self.read_version(content).is_some()
     }
 
     fn read_version(&self, content: &str) -> Option<String> {
-        let section = Self::active_section(content)?;
-        toml_helpers::read_version_in_section(content, section)
+        read_string(content, version_keys(content))
     }
 
     fn write_version(&self, content: &str, new_version: &str) -> Result<String, VersionFileError> {
-        let section = Self::active_section(content).ok_or(VersionFileError::NoVersionField)?;
-        toml_helpers::write_version_in_section(content, section, new_version)
+        write_string(content, version_keys(content), new_version)
     }
 }
 
