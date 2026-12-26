@@ -2105,10 +2105,14 @@ linked worktree, also in a hook, where Git sets `GIT_DIR` but not
 `GIT_WORK_TREE`. A `GIT_DIR` of another repository stays in effect. If you set
 `GIT_DIR` to the Git directory of the main worktree by hand, also set
 `GIT_WORK_TREE` to the absolute path of the root of the work tree: without it,
-Git and git-std take the current directory as the root of the work tree. `git
-std tag` reads the file from the target commit instead. Outside a work tree,
-commands that do not need a repository, such as `git std lint`, read the file
-in the current directory.
+Git and git-std take the current directory as the root of the work tree, unless
+the repository sets `core.worktree`. With `GIT_WORK_TREE`, a relative path in
+either variable counts from the directory in which git-std starts. If this is
+not the root that `GIT_WORK_TREE` names, the hook commands that git-std runs get
+the absolute paths; in the root, they get the values unchanged. `git std tag`
+reads the file from the target commit instead. Outside a work tree, commands
+that do not need a repository, such as `git std lint`, read the file in the
+current directory.
 
 Paths in the file are relative to the root, except in `packages.version_files`,
 where they are relative to the package. A file path given to `--file` or
