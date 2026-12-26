@@ -40,6 +40,6 @@ mod process;
 pub mod rules;
 
 pub use format::format;
-pub use lint::{LintConfig, LintError, lint};
+pub use lint::{LintConfig, LintError, check_header_length, lint};
 pub use parse::{ConventionalCommit, Footer, ParseError, parse};
 pub use process::is_process_commit;

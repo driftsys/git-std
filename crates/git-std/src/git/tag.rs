@@ -1,6 +1,6 @@
 //! Tag-related git queries implemented via `git` CLI subprocess calls.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use super::cmd::{GitError, git};
@@ -11,6 +11,26 @@ use super::query::head_oid;
 ///
 /// For annotated tags the dereferenced commit OID is used.
 pub fn collect_tags(dir: &Path) -> Result<Vec<(String, String)>, GitError> {
+    let tags = read_tags(dir, false)?;
+    Ok(tags.into_iter().map(|tag| (tag.commit, tag.name)).collect())
+}
+
+/// Like [`collect_tags`], without the tags of a tree or a blob, which have no history.
+///
+/// The tags without a message are first, because they have the date of their commit.
+pub fn collect_commit_tags(dir: &Path) -> Result<Vec<(String, String)>, GitError> {
+    let mut tags = read_tags(dir, true)?;
+    tags.sort_by_key(|tag| tag.is_annotated);
+    Ok(tags.into_iter().map(|tag| (tag.commit, tag.name)).collect())
+}
+
+struct Tag {
+    commit: String,
+    name: String,
+    is_annotated: bool,
+}
+
+fn read_tags(dir: &Path, has_only_commits: bool) -> Result<Vec<Tag>, GitError> {
     let output = git(
         dir,
         &[
@@ -19,27 +39,49 @@ pub fn collect_tags(dir: &Path) -> Result<Vec<(String, String)>, GitError> {
             // ties between tags created within the same second.
             "--sort=-version:refname",
             "--sort=-creatordate",
-            "--format=%(objectname) %(*objectname) %(refname:strip=2)",
+            "--format=%(objecttype) %(*objecttype) %(objectname) %(*objectname) %(refname:strip=2)",
             "refs/tags/",
         ],
     )?;
 
     let mut tags = Vec::new();
     for line in output.lines() {
-        let parts: Vec<&str> = line.splitn(3, ' ').collect();
-        if parts.len() < 3 {
+        let parts: Vec<&str> = line.splitn(5, ' ').collect();
+        let [object_type, target_type, object, target, name] = parts[..] else {
+            continue;
+        };
+        let kinds = [object_type, target_type];
+        if has_only_commits && kinds.iter().any(|kind| ["tree", "blob"].contains(kind)) {
             continue;
         }
         // Use dereferenced OID for annotated tags, otherwise the tag OID itself.
-        let oid = if parts[1].is_empty() {
-            parts[0]
-        } else {
-            parts[1]
-        };
-        let name = parts[2];
-        tags.push((oid.to_string(), name.to_string()));
+        let mut oid = if target.is_empty() { object } else { target }.to_string();
+        // Before Git 2.44, the target of a tag of a tag is the inner tag.
+        if target_type == "tag" {
+            let commit = format!("refs/tags/{name}^{{commit}}");
+            match git(dir, &["rev-parse", "--verify", "--quiet", &commit]) {
+                Ok(commit) => oid = commit.trim().to_string(),
+                Err(_) if has_only_commits => continue,
+                Err(_) => {}
+            }
+        }
+        tags.push(Tag {
+            commit: oid,
+            name: name.to_string(),
+            is_annotated: object_type == "tag",
+        });
     }
     Ok(tags)
+}
+
+/// The position of each commit in the history of all tags. A commit comes before its
+/// parents, and otherwise the newest one is first.
+pub fn tagged_history(dir: &Path) -> Result<HashMap<String, usize>, GitError> {
+    let commits = git(dir, &["rev-list", "--date-order", "--tags"])?;
+    let positions = commits.lines().enumerate();
+    Ok(positions
+        .map(|(index, id)| (id.to_string(), index))
+        .collect())
 }
 
 /// The names of the tags in the history of `HEAD`. None if there is no commit.

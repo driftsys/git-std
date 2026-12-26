@@ -3,6 +3,7 @@ use super::{
     types::{refuse, require},
     versions,
 };
+use crate::config::is_excluded;
 use crate::ecosystem::PackageVersions;
 use anyhow::Result;
 use std::path::Path;
@@ -36,17 +37,20 @@ pub(super) fn check(root: &Path, release_version: &str, packages: &PackageVersio
         let mut found = false;
         for path in matches {
             let path = path.map_err(|e| refuse(e.to_string()))?;
+            found = true;
+            if is_excluded(root, workspace, path.parent().unwrap_or(root)) {
+                continue;
+            }
             require(
                 path.canonicalize()?.starts_with(root.canonicalize()?),
                 "Cargo member escapes release snapshot",
             )?;
             let manifest = read_manifest(&path)?;
-            let expected = independent_version(&manifest)?.unwrap_or(release_version);
+            let expected = independent_version(&manifest, workspace)?.unwrap_or(release_version);
             let directory = path
                 .parent()
                 .ok_or_else(|| refuse("Cargo member has no directory"))?;
             versions::check(directory, root, expected, &[], None, false)?;
-            found = true;
         }
         require(found, "missing Cargo workspace member manifest")?;
     }
@@ -75,11 +79,21 @@ fn read_manifest(path: &Path) -> Result<toml::Table> {
         .map_err(|e| refuse(format!("invalid Cargo manifest: {e}")))
 }
 
-fn independent_version(manifest: &toml::Table) -> Result<Option<&str>> {
+/// The version of a private crate. `publish` can come from the workspace.
+fn independent_version<'a>(
+    manifest: &'a toml::Table,
+    workspace: &toml::Value,
+) -> Result<Option<&'a str>> {
     let Some(package) = manifest.get("package") else {
         return Ok(None);
     };
-    if package.get("publish").and_then(toml::Value::as_bool) != Some(false) {
+    let publish = package.get("publish");
+    let is_inherited = publish.and_then(|publish| publish.get("workspace")?.as_bool());
+    let publish = match is_inherited {
+        Some(true) => workspace.get("package").and_then(|p| p.get("publish")),
+        _ => publish,
+    };
+    if publish.and_then(toml::Value::as_bool) != Some(false) {
         return Ok(None);
     }
     let version = package.get("version").and_then(toml::Value::as_str);
@@ -98,6 +112,7 @@ mod tests {
 
     #[test]
     fn only_explicitly_unpublished_pinned_versions_are_independent() {
+        let no_workspace = toml::Value::Table(toml::Table::new());
         for (fields, expected) in [
             ("publish=false\nversion='0.3.0'", Some("0.3.0")),
             ("publish=false\nversion.workspace=true", None),
@@ -106,15 +121,19 @@ mod tests {
             ("publish=[]\nversion='0.3.0'", None),
         ] {
             let manifest = format!("[package]\n{fields}").parse().unwrap();
-            assert_eq!(independent_version(&manifest).unwrap(), expected);
+            assert_eq!(
+                independent_version(&manifest, &no_workspace).unwrap(),
+                expected
+            );
         }
     }
 
     #[test]
     fn independent_version_must_be_valid_semver() {
+        let no_workspace = toml::Value::Table(toml::Table::new());
         let manifest = "[package]\npublish=false\nversion='banana'"
             .parse()
             .unwrap();
-        assert!(independent_version(&manifest).is_err());
+        assert!(independent_version(&manifest, &no_workspace).is_err());
     }
 }

@@ -114,7 +114,7 @@ fn run_incremental(
     host: &RepoHost,
     opts: &ChangelogOptions,
 ) -> i32 {
-    let release = match build_unreleased(dir, config) {
+    let release = match build_unreleased(dir, config, &opts.tag_prefix) {
         Ok(Some(r)) => r,
         Ok(None) => {
             ui::print("no unreleased changes found");

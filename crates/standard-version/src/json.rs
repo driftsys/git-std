@@ -23,7 +23,7 @@ static VERSION_RE: LazyLock<regex::Regex> =
 
 /// Version file engine for `package.json`.
 ///
-/// Uses `serde_json` for detection and reading, and a line-level regex for
+/// Uses `serde_json` for detection and reading, and a regex for
 /// writing to preserve key order and formatting.
 #[derive(Debug, Clone, Copy)]
 pub struct JsonVersionFile;
@@ -53,30 +53,24 @@ impl VersionFile for JsonVersionFile {
     }
 
     fn write_version(&self, content: &str, new_version: &str) -> Result<String, VersionFileError> {
-        let re = &*VERSION_RE;
-        if !re.is_match(content) {
-            return Err(VersionFileError::NoVersionField);
-        }
-
-        // Replace only the first occurrence, preserving surrounding text.
-        let mut replaced = false;
-        let result = re.replace(content, |caps: &regex::Captures<'_>| {
-            if replaced {
-                return caps[0].to_string();
-            }
-            replaced = true;
-            let full = &caps[0];
-            let version_start = caps.get(1).unwrap().start() - caps.get(0).unwrap().start();
-            let version_end = caps.get(1).unwrap().end() - caps.get(0).unwrap().start();
+        // Other objects can have a `version` too, such as `scripts`. Only the right one
+        // changes what the file gives as its version.
+        let replaced = |range: &std::ops::Range<usize>, version: &str| {
             format!(
-                "{}{}{}",
-                &full[..version_start],
-                new_version,
-                &full[version_end..],
+                "{}{version}{}",
+                &content[..range.start],
+                &content[range.end..]
             )
-        });
-
-        Ok(result.into_owned())
+        };
+        let mut values = VERSION_RE
+            .captures_iter(content)
+            .filter_map(|captures| captures.get(1))
+            .map(|value| value.range());
+        let probe = "0.0.0-git-std-probe";
+        values
+            .find(|range| self.read_version(&replaced(range, probe)).as_deref() == Some(probe))
+            .map(|range| replaced(&range, new_version))
+            .ok_or(VersionFileError::NoVersionField)
     }
 }
 
@@ -148,6 +142,23 @@ impl VersionFile for DenoVersionFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only the version of the package changes, wherever it stands.
+    #[test]
+    fn write_changes_only_the_top_level_version() {
+        for other in [
+            r#""scripts": {"version": "node -e \"0\""}"#,
+            r#""devEngines": {"packageManager": {"version": "1.0.0"}}"#,
+            r#""version": "0.1.0""#,
+        ] {
+            let content = format!("{{\n  {other},\n  \"version\" : \"1.0.0\"\n}}\n");
+            let expected = format!("{{\n  {other},\n  \"version\" : \"2.0.0\"\n}}\n");
+            let result = JsonVersionFile.write_version(&content, "2.0.0");
+            assert_eq!(result.unwrap(), expected);
+        }
+        let without = r#"{"scripts": {"version": "x"}}"#;
+        assert!(JsonVersionFile.write_version(without, "2.0.0").is_err());
+    }
 
     // =======================================================================
     // JsonVersionFile

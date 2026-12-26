@@ -52,25 +52,30 @@ pub fn lint(message: &str, config: &LintConfig) -> Vec<LintError> {
         }
     };
 
-    check_header_length(message, config.max_header_length, &mut errors);
+    errors.extend(check_header_length(message, config.max_header_length).err());
     check_type(&commit, &config.types, &mut errors);
     check_scope(&commit, &config.scopes, config.require_scope, &mut errors);
 
     errors
 }
 
-fn check_header_length(message: &str, max: usize, errors: &mut Vec<LintError>) {
-    if let Some(header) = message.lines().next()
-        && header.len() > max
-    {
-        errors.push(LintError {
-            code: crate::rules::HEADER_LENGTH_CODE,
-            message: format!(
-                "header is {} characters, exceeds maximum of {max}",
-                header.len()
-            ),
-        });
+/// Check that the header of `message` has at most `max` characters.
+///
+/// Empty lines before the header, and the blanks that Git removes at its end, do not
+/// count.
+pub fn check_header_length(message: &str, max: usize) -> Result<(), LintError> {
+    let mut lines = message.lines();
+    let header = lines.find(|line| !line.trim().is_empty());
+    let header = header.unwrap_or_default();
+    let header = header.trim_end_matches(|c: char| c.is_ascii_whitespace());
+    let length = header.chars().count();
+    if length <= max {
+        return Ok(());
     }
+    Err(LintError {
+        code: crate::rules::HEADER_LENGTH_CODE,
+        message: format!("header is {length} characters, exceeds maximum of {max}"),
+    })
 }
 
 fn check_type(
@@ -140,6 +145,28 @@ mod tests {
         let msg = format!("feat: {long_desc}");
         let errors = lint(&msg, &LintConfig::default());
         assert!(errors.iter().any(|e| e.message.contains("exceeds maximum")));
+    }
+
+    /// `parse` and Git remove the empty lines before the header.
+    #[test]
+    fn empty_lines_before_the_header_do_not_count() {
+        for start in ["", "\n", "\r\n", " \t\n\n"] {
+            for (count, is_valid) in [(100, true), (101, false)] {
+                let header = format!("feat: {}", "x".repeat(count - 6));
+                let message = format!("{start}{header} \t\r\n\nbody\n");
+                let errors = lint(&message, &LintConfig::default());
+                assert_eq!(errors.is_empty(), is_valid, "{message:?}: {errors:?}");
+            }
+        }
+    }
+
+    /// Git keeps a no-break space at the end, and spaces at the start.
+    #[test]
+    fn other_blanks_count() {
+        let header = format!("feat: {}", "x".repeat(94));
+        for message in [format!("{header}\u{a0}\n\nbody"), format!(" {header}")] {
+            assert_eq!(lint(&message, &LintConfig::default()).len(), 1);
+        }
     }
 
     #[test]

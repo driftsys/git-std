@@ -247,8 +247,8 @@ the command writes the unreleased changes of the package, and ignores `--range`
 and `--full`.
 
 `--full` and `--range` are mutually exclusive. Without
-either, generates an incremental changelog from unreleased
-commits since the last tag.
+either, generates an incremental changelog from the commits
+that no tag contains.
 
 A `--range` has the form `A..B`. An omitted `A` or `B` is `HEAD`. If it ends at
 a commit with a tag and contains at least one commit, it renders a section for

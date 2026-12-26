@@ -21,16 +21,14 @@ mod python;
 mod readable;
 mod requirements;
 mod rust;
-mod workspace_deps;
 
 pub use detected::dry_run_version_files;
 pub use file_io::VersionFileFailure;
 pub(crate) use lock_sync::{LockSyncs, nested_lock_files, root_ecosystems_used_in};
 pub(crate) use member_deps::CrateVersions;
+pub(crate) use members::member_manifests;
 pub(crate) use packages::PackageVersions;
 pub(crate) use readable::{check_readable, refuse_links};
-pub(crate) use rust::preview_workspace_manifest;
-pub(crate) use workspace_deps::write_package_dependencies;
 
 use std::path::{Path, PathBuf};
 
@@ -79,9 +77,10 @@ pub trait Ecosystem {
     /// Regenerate lock file(s) after a version change.
     fn sync_lock(&self, root: &Path) -> Vec<SyncOutcome>;
 
-    /// Lock file name(s) this ecosystem manages (for dry-run display).
-    fn lock_files(&self) -> &[&str] {
-        &[]
+    /// The lock files that a sync in `root` can update (for dry-run display). They do not
+    /// have to exist.
+    fn lock_files(&self, _root: &Path) -> Vec<&'static str> {
+        Vec::new()
     }
 
     /// Return the version-file engine used for read-only detection.
@@ -358,7 +357,7 @@ pub fn dry_run_lock_file_names(root: &Path) -> Vec<String> {
         if !eco.detect(root) {
             continue;
         }
-        for lock_file in eco.lock_files() {
+        for lock_file in eco.lock_files(root) {
             if root.join(lock_file).exists() {
                 names.push(lock_file.to_string());
             }

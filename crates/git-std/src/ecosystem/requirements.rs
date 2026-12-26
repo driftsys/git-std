@@ -17,7 +17,7 @@ pub(super) struct PathDependency {
 }
 
 /// Replace the requirements for which `version_of` gives a new version. Returns
-/// the new content, and a message for each requirement that does not match.
+/// the new content, and a message for each requirement that must be updated by hand.
 pub(super) fn update_requirements(
     content: &str,
     version_of: impl Fn(&str) -> Option<String>,
@@ -35,8 +35,14 @@ pub(super) fn update_requirements(
         let Some(version) = version_of(&path) else {
             continue;
         };
-        let replacement = replace_version(&requirement, &version).filter(|_| !is_fixed);
-        if let Some(replacement) = replacement {
+        let replacement = replace_version(&requirement, &version);
+        if let Some(replacement) = replacement.as_ref().filter(|_| is_fixed) {
+            mismatches.push(format!(
+                "[workspace.dependencies] {name}: version not updated \
+                 — unsupported format (inline table required). \
+                 Update manually: {name} = {{ version = \"{replacement}\", path = \"...\" }}"
+            ));
+        } else if let Some(replacement) = replacement {
             updated.replace_range(span, &format!("\"{replacement}\""));
         } else if !matches(&requirement, &version) {
             mismatches.push(mismatch(&name, &requirement, &version));
@@ -96,7 +102,7 @@ pub(super) fn path_dependencies(content: &str) -> Vec<PathDependency> {
 }
 
 /// The entries of `[workspace.dependencies]`. Only an inline table on one line
-/// is updated there, as in [`super::workspace_deps`].
+/// is updated there.
 pub(super) fn shared_dependencies(content: &str) -> Vec<PathDependency> {
     let Ok(document) = DeTable::parse(content) else {
         return Vec::new();

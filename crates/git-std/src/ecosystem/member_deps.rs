@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use super::packages::canonical;
 use super::requirements::{path_dependencies, shared_dependencies, update_requirements};
 use super::{VersionFileFailure, file_io};
+use crate::config::is_excluded;
 use crate::{git, ui};
 
 /// The Cargo manifests of a repository and the versions of their crates before
@@ -81,13 +82,13 @@ impl CrateVersions {
 
     /// The manifests that [`Self::update_dependencies`] would change, with their
     /// new content. `written` gives the content of a manifest after the bump
-    /// wrote the versions, or `None` if it does not write this manifest.
+    /// wrote the versions, or `None` if it does not write this manifest. Also the
+    /// warnings of the update.
     pub(crate) fn preview(
         &self,
         written: impl Fn(&Path) -> Option<String>,
-    ) -> Vec<(PathBuf, String)> {
+    ) -> (Vec<(PathBuf, String)>, Vec<String>) {
         self.updates(&|manifest| written(manifest).or_else(|| self.read_manifest(manifest)))
-            .0
     }
 
     fn read_manifest(&self, manifest: &Path) -> Option<String> {
@@ -101,7 +102,7 @@ impl CrateVersions {
     }
 
     /// The manifests with changed dependencies and their new content, and a
-    /// message for each requirement that does not match the new version.
+    /// message for each requirement that must be updated by hand.
     fn updates(
         &self,
         content_of: &dyn Fn(&Path) -> Option<String>,
@@ -173,9 +174,10 @@ fn owning_workspace(
 /// in `dir` with this `content` is a workspace.
 fn workspace_members(dir: &Path, content: &str, tracked: &BTreeSet<PathBuf>) -> Vec<PathBuf> {
     let manifest: Option<toml::Value> = toml::from_str(content).ok();
-    let members = manifest
-        .as_ref()
-        .and_then(|manifest| manifest.get("workspace")?.get("members")?.as_array());
+    let Some(workspace) = manifest.as_ref().and_then(|m| m.get("workspace")) else {
+        return Vec::new();
+    };
+    let members = workspace.get("members").and_then(toml::Value::as_array);
     let patterns = members
         .into_iter()
         .flatten()
@@ -193,6 +195,7 @@ fn workspace_members(dir: &Path, content: &str, tracked: &BTreeSet<PathBuf>) -> 
         let candidates = tracked.iter().filter_map(|manifest| manifest.parent());
         directories.extend(candidates.filter(is_member).map(Path::to_path_buf));
     }
+    directories.retain(|member| !is_excluded(dir, workspace, member));
     directories
 }
 

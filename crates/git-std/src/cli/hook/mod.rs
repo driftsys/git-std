@@ -5,6 +5,7 @@ mod first_commit;
 mod list;
 mod merge_refs;
 mod merge_state;
+mod message_path;
 mod output;
 mod outside_changes;
 mod path_input;

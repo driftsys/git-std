@@ -19,6 +19,8 @@ pub struct VersionFiles {
     /// The new content of the manifests with changed dependencies on local
     /// crates.
     dependencies: BTreeMap<String, String>,
+    /// The warnings about dependencies that the bump cannot update.
+    pub(super) warnings: Vec<String>,
 }
 
 impl VersionFiles {
@@ -30,21 +32,40 @@ impl VersionFiles {
         new_version: &str,
     ) -> Self {
         let detected = ecosystem::dry_run_version_files(root, custom_files, packages);
+        let target_of =
+            |file: &DetectedFile| normal(file.path.strip_prefix(root).unwrap_or(&file.path));
+        let built_in = ecosystem::dry_run_version_files(root, &[], packages);
+        let built_in: Vec<String> = built_in.iter().map(target_of).collect();
         let versions: BTreeMap<String, String> = detected
             .iter()
             .filter_map(|file| {
-                let target = file.path.strip_prefix(root).unwrap_or(&file.path);
-                let target = normal(target);
+                let target = target_of(file);
                 let bytes = std::fs::read(&file.path).ok()?;
                 let content = match configured_plain_file(&target, &bytes, custom_files) {
                     Some(entries) => preview_entries(&entries, &bytes, new_version)?,
-                    None => preview_version_file(&target, &bytes, new_version)?,
+                    None => {
+                        let updated = preview_version_file(&target, &bytes, new_version)?;
+                        let entries = custom_files.iter();
+                        let entries: Vec<_> = entries
+                            .filter(|entry| normal(&entry.path) == target)
+                            .collect();
+                        // Without a matching entry, the bump updates each `VERSION` file.
+                        let is_plain = Path::new(&target).ends_with("VERSION");
+                        let is_built_in = is_plain || built_in.contains(&target);
+                        let content = if is_built_in {
+                            updated.as_bytes()
+                        } else {
+                            &bytes
+                        };
+                        preview_entries(&entries, content, new_version)?
+                    }
                 };
                 Some((target, content))
             })
             .collect();
-        let dependencies = ecosystem::CrateVersions::read(root, &[])
-            .preview(|manifest| versions.get(&normal(manifest)).cloned())
+        let (dependencies, warnings) = ecosystem::CrateVersions::read(root, &[])
+            .preview(|manifest| versions.get(&normal(manifest)).cloned());
+        let dependencies = dependencies
             .into_iter()
             .map(|(manifest, content)| (normal(&manifest), content))
             .collect();
@@ -52,6 +73,7 @@ impl VersionFiles {
             detected,
             versions,
             dependencies,
+            warnings,
         }
     }
 
@@ -124,11 +146,10 @@ fn preview_entries(
 
 fn preview_version_file(target: &str, bytes: &[u8], new_version: &str) -> Option<String> {
     let content = std::str::from_utf8(bytes).ok()?;
-    if target == "Cargo.toml" {
-        return crate::ecosystem::preview_workspace_manifest(content, new_version);
-    }
     let engine: Box<dyn VersionFile> = match target {
-        _ if target.ends_with("/Cargo.toml") => Box::new(standard_version::CargoVersionFile),
+        _ if target == "Cargo.toml" || target.ends_with("/Cargo.toml") => {
+            Box::new(standard_version::CargoVersionFile)
+        }
         "deno.json" | "deno.jsonc" => Box::new(standard_version::DenoVersionFile),
         "gradle.properties" => Box::new(standard_version::GradleVersionFile),
         "package.json" => Box::new(standard_version::JsonVersionFile),

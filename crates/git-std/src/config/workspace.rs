@@ -10,6 +10,7 @@
 use std::path::{Component, Path};
 
 use super::PackageConfig;
+use super::cargo_workspace::{self, remove_excluded_crates, without_dots};
 
 /// Discover packages from workspace manifests.
 ///
@@ -17,13 +18,22 @@ use super::PackageConfig;
 /// here, because its version is the one of the root.
 pub fn discover_packages(root: &Path) -> Vec<PackageConfig> {
     let mut packages = discover_members(root);
-    packages.retain(|package| !is_root(package));
+    // Two patterns can match one directory.
+    let mut seen = std::collections::HashSet::new();
+    packages
+        .retain(|package| !is_root(package) && seen.insert(without_dots(Path::new(&package.path))));
     packages
 }
 
 /// The package in the root, if the workspace lists it as a member.
 pub fn discover_root_member(root: &Path) -> Option<PackageConfig> {
     discover_members(root).into_iter().find(is_root)
+}
+
+/// The names of the crates that `members` matches and the Cargo workspace excludes.
+pub fn discover_excluded_names(root: &Path) -> Vec<String> {
+    let excluded = cargo_workspace::members(root, true).unwrap_or_default();
+    excluded.into_iter().map(|package| package.name).collect()
 }
 
 /// Whether the path is empty or has only `.` components.
@@ -36,7 +46,7 @@ fn is_root(package: &PackageConfig) -> bool {
 /// Tries each ecosystem in priority order and returns the first non-empty
 /// result. Falls back to scanning subdirectories for version files.
 fn discover_members(root: &Path) -> Vec<PackageConfig> {
-    if let Some(pkgs) = discover_cargo(root).filter(|p| !p.is_empty()) {
+    if let Some(pkgs) = cargo_workspace::members(root, false).filter(|p| !p.is_empty()) {
         return pkgs;
     }
     if let Some(pkgs) = discover_node(root).filter(|p| !p.is_empty()) {
@@ -46,40 +56,6 @@ fn discover_members(root: &Path) -> Vec<PackageConfig> {
         return pkgs;
     }
     discover_plain(root)
-}
-
-/// Discover Cargo workspace members from `Cargo.toml`.
-fn discover_cargo(root: &Path) -> Option<Vec<PackageConfig>> {
-    let manifest_path = root.join("Cargo.toml");
-    let content = std::fs::read_to_string(&manifest_path).ok()?;
-    let table: toml::Table = content.parse().ok()?;
-
-    let workspace = table.get("workspace")?.as_table()?;
-    let members = workspace.get("members")?.as_array()?;
-
-    let mut packages = Vec::new();
-    for member in members {
-        let pattern = member.as_str()?;
-        for path in expand_glob(root, pattern) {
-            let cargo_toml = root.join(&path).join("Cargo.toml");
-            if let Some(name) = read_cargo_package_name(&cargo_toml) {
-                packages.push(PackageConfig {
-                    name,
-                    path,
-                    ..Default::default()
-                });
-            }
-        }
-    }
-    Some(packages)
-}
-
-/// Read `[package] name` from a crate-level `Cargo.toml`.
-fn read_cargo_package_name(path: &Path) -> Option<String> {
-    let content = std::fs::read_to_string(path).ok()?;
-    let table: toml::Table = content.parse().ok()?;
-    let package = table.get("package")?.as_table()?;
-    package.get("name")?.as_str().map(String::from)
 }
 
 /// Discover npm/yarn/pnpm workspace members from `package.json`.
@@ -186,6 +162,7 @@ fn discover_plain(root: &Path) -> Vec<PackageConfig> {
         }
     }
 
+    remove_excluded_crates(root, &mut packages);
     packages.sort_by(|a, b| a.name.cmp(&b.name));
     packages
 }
@@ -230,7 +207,7 @@ fn scan_subdirs(
 
 /// Expand a glob pattern relative to root, returning matching directory paths
 /// as strings relative to root.
-fn expand_glob(root: &Path, pattern: &str) -> Vec<String> {
+pub(super) fn expand_glob(root: &Path, pattern: &str) -> Vec<String> {
     let full_pattern = root.join(pattern);
     let pattern_str = full_pattern.to_string_lossy();
 

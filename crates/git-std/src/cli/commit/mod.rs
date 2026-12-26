@@ -37,8 +37,16 @@ pub fn run_interactive(config: &crate::config::ProjectConfig, opts: &CommitOptio
         return 1;
     }
 
-    if opts.dry_run {
+    let max_length = standard_commit::LintConfig::default().max_header_length;
+    if let Err(e) = standard_commit::check_header_length(&message, max_length) {
+        ui::error(&e.to_string());
+        // The text can come from the prompts.
         ui::info(&message);
+        return 1;
+    }
+
+    if opts.dry_run {
+        println!("{}", message.trim_end());
         return 0;
     }
 

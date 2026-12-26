@@ -53,7 +53,7 @@ fn dry_run_prints_message_and_changes_nothing() {
         let output = assert_cmd::Command::cargo_bin("git-std")
             .unwrap()
             .args(["commit", "--type", "feat", "--scope", "auth"])
-            .args(["-m", "add login", "--dry-run"])
+            .args(["-m", "add login", "--body", "The body.", "--dry-run"])
             .args(all)
             .envs(GIT_ENVIRONMENT)
             .current_dir(dir)
@@ -62,10 +62,10 @@ fn dry_run_prints_message_and_changes_nothing() {
 
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{all:?}: {stderr}");
-        assert!(
-            stderr.contains("feat(auth): add login"),
-            "{all:?}: {stderr}"
-        );
+        // A script can use the output as the message.
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(stdout, "feat(auth): add login\n\nThe body.\n", "{all:?}");
+        assert_eq!(stderr, "", "{all:?}");
         assert_eq!(state(dir), before, "{all:?}");
     }
 }

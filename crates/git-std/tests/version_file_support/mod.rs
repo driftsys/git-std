@@ -37,7 +37,9 @@ pub fn repository(files: &[(&str, &str)]) -> tempfile::TempDir {
         std::fs::create_dir(path.join(name)).unwrap();
     }
     for (name, content) in files {
-        std::fs::write(path.join(name), content).unwrap();
+        let file = path.join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, content).unwrap();
     }
     git(path, &["add", "."]);
     git(

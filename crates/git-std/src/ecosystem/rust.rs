@@ -4,8 +4,8 @@ use std::path::Path;
 
 use standard_version::{CargoVersionFile, UpdateResult, VersionFile};
 
+use super::members::member_manifests;
 use super::readable::read_member;
-use super::workspace_deps::{dependency_version, update_workspace_deps};
 use super::{
     Ecosystem, PackageVersions, SyncOutcome, VersionFileFailure, WriteOutcome, file_io,
     native_write, try_sync,
@@ -21,46 +21,33 @@ pub(super) fn detect_workspace_manifests(root: &Path) -> Vec<standard_version::D
     let Ok(document) = toml::from_str::<toml::Value>(&content) else {
         return Vec::new();
     };
-    let Some(members) = document
+    let members = document
         .get("workspace")
-        .and_then(|workspace| workspace.get("members"))
-        .and_then(toml::Value::as_array)
-    else {
+        .and_then(|workspace| workspace.get("members"));
+    if members.and_then(toml::Value::as_array).is_none() {
         return Vec::new();
-    };
-
+    }
     let mut detected = Vec::new();
-    if updated_manifest(&content, "__git_std_preview_version__", false)
-        .is_some_and(|updated| updated != content)
-    {
+    if CargoVersionFile.detect(&content) {
         detected.push(standard_version::DetectedFile {
             path: root.join("Cargo.toml"),
             name: CargoVersionFile.name().to_string(),
             old_version: CargoVersionFile.read_version(&content).unwrap_or_default(),
         });
     }
-    for member in members.iter().filter_map(toml::Value::as_str) {
-        let pattern = root.join(member).join("Cargo.toml");
-        let Ok(entries) = glob::glob(&pattern.to_string_lossy()) else {
+    for path in member_manifests(root) {
+        let Ok(member) = std::fs::read_to_string(&path) else {
             continue;
         };
-        for path in entries.flatten() {
-            let Ok(content) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            if is_publish_false(&content) {
-                continue;
-            }
-            if !CargoVersionFile.detect(&content) {
-                continue;
-            }
-            if let Some(old_version) = CargoVersionFile.read_version(&content) {
-                detected.push(standard_version::DetectedFile {
-                    path,
-                    name: CargoVersionFile.name().to_string(),
-                    old_version,
-                });
-            }
+        if is_private(&member, &content) || !CargoVersionFile.detect(&member) {
+            continue;
+        }
+        if let Some(old_version) = CargoVersionFile.read_version(&member) {
+            detected.push(standard_version::DetectedFile {
+                path,
+                name: CargoVersionFile.name().to_string(),
+                old_version,
+            });
         }
     }
     detected.sort_by(|left, right| left.path.cmp(&right.path));
@@ -71,14 +58,13 @@ pub(super) fn detect_workspace_manifests(root: &Path) -> Vec<standard_version::D
 ///
 /// Handles both:
 /// - Single-crate manifests: updates `[package] version`.
-/// - Workspace manifests: updates `[workspace.package] version` (if present),
-///   each member crate that carries a pinned (non-inherited) version, and
-///   `[workspace.dependencies]` entries that are local path deps.
+/// - Workspace manifests: updates `[workspace.package] version` (if present), and
+///   each member crate that carries a pinned (non-inherited) version.
 ///
 /// Members that use `version.workspace = true` are silently skipped — their
 /// version is inherited from `[workspace.package]` and must not be
 /// independently overridden. Members listed in `packages` are skipped too.
-/// With `packages`, an entry changes only if the version of its crate does.
+/// [`CrateVersions`](super::CrateVersions) updates the dependencies.
 fn workspace_native_write(
     root: &Path,
     new_version: &str,
@@ -99,19 +85,12 @@ fn workspace_native_write(
         Err(_) => return native_write(root, &CargoVersionFile, new_version),
     };
 
-    let members: Vec<String> = parsed
+    let members = parsed
         .get("workspace")
-        .and_then(|w| w.get("members"))
-        .and_then(|m| m.as_array())
-        .map(|a| {
-            a.iter()
-                .filter_map(|v| v.as_str())
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
+        .and_then(|workspace| workspace.get("members"))
+        .and_then(toml::Value::as_array);
 
-    if members.is_empty() && packages.is_empty() {
+    if members.is_none_or(Vec::is_empty) && packages.is_empty() {
         // Single crate — update root manifest only.
         return native_write(root, &CargoVersionFile, new_version);
     }
@@ -127,56 +106,12 @@ fn workspace_native_write(
 
     // Update each workspace member that carries a pinned version.
     let mut has_packages = false;
-    for pattern in &members {
-        let glob_pat = root.join(pattern).join("Cargo.toml");
-        let entries = match glob::glob(&glob_pat.to_string_lossy()) {
-            Ok(e) => e,
-            Err(_) => continue,
-        };
-        for entry in entries.flatten() {
-            if entry.parent().is_some_and(|dir| packages.contains(dir)) {
-                has_packages = true;
-                continue;
-            }
-            update_member_crate(&entry, new_version, &mut results)?;
+    for manifest in member_manifests(root) {
+        if manifest.parent().is_some_and(|dir| packages.contains(dir)) {
+            has_packages = true;
+            continue;
         }
-    }
-
-    // Update [workspace.dependencies] entries of local crates.
-    // Re-read root content after the [workspace.package] rewrite above.
-    let root_content_after = std::fs::read_to_string(&root_cargo).unwrap_or(root_content);
-    let workspace_version = toml::from_str::<toml::Value>(&root_content_after)
-        .ok()
-        .and_then(|manifest| {
-            let version = manifest.get("workspace")?.get("package")?.get("version")?;
-            version.as_str().map(str::to_string)
-        });
-    let inherited = workspace_version
-        .as_deref()
-        .filter(|version| *version == new_version);
-    let version_of = |path: &str| {
-        dependency_version(
-            &root.join(path),
-            Some(new_version),
-            inherited,
-            packages,
-            &results,
-        )
-    };
-    if let Some(updated) = update_workspace_deps(&root_content_after, &parsed, version_of, true) {
-        file_io::write(&root_cargo, &updated)?;
-        if !results.iter().any(|result| result.path == root_cargo) {
-            // Ensure the root manifest path is tracked even when another
-            // workspace member was also updated and [workspace.package] has
-            // no version field.
-            results.push(UpdateResult {
-                path: root_cargo.clone(),
-                name: CargoVersionFile.name().to_string(),
-                old_version: String::new(),
-                new_version: new_version.to_string(),
-                extra: None,
-            });
-        }
+        update_member_crate(&manifest, &root_content, new_version, &mut results)?;
     }
 
     Ok(if results.is_empty() && !has_packages {
@@ -186,38 +121,21 @@ fn workspace_native_write(
     })
 }
 
-/// Preview the root Cargo manifest bytes produced by the workspace writer.
-pub(crate) fn preview_workspace_manifest(content: &str, new_version: &str) -> Option<String> {
-    updated_manifest(content, new_version, true)
-}
-
-/// The manifest after the update. `is_reported` gives a warning for each entry that
-/// must be updated by hand.
-fn updated_manifest(content: &str, new_version: &str, is_reported: bool) -> Option<String> {
-    let parsed: toml::Value = toml::from_str(content).ok()?;
-    let has_members = parsed
-        .get("workspace")
-        .and_then(|workspace| workspace.get("members"))
-        .and_then(toml::Value::as_array)
-        .is_some_and(|members| !members.is_empty());
-    if !has_members {
-        return CargoVersionFile.write_version(content, new_version).ok();
+/// Whether the crate with the manifest `content` has `publish = false`, also from the
+/// workspace with the manifest `workspace`. Such crates are never published to
+/// crates.io and must not get the version of the workspace.
+pub(super) fn is_private(content: &str, workspace: &str) -> bool {
+    let Some(publish) = package_field(content, "publish") else {
+        return false;
+    };
+    let is_inherited = publish.get("workspace").and_then(toml::Value::as_bool);
+    if is_inherited != Some(true) {
+        return publish.as_bool() == Some(false);
     }
-
-    let version_updated = CargoVersionFile
-        .write_version(content, new_version)
-        .unwrap_or_else(|_| content.to_string());
-    let version_of = |_: &str| Some(new_version.to_string());
-    let updated = update_workspace_deps(&version_updated, &parsed, version_of, is_reported);
-    Some(updated.unwrap_or(version_updated))
-}
-
-/// Return `true` if the manifest contains `publish = false` in its
-/// `[package]` section — such crates are never published to crates.io and
-/// must not have their version dragged along with the workspace.
-pub(super) fn is_publish_false(content: &str) -> bool {
-    let publish = package_field(content, "publish");
-    publish.is_some_and(|publish| publish.as_bool() == Some(false))
+    let workspace: toml::Table = workspace.parse().unwrap_or_default();
+    let package = workspace.get("workspace").and_then(|w| w.get("package"));
+    let publish = package.and_then(|package| package.get("publish"));
+    publish.and_then(toml::Value::as_bool) == Some(false)
 }
 
 /// The value of `field` in `[package]`, if the manifest is valid.
@@ -229,19 +147,20 @@ pub(super) fn package_field(content: &str, field: &str) -> Option<toml::Value> {
 /// Try to update a single member crate's `Cargo.toml`.
 ///
 /// Silently skips the file if it has no pinned `version` field (e.g. uses
-/// `version.workspace = true`).
+/// `version.workspace = true`). `workspace` is the manifest of the workspace.
 fn update_member_crate(
     path: &Path,
+    workspace: &str,
     new_version: &str,
     results: &mut Vec<UpdateResult>,
 ) -> Result<(), VersionFileFailure> {
-    let Some(content) = read_member(path)? else {
+    let Some(content) = read_member(path, workspace)? else {
         return Ok(());
     };
 
     // Skip crates with `publish = false` — they have their own release cycle
-    // and must not be dragged along with the workspace version.
-    if is_publish_false(&content) {
+    // and must not get the version of the workspace.
+    if is_private(&content, workspace) {
         return Ok(());
     }
 
@@ -317,8 +236,8 @@ impl Ecosystem for Rust {
         )]
     }
 
-    fn lock_files(&self) -> &[&str] {
-        &["Cargo.lock"]
+    fn lock_files(&self, _root: &Path) -> Vec<&'static str> {
+        vec!["Cargo.lock"]
     }
 
     fn version_file_engine(&self) -> Option<Box<dyn VersionFile>> {

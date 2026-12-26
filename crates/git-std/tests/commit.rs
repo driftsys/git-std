@@ -48,7 +48,7 @@ fn commit_dry_run_prints_message() {
         .args(["commit", "--type", "feat", "-m", "add login", "--dry-run"])
         .assert()
         .success()
-        .stderr(predicate::str::contains("feat: add login"));
+        .stdout(predicate::str::contains("feat: add login"));
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn commit_dry_run_with_scope() {
         ])
         .assert()
         .success()
-        .stderr(predicate::str::contains("fix(auth): handle tokens"));
+        .stdout(predicate::str::contains("fix(auth): handle tokens"));
 }
 
 #[test]
@@ -86,8 +86,8 @@ fn commit_dry_run_with_breaking() {
         ])
         .assert()
         .success()
-        .stderr(predicate::str::contains("feat!: remove legacy API"))
-        .stderr(predicate::str::contains(
+        .stdout(predicate::str::contains("feat!: remove legacy API"))
+        .stdout(predicate::str::contains(
             "BREAKING CHANGE: removed v1 endpoints",
         ));
 }
@@ -126,7 +126,7 @@ fn commit_short_flags() {
         .args(["commit", "--type", "feat", "-m", "short flag", "--dry-run"])
         .assert()
         .success()
-        .stderr(predicate::str::contains("feat: short flag"));
+        .stdout(predicate::str::contains("feat: short flag"));
 }
 
 #[test]
@@ -161,7 +161,7 @@ fn commit_non_interactive_with_type_and_message_works_in_piped_context() {
         .write_stdin("")
         .assert()
         .success()
-        .stderr(predicate::str::contains("feat: no tty needed"));
+        .stdout(predicate::str::contains("feat: no tty needed"));
 }
 
 // --- Commit integration tests (actual repo) ---
@@ -314,7 +314,7 @@ fn commit_combined_flags() {
         ])
         .assert()
         .success()
-        .stderr(predicate::str::contains("feat(auth): add login"));
+        .stdout(predicate::str::contains("feat(auth): add login"));
 }
 
 // ── commit --dry-run with auto-discover scopes (#72) ────────────
@@ -342,7 +342,7 @@ fn commit_dry_run_auto_scopes() {
         .current_dir(dir.path())
         .assert()
         .success()
-        .stderr(predicate::str::contains("feat(web): add page"));
+        .stdout(predicate::str::contains("feat(web): add page"));
 }
 
 // ── --footer and --signoff flags (#407) ────────────────────────
@@ -363,8 +363,8 @@ fn commit_dry_run_with_single_footer() {
         ])
         .assert()
         .success()
-        .stderr(predicate::str::contains("feat: add login"))
-        .stderr(predicate::str::contains("Co-authored-by: Alice <a@b.com>"));
+        .stdout(predicate::str::contains("feat: add login"))
+        .stdout(predicate::str::contains("Co-authored-by: Alice <a@b.com>"));
 }
 
 /// #526 — `--footer "Closes #NNN"` (hash form) must keep the '#' in the
@@ -388,7 +388,7 @@ fn commit_dry_run_with_hash_form_footer_preserves_hash() {
         ])
         .assert()
         .success()
-        .stderr(predicate::str::contains("Closes: #525"));
+        .stdout(predicate::str::contains("Closes: #525"));
 }
 
 #[test]
@@ -409,8 +409,8 @@ fn commit_dry_run_with_multiple_footers() {
         ])
         .assert()
         .success()
-        .stderr(predicate::str::contains("Co-authored-by: Alice <a@b.com>"))
-        .stderr(predicate::str::contains("Reviewed-by: Carol <c@d.com>"));
+        .stdout(predicate::str::contains("Co-authored-by: Alice <a@b.com>"))
+        .stdout(predicate::str::contains("Reviewed-by: Carol <c@d.com>"));
 }
 
 #[test]
@@ -432,8 +432,8 @@ fn commit_dry_run_with_signoff() {
         ])
         .assert()
         .success()
-        .stderr(predicate::str::contains("fix: fix crash"))
-        .stderr(predicate::str::contains(
+        .stdout(predicate::str::contains("fix: fix crash"))
+        .stdout(predicate::str::contains(
             "Signed-off-by: Test <test@test.com>",
         ));
 }
@@ -466,7 +466,7 @@ fn a_signoff_has_no_blanks_at_the_ends_of_the_identity() {
         ])
         .assert()
         .success()
-        .stderr(predicate::str::contains(
+        .stdout(predicate::str::contains(
             "Signed-off-by: Test <test@test.com>",
         ));
 }
@@ -490,7 +490,7 @@ fn commit_dry_run_with_signoff_short_flag() {
         ])
         .assert()
         .success()
-        .stderr(predicate::str::contains(
+        .stdout(predicate::str::contains(
             "Signed-off-by: Test <test@test.com>",
         ));
 }
@@ -516,8 +516,8 @@ fn commit_dry_run_with_footer_and_signoff_combined() {
         ])
         .assert()
         .success()
-        .stderr(predicate::str::contains("Co-authored-by: Alice <a@b.com>"))
-        .stderr(predicate::str::contains(
+        .stdout(predicate::str::contains("Co-authored-by: Alice <a@b.com>"))
+        .stdout(predicate::str::contains(
             "Signed-off-by: Test <test@test.com>",
         ));
 }

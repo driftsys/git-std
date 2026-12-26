@@ -1,14 +1,12 @@
 use crate::parse::ConventionalCommit;
 
-/// Maximum header (subject) line length.
-const MAX_HEADER_LENGTH: usize = 100;
 /// Maximum body/footer line width (git convention).
 const BODY_LINE_WIDTH: usize = 72;
 
 /// Format a [`ConventionalCommit`] back into a well-formed conventional commit message string.
 ///
 /// Applies line width rules:
-/// - Header is truncated to [`MAX_HEADER_LENGTH`] characters
+/// - The header stays as it is, also if it is longer than [`check_header_length`](crate::check_header_length) allows
 /// - Body lines are word-wrapped at [`BODY_LINE_WIDTH`] characters
 /// - Footer values are word-wrapped at [`BODY_LINE_WIDTH`] characters
 pub fn format(commit: &ConventionalCommit) -> String {
@@ -26,11 +24,6 @@ pub fn format(commit: &ConventionalCommit) -> String {
     }
     msg.push_str(": ");
     msg.push_str(&commit.description);
-
-    // Truncate header to max length
-    if msg.len() > MAX_HEADER_LENGTH {
-        msg.truncate(MAX_HEADER_LENGTH);
-    }
 
     // Body — word-wrapped
     if let Some(body) = &commit.body {
@@ -216,18 +209,16 @@ mod tests {
     }
 
     #[test]
-    fn header_truncated_at_100() {
-        let long_desc = "a".repeat(200);
+    fn long_header_is_not_cut() {
+        let description = "é".repeat(200);
         let commit = ConventionalCommit {
             r#type: "feat".into(),
             scope: None,
-            description: long_desc,
+            description: description.clone(),
             body: None,
             footers: vec![],
             is_breaking: false,
         };
-        let msg = format(&commit);
-        let header = msg.lines().next().unwrap();
-        assert_eq!(header.len(), 100);
+        assert_eq!(format(&commit), format!("feat: {description}"));
     }
 }

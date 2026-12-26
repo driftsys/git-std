@@ -176,10 +176,9 @@ fn a_dependency_path_can_have_another_spelling() {
     assert_eq!(entries[1], b);
 }
 
-/// Without `monorepo`, all local entries get the new version, also those of
-/// crates that the bump does not write.
+/// Without `monorepo`, the entry of a private crate stays too.
 #[test]
-fn a_single_package_bump_writes_all_local_entries() {
+fn a_single_package_bump_keeps_the_entry_of_a_private_crate() {
     let b = format!("{CARGO_B}publish = false\n");
     let files = cargo(&[(".git-std.toml", ""), ("crates/b/Cargo.toml", &b)]);
     let repo = repository(&files, "feat: add", &BOTH);
@@ -190,7 +189,7 @@ fn a_single_package_bump_writes_all_local_entries() {
         versions(repo.path(), "Cargo.toml"),
         [
             "a = { path = \"crates/a\", version = \"3.1.0\" }",
-            "b = { path = \"crates/b\", version = \"3.1.0\" }"
+            "b = { path = \"crates/b\", version = \"2.0.0\" }"
         ]
     );
 }
@@ -224,11 +223,7 @@ fn the_output_names_the_versions_that_are_written() {
         let files = cargo(&[(".git-std.toml", &config)]);
         let repo = repository(&files, commit, &["crates/a/change"]);
         let printed = bump(repo.path(), &[]);
-        assert_eq!(
-            root_lines(&printed),
-            ["[workspace.dependencies] updated"],
-            "{commit}"
-        );
+        assert_eq!(root_lines(&printed), ["dependencies updated"], "{commit}");
         let repo = repository(&files, commit, &["crates/a/change"]);
         let printed = bump(repo.path(), &["--format", "json"]);
         assert!(!printed.contains("updated"), "{commit}: {printed}");

@@ -11,6 +11,7 @@ use standard_githooks::{
 use crate::app::OutputFormat;
 use crate::ui;
 
+use super::message_path::MessagePath;
 use super::output::{CommandExecutionJson, emit_json_result, format_display, print_failure_hints};
 use super::read_and_parse_hooks_for;
 use super::setup::HookRunSetup;
@@ -29,6 +30,8 @@ struct CommandResult {
 /// When `quiet` is true, the command runs silently (for JSON output mode).
 /// Otherwise animates a spinner while the command runs and prints the result.
 ///
+/// `{msg}` is shown as `msg_path`, and the command gets `plain_msg_path`.
+///
 /// `command_args` is passed as `$@` to the shell command (positional
 /// parameters).
 ///
@@ -36,13 +39,15 @@ struct CommandResult {
 fn execute_and_print(
     cmd: &HookCommand,
     msg_path: &str,
+    plain_msg_path: &str,
     command_args: &[OsString],
     stdin: Option<&[u8]>,
     quiet: bool,
 ) -> (CommandResult, bool) {
-    let command_text = substitute_msg(&cmd.command, msg_path);
+    let display = substitute_msg(&cmd.command, msg_path);
+    let display = format_display(&display, cmd.glob.as_deref());
+    let command_text = substitute_msg(&cmd.command, plain_msg_path);
     let is_advisory = cmd.prefix == Prefix::Advisory;
-    let display = format_display(&command_text, cmd.glob.as_deref());
 
     // Run the command, capturing output only on TTY (to show on failure).
     // On non-TTY (tests, CI), let output inherit so it's visible.
@@ -176,6 +181,8 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
         args.iter().map(OsString::from).collect()
     };
 
+    let is_message_used = commands.iter().any(|cmd| cmd.command.contains("{msg}"));
+    let plain_msg_path = MessagePath::new(if is_message_used { msg_path } else { "" });
     let mut results: Vec<CommandResult> = Vec::new();
     let mut json_results: Vec<CommandExecutionJson> = Vec::new();
     let mut has_failure = false;
@@ -246,6 +253,7 @@ pub fn run(hook: &str, args: &[String], format: OutputFormat) -> i32 {
         let (result, failed) = execute_and_print(
             &resolved_cmd,
             msg_path,
+            &plain_msg_path.text,
             &command_args,
             pre_push_input.as_deref(),
             is_json,
