@@ -15,7 +15,7 @@ use crate::git;
 use crate::ui;
 
 use super::BumpOptions;
-use super::current_version::{package_version, refuse_links};
+use super::current_version::{check_release_paths, package_version};
 use super::error::{
     git_failure, lifecycle_failure, machine_or_human_error, read_changelog, refuse_existing_tag,
     version_file_failure,
@@ -393,7 +393,7 @@ pub(super) fn plan_monorepo_bump(
         .iter()
         .map(|plan| plan.name.as_str())
         .collect();
-    if let Err(failure) = refuse_links(&workdir, config, &released, root_plan.is_some()) {
+    if let Err(failure) = check_release_paths(&workdir, config, &released, root_plan.is_some()) {
         return version_file_failure(opts, &workdir, &failure);
     }
 

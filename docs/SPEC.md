@@ -826,6 +826,20 @@ Rules:
 - If a literal file doesn't exist, warn and skip (not an
   error).
 - If the regex doesn't match, warn and skip.
+- If the regex matches, but Git tracks the file only with a path that
+  differs in case from the one of the entry, the bump stops with exit code
+  `2` before it changes any file, for example with `cannot update App.txt:
+  Git tracks the file as app.txt`. Git does not add a change to the
+  release commit with such a path. The bump compares the tracked path,
+  which can differ from the name on the disk, and also checks the files
+  that a glob matches. An entry counts only if the bump gives its project
+  or package a new version. Entries of a package do not count with
+  `--stable`. This can only happen on a file system that ignores case, such
+  as the default one of macOS or Windows.
+- The bump does not check the case of the `path` of a package. If Git tracks
+  the directory with another case, the bump does not stop, but the release
+  commit does not contain the changes of the version files of the package,
+  and `git std tag` refuses it (#808).
 - Multiple `[[version_files]]` entries are supported.
 
 #### 2.3.3 Monorepo Mode
@@ -2382,12 +2396,13 @@ As `git std bump`, which only warns, `git std tag` skips a `version_files` entry
 whose literal path has no file, and a file in which the pattern of its entry
 finds no version. A `VERSION` file without a match is then checked as if no
 entry listed it. It refuses a literal path that names a directory or a
-submodule, or is in a submodule, and one that differs from a path in the commit
-only in case. It also refuses a configured file that starts with a UTF-16 mark,
-or that is not UTF-8 but in which the pattern matches. A glob `path` that
-matches no file, a malformed manifest, a wrong version type or a mismatch
-refuses the plan. A changelog is not required because bump supports
-`--skip-changelog`.
+submodule, or is in a submodule. It also refuses one that differs from a path in
+the commit only in case, if the pattern finds a version in that file, or if that
+path is a submodule or a link that leaves the tree or leads to a directory. It
+also refuses a configured file that starts with a UTF-16 mark, or that is not
+UTF-8 but in which the pattern matches. A glob `path` that matches no file, a
+malformed manifest, a wrong version type or a mismatch refuses the plan. A
+changelog is not required because bump supports `--skip-changelog`.
 
 In monorepo mode, `git std bump` without `--stable` does not write the version
 of a package into all files that the package uses:

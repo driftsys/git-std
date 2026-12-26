@@ -2,7 +2,7 @@
 
 use super::{
     links::{Target, Tree, is_regular},
-    snapshot::{configured_path, package_path},
+    snapshot::{configured_path, package_path, source_content},
     types::refuse,
 };
 use crate::config::{ProjectConfig, VersionFileConfig, expand_braces, is_glob};
@@ -33,6 +33,9 @@ pub(super) enum Refused {
     Always(String),
     /// The bump stops only if the pattern of the entry finds a version.
     WithVersion(String),
+    /// Like `WithVersion`, for a file that the tree has only with another case, and
+    /// its content.
+    OtherCase(String, Vec<u8>),
 }
 
 impl Refused {
@@ -98,15 +101,23 @@ pub(super) fn indirect<'a>(tree: &Tree<'a>, sources: &[Source]) -> Result<Vec<In
                 found.push((path.to_string(), Some((mode, blob)), Refused::link(path)));
             }
             // As the bump, skip a missing file. On a file system that ignores
-            // case, the bump changes another spelling and does not commit it.
+            // case, the bump finds another spelling.
             Target::Missing if !is_entry => {
                 let folded = path.to_lowercase();
                 let mut names = tree.entries.keys();
-                if let Some(other) = names.find(|name| name.to_lowercase() == folded) {
-                    let message =
-                        format!("missing version source: {path} differs from {other} only in case");
-                    found.push((path.to_string(), None, Refused::Always(message)));
-                }
+                let Some(other) = names.find(|name| name.to_lowercase() == folded) else {
+                    continue;
+                };
+                let message =
+                    format!("missing version source: {path} differs from {other} only in case");
+                let refused = match tree.resolve(other)? {
+                    Target::File(_, blob) => {
+                        Refused::OtherCase(message, source_content(tree.root, path, blob)?)
+                    }
+                    Target::Missing => continue,
+                    _ => Refused::Always(message),
+                };
+                found.push((path.to_string(), None, refused));
             }
             Target::File(..) | Target::Missing => {}
             Target::Outside if is_entry => {}

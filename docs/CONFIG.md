@@ -242,6 +242,11 @@ version_files glob: <pattern>`) but does not fail the bump. A literal path
 
 An entry without a `regex` is silently skipped. A bump gives a warning for a
 `path` without a file and for a `regex` that does not match, and does not fail.
+But if the `regex` matches and Git tracks the file only with another case, such
+as `app.txt` for `App.txt`, the bump stops before any change. This can only
+happen on a file system that ignores case. The case of the `path` of a package
+is not checked: if it differs from the tracked one, the release does not contain
+the new version of the package, and `git std tag` refuses it (#808).
 These entries are in addition to auto-detected version files (e.g.
 `Cargo.toml`). An entry for a plain `VERSION` file replaces its built-in update,
 if the pattern matches the content.
