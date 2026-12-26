@@ -2005,6 +2005,15 @@ prints a one-line hint after command output.
 | `--version` / `-V`      | Print git-std version                |
 | `--color <when>`        | `auto` (default), `always`, `never`  |
 | `--completions <shell>` | Generate shell completions to stdout |
+| `--update`              | Update git-std to the latest release |
+
+`--color` and `--help` can also stand after a command. The other options count
+only before it: `git std lint --version` is a usage error with exit code `2`. A
+text after `--` is never an option, so `git std lint -- "$TITLE"` also checks a
+title such as `--version`.
+
+An argument that is not valid Unicode is a usage error too, except the path in
+`git std lint --file`.
 
 #### `--completions <shell>`
 

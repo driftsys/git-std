@@ -9,6 +9,8 @@ fn update_check_bg_exits_cleanly() {
         .unwrap()
         .arg("--update-check-bg")
         .env("XDG_CONFIG_HOME", config_dir.path())
+        // Without `curl`, so that the test does not reach the network.
+        .env("PATH", config_dir.path())
         .timeout(std::time::Duration::from_secs(15))
         .assert()
         .success();

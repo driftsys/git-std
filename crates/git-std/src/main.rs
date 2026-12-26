@@ -20,25 +20,13 @@ fn main() {
         git::complete_hook_environment();
     }
 
-    // Handle hidden background update-check mode before clap parsing.
-    if std::env::args().any(|a| a == "--update-check-bg") {
+    let raw_args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    // git-std starts its own background update check with only this argument.
+    if raw_args.len() == 2 && raw_args[1] == "--update-check-bg" {
         cli::update_check::run_background_check();
         return;
     }
 
-    // Handle --update before clap so it works as a global flag.
-    if std::env::args().any(|a| a == "--update") {
-        std::process::exit(cli::update_check::run_self_update());
-    }
-
-    // Handle --version / -V before clap so we can append the update hint to stderr.
-    if std::env::args().any(|a| a == "--version" || a == "-V") {
-        println!("git-std {}", env!("CARGO_PKG_VERSION"));
-        cli::update_check::print_update_hint();
-        return;
-    }
-
-    let raw_args: Vec<std::ffi::OsString> = std::env::args_os().collect();
     let cli = match Cli::try_parse_from(&raw_args) {
         Ok(cli) => cli,
         Err(error) => {
@@ -59,6 +47,9 @@ fn main() {
                 }
             }
             let _ = error.print();
+            if error.kind() == clap::error::ErrorKind::DisplayVersion {
+                cli::update_check::print_update_hint();
+            }
             std::process::exit(exit_code);
         }
     };
@@ -72,6 +63,10 @@ fn main() {
                 yansi::disable();
             }
         }
+    }
+
+    if cli.update {
+        std::process::exit(cli::update_check::run_self_update());
     }
 
     // Handle --completions before subcommand dispatch so it works without a subcommand.
