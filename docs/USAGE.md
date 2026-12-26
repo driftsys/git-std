@@ -14,6 +14,11 @@ git std <command> [options]
 | `--completions <shell>` | Generate shell completions to stdout |
 | `--update`              | Update git-std to the latest release |
 
+`--color` and `--help` can also stand after a command. The other options count
+only before it: `git std lint --version` is a usage error with exit code `2`. A
+text after `--` is never an option, so `git std lint -- "$TITLE"` also checks a
+title such as `--version`.
+
 ## `git std lint`
 
 Validate commit messages against the

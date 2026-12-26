@@ -34,7 +34,7 @@ pub enum ColorWhen {
 
 /// Standard git workflow — commits, versioning, hooks.
 #[derive(Parser)]
-#[command(name = "git-std", about)]
+#[command(name = "git-std", about, version)]
 pub struct Cli {
     /// When to use coloured output.
     #[arg(long, global = true, default_value = "auto")]
