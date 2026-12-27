@@ -92,7 +92,14 @@ pub fn list(format: OutputFormat) -> i32 {
 
         ui::info(&format!("{hook_name} ({mode_label}) [{status_label}]:"));
 
-        if commands.is_empty() {
+        // The runner fails without the file. As `git std doctor`, give no 'create the
+        // file' remedy for a link without a target.
+        let is_missing = !template_path.exists() && !template_path.is_symlink();
+        if active.is_enabled() && is_missing {
+            ui::detail(&format!(
+                ".githooks/{hook_name}.hooks is missing: the hook fails \u{2014} create the file; it can be empty"
+            ));
+        } else if commands.is_empty() {
             ui::detail("(no commands)");
         } else {
             // Compute max command width for dynamic glob alignment.

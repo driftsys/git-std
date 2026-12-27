@@ -1991,6 +1991,14 @@ $ git std hook list
     (no commands)
 ```
 
+If the active file is enabled and `.githooks/<hook>.hooks` does not exist, the
+list shows this line in place of `(no commands)`. A link without a target is
+not such a case. The JSON output does not change.
+
+```text
+.githooks/<hook>.hooks is missing: the hook fails — create the file; it can be empty
+```
+
 The list has the git hooks only. It leaves out the `bootstrap` hook and the bump
 lifecycle hooks. `git std doctor` shows the same states, but no label for an
 enabled shim:
