@@ -2352,13 +2352,13 @@ calver, it is the one of the newest tag of the repository.
 
 #### Flags
 
-| Flag             | Description                                                           |
-| ---------------- | --------------------------------------------------------------------- |
-| `--describe`     | Cargo-style describe: `-dev.N` pre-release + `+hash[.dirty]` metadata |
-| `--next`         | Next version computed from conventional commits since the last tag    |
-| `--label`        | Bump label (`major`/`minor`/`patch`/`none`) accounting for pre-1.0    |
-| `--code`         | Integer version code (see §2.8.1)                                     |
-| `--format <fmt>` | `text` (default) or `json`                                            |
+| Flag             | Description                                                                                           |
+| ---------------- | ----------------------------------------------------------------------------------------------------- |
+| `--describe`     | Cargo-style describe: `-dev.N` pre-release + `+hash[.dirty]` metadata                                 |
+| `--next`         | Next version computed from conventional commits since the last tag (with the patch scheme, see below) |
+| `--label`        | Bump label (`major`/`minor`/`patch`/`none`) accounting for pre-1.0                                    |
+| `--code`         | Integer version code (see §2.8.1)                                                                     |
+| `--format <fmt>` | `text` (default) or `json`                                                                            |
 
 **Exit codes:** `0` = success, `1` = error, `2` = usage error, or an error with
 `--format json`.
@@ -2386,7 +2386,14 @@ convention (same as `git std bump`):
 - New feature → `patch`
 - Bug fix → `patch`
 
-When no bump-worthy commits exist, the label is `none`.
+With `scheme = "semver"`, when no bump-worthy commits exist, the label is
+`none`.
+
+With `scheme = "patch"`, `--next` is the next patch version and the label is
+`patch`, also without a commit and also with a breaking change: this is the
+version that `git std bump` plans (for a breaking change, with `--force`). In
+monorepo mode, without a commit since the last root tag, `--next` is the current
+version and the label is `none`.
 
 #### `--format json` schema
 
