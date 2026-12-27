@@ -364,7 +364,7 @@ mod tests {
             regex: "version: (.+)".to_string(),
         }];
 
-        let resolved = resolve_custom_version_files(dir.path(), &configs);
+        let resolved = resolve(dir.path(), &configs, |_| {});
 
         assert!(resolved.is_empty());
     }
