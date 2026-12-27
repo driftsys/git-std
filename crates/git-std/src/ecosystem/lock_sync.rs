@@ -87,7 +87,7 @@ pub(crate) fn nested_lock_files<'a>(
 }
 
 /// `path` with `/` between its components on each platform, without `.`.
-fn with_slashes(path: &Path) -> String {
+pub(super) fn with_slashes(path: &Path) -> String {
     path.components()
         .filter(|part| *part != Component::CurDir)
         .map(|part| part.as_os_str().to_string_lossy())

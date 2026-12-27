@@ -41,13 +41,13 @@ impl VersionFile for JsonVersionFile {
     }
 
     fn read_version(&self, content: &str) -> Option<String> {
-        let version = json_version_text(content).ok()??;
+        let version = json_field_text(content, "version").ok()??;
         let JsonString(bytes) = serde_json::from_str(version).ok()?;
         Some(String::from_utf8_lossy(&bytes).into_owned())
     }
 
     fn write_version(&self, content: &str, new_version: &str) -> Result<String, VersionFileError> {
-        let version = json_version_text(content).ok().flatten();
+        let version = json_field_text(content, "version").ok().flatten();
         let version = version
             .filter(|version| version.starts_with('"'))
             .ok_or(VersionFileError::NoVersionField)?;
@@ -76,7 +76,7 @@ pub fn is_valid_json(content: &str) -> bool {
     serde_json::from_str::<&RawValue>(without_mark(content)).is_ok()
 }
 
-/// The text of the value of the top-level field `version` of a `package.json`, for a
+/// The text of the value of the top-level field `name` of a `package.json`, for a
 /// string with its quotes. As in JavaScript, the last one of several fields counts.
 ///
 /// The other fields can have names and values that npm accepts and `serde_json` cannot
@@ -86,14 +86,17 @@ pub fn is_valid_json(content: &str) -> bool {
 ///
 /// Returns [`PackageJsonError::InvalidJson`] if `content` is not valid JSON, and
 /// [`PackageJsonError::NotAnObject`] if it is not an object.
-pub fn json_version_text(content: &str) -> Result<Option<&str>, PackageJsonError> {
+pub fn json_field_text<'a>(
+    content: &'a str,
+    name: &str,
+) -> Result<Option<&'a str>, PackageJsonError> {
     // This checks the names too, which the next step does not.
     let value: &RawValue = serde_json::from_str(without_mark(content))
         .map_err(|error| syntax_error(content, error))?;
     let mut fields: HashMap<JsonString, &RawValue> =
         serde_json::from_str(value.get()).map_err(|_| PackageJsonError::NotAnObject)?;
-    let version = fields.remove(&JsonString(b"version".to_vec()));
-    Ok(version.map(RawValue::get))
+    let value = fields.remove(&JsonString(name.into()));
+    Ok(value.map(RawValue::get))
 }
 
 /// The clearest message for `error`, which the parse as a [`RawValue`] gave. The other

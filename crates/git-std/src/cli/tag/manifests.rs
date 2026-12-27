@@ -1,6 +1,6 @@
 use super::types::{refuse, require};
 use anyhow::Result;
-use standard_version::json::{PackageJsonError, json_version_text};
+use standard_version::json::{PackageJsonError, json_field_text};
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
@@ -86,7 +86,7 @@ pub(super) fn validate(
         observed.paths.insert(path.clone());
         let file = path.strip_prefix(workspace).unwrap_or(&path).display();
         let content = std::fs::read_to_string(&path)?;
-        let version = json_version_text(&content).map_err(|e| {
+        let version = json_field_text(&content, "version").map_err(|e| {
             refuse(match e {
                 PackageJsonError::NotAnObject => format!("{file} must contain an object"),
                 e => format!("invalid {file}: {e}"),

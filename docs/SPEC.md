@@ -486,15 +486,21 @@ changelog, commit, and tag.
    version, or a Cargo workspace without members, next
    to a `VERSION` file.
 
-   | Version file     | Lock file           | Sync command                          |
-   | ---------------- | ------------------- | ------------------------------------- |
-   | `Cargo.toml`     | `Cargo.lock`        | `cargo update --workspace`            |
-   | `package.json`   | `package-lock.json` | `npm install --package-lock-only`     |
-   | `package.json`   | `yarn.lock`         | `yarn install --mode update-lockfile` |
-   | `package.json`   | `pnpm-lock.yaml`    | `pnpm install --lockfile-only`        |
-   | `deno.json`      | `deno.lock`         | `deno install --frozen=false`         |
-   | `pyproject.toml` | `uv.lock`           | `uv lock`                             |
-   | `pyproject.toml` | `poetry.lock`       | `poetry lock --no-update`             |
+   | Version file     | Lock file           | Sync command                             |
+   | ---------------- | ------------------- | ---------------------------------------- |
+   | `Cargo.toml`     | `Cargo.lock`        | `cargo update --workspace`               |
+   | `package.json`   | `package-lock.json` | `npm install --package-lock-only --save` |
+   | `package.json`   | `yarn.lock`         | `yarn install --mode update-lockfile`    |
+   | `package.json`   | `pnpm-lock.yaml`    | `pnpm install --lockfile-only`           |
+   | `deno.json`      | `deno.lock`         | `deno install --frozen=false`            |
+   | `pyproject.toml` | `uv.lock`           | `uv lock`                                |
+   | `pyproject.toml` | `poetry.lock`       | `poetry lock --no-update`                |
+
+   If neither the directory of `package-lock.json` nor a
+   directory above it in the repository has a
+   `package.json` with `workspaces`, the npm command also
+   gets `--no-workspaces`: otherwise it would fail with
+   the setting `workspaces=true`.
 
    For `package.json`, the nearest lock file decides
    which package manager the bump uses to write the
@@ -507,6 +513,33 @@ changelog, commit, and tag.
    version itself, so the `preversion`, `version` and
    `postversion` scripts of the package do not run.
    Use the `post-version` hook instead.
+
+   npm writes only strict semantic versions without build
+   metadata as they are: it would change `2027.01.0` to
+   `2027.1.0`, and `1.1.0+build.5` to `1.1.0`. For other
+   versions, for example those of `YYYY.MM.DD.PATCH`, and
+   those of `YYYY.0M.PATCH` from January to September,
+   the bump gives a warning and writes the version itself,
+   and these scripts do not run. So files that the scripts
+   build and add with `git add` are not in the release.
+   Use the `post-version` hook instead.
+
+   With the settings `workspaces=true` and
+   `include-workspace-root=true` in `.npmrc`,
+   `npm version` writes no other `package.json` than the
+   one of the package. To release the members of a
+   workspace with the version of the root, add an entry:
+
+   ```toml
+   [[version_files]]
+   path = "packages/*/package.json"
+   regex = '"version":\s*"([^"]+)"'
+   ```
+
+   The entry changes the first field `"version"` of each
+   file. Check that this is the version of the package: a
+   `devEngines` field with a version before it would be
+   changed instead.
 
 9. Generate changelog section for this release via `standard-changelog`.
    Any released version whose commits are all hidden (for example
@@ -671,6 +704,11 @@ format `YYYY.MM.PATCH`. The `PATCH` counter increments
 if the date segments match the previous version, and
 resets to `0` when they change.
 
+With calver, `--release-as <version>` does not have to match the format. White
+space around the version is removed. A version that is empty, or that contains
+white space, a control character, `"` or `\`, stops the bump with exit code `2`
+before any change.
+
 **Calver format tokens:**
 
 | Token   | Description                                               | Example          |
@@ -811,9 +849,12 @@ stop.
 stays unchanged. The built-in update changes only the
 text of the version. If npm or yarn writes
 `package.json`, that tool decides on the other text. If
-it is missing or fails, the bump gives a warning, and the
-built-in update writes the version. Each of these files
-can start with a byte order mark.
+it is missing or fails, or if the file then does not have
+the version of the release, for example because of a
+`version` script, the bump gives a warning, and the
+built-in update writes the version. If the file then has
+no version that can be replaced, the bump stops. Each of
+these files can start with a byte order mark.
 
 **Text (line-level)** — `pubspec.yaml`: match
 `^version:\s*(.+)` and replace the version part.

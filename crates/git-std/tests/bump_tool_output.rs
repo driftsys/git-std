@@ -228,7 +228,9 @@ fn a_tool_that_writes_and_then_fails_keeps_the_old_version_in_the_output() {
 
         let repo = repository(files);
         let (_, printed) = bump_with(repo.path(), &["--skip-changelog"], &tools);
-        let lines: Vec<&str> = printed.lines().filter(|l| l.contains(manifest)).collect();
+        // Without the warning, which has the name too.
+        let is_update = |line: &&str| line.trim_start().starts_with(manifest);
+        let lines: Vec<&str> = printed.lines().filter(is_update).collect();
         assert_eq!(lines.len(), 1, "{printed}");
         assert!(lines[0].ends_with("1.0.0 \u{2192} 1.1.0"), "{printed}");
     }
