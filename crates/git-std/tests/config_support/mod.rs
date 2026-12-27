@@ -1,4 +1,5 @@
 //! A repository with a `.git-std.toml` that cannot be used.
+#![allow(dead_code)] // Each test file uses only a part.
 
 use std::fs;
 use std::path::Path;
@@ -15,6 +16,16 @@ pub enum Broken {
     /// A file without the permission to read it.
     #[cfg(unix)]
     NoPermission,
+    /// A known key with a value of another type.
+    WrongType,
+    /// A known key of a table with a value of another type.
+    NestedWrongType,
+    /// A string that the key does not permit.
+    ValueNotPermitted,
+    /// A package without the required key `name`.
+    PackageWithoutName,
+    /// A version file without the required key `regex`.
+    VersionFileWithoutRegex,
 }
 
 pub const STATES: &[Broken] = &[
@@ -25,6 +36,11 @@ pub const STATES: &[Broken] = &[
     Broken::NotToml,
     #[cfg(unix)]
     Broken::NoPermission,
+    Broken::WrongType,
+    Broken::NestedWrongType,
+    Broken::ValueNotPermitted,
+    Broken::PackageWithoutName,
+    Broken::VersionFileWithoutRegex,
 ];
 
 pub fn isolated(program: impl AsRef<std::ffi::OsStr>, dir: &Path) -> Command {
@@ -101,7 +117,29 @@ pub fn break_config(dir: &Path, state: Broken) -> Option<String> {
             fs::write(&path, "strict = true\n").unwrap();
             fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
         }
+        Broken::WrongType => return invalid(&path, "strict = \"yes\"\n", "strict"),
+        Broken::NestedWrongType => {
+            return invalid(
+                &path,
+                "[versioning]\ntag_prefix = 5\n",
+                "versioning.tag_prefix",
+            );
+        }
+        Broken::ValueNotPermitted => return invalid(&path, "scheme = \"foo\"\n", "scheme"),
+        Broken::PackageWithoutName => {
+            return invalid(&path, "[[packages]]\npath = \"a\"\n", "packages[1].name");
+        }
+        Broken::VersionFileWithoutRegex => {
+            let content = "[[version_files]]\npath = \"a.txt\"\n";
+            return invalid(&path, content, "version_files[1].regex");
+        }
     }
     // The words of the operating system.
     fs::read_to_string(&path).err().map(|e| e.to_string())
+}
+
+/// Write a configuration that is valid TOML with a problem at the key `cause`.
+fn invalid(path: &Path, content: &str, cause: &str) -> Option<String> {
+    fs::write(path, content).unwrap();
+    Some(cause.to_owned())
 }

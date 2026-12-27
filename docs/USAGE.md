@@ -116,7 +116,8 @@ flags such as `assume-unchanged` can still hide tracked edits. Clear those flags
 before relying on the clean-state check.
 A `.git-std.toml` that cannot be used is checked first: the bump then ends with
 exit code `2` (`GITSTD-IO-READ` in JSON mode), also if the same edit made the
-tree dirty.
+tree dirty. For a bump, also with `--dry-run`, a file with a key that git-std
+does not know cannot be used.
 
 Git-std stages its managed version files, synced lock files, and changelog. It
 does not stage an untracked lock file that Git ignores.
@@ -374,8 +375,8 @@ Manage git hooks defined in `.githooks/*.hooks` files.
 ```bash
 git std hook run <hook>       # execute a hook manually
 git std hook list             # display configured hooks
-git std hook enable <hook>    # activate a hook (rename .off → shim)
-git std hook disable <hook>   # deactivate a hook (rename shim → .off)
+git std hook enable <hook>    # activate a hook (rename the .off shim)
+git std hook disable <hook>   # deactivate a hook (rename the shim to .off)
 ```
 
 **Subcommands:**
@@ -386,6 +387,30 @@ git std hook disable <hook>   # deactivate a hook (rename shim → .off)
 | `list`           | Display the git hooks with their state |
 | `enable <hook>`  | Activate a disabled hook               |
 | `disable <hook>` | Deactivate an enabled hook             |
+
+`enable` and `disable` change only a git-std shim. If the hook file that the
+command has to change is your own script or a link, they exit with `1` and leave
+it as it is: rename it by hand. `enable` also corrects a shim with an outdated
+command, Windows line ends or no execute permission (the new mode is `755`). It
+keeps your `#!` line and your comments. `git std init` writes a new shim, so it
+does not keep them.
+
+`list` and `doctor` show `custom script` for your own script if its text has a
+call of `git std hook run <hook>`, and `custom script, no git-std call` if not.
+git-std reads only the text. It does not find out whether your script reaches
+the call, and it does not find a call in another file that your script starts,
+in another language, or through a variable for the program. For
+`custom script, no git-std call`, if the commands of `<hook>.hooks` do not run,
+add `git std hook run <hook> -- "$@"` to your script, or remove the commands
+from `<hook>.hooks`. If your script already runs them in such a way, do not add
+the call, because the commands would run twice: add the comment
+`# git std hook run <hook>` at the end of the line that leads to the call. A
+script for several hooks can use `"$(basename "$0")"` as the name.
+
+`Windows line ends` means that the hook usually fails on Linux and macOS, for
+example because `core.autocrlf` changed the file at the checkout.
+`git std hook enable <hook>` corrects a shim until the next checkout. To keep LF
+line ends, add `.githooks/* text eol=lf` to `.gitattributes`.
 
 **Known hook types:** `pre-commit`, `commit-msg`, `pre-push`,
 `post-commit`, `prepare-commit-msg`, `post-merge`.
@@ -455,12 +480,16 @@ Show everything about your local git-std setup in one command. Three sections:
 **Status**, **Hooks**, **Configuration**. Problems appear as hints at the
 bottom. When LFS rules are declared, doctor checks for an active managed LFS
 pre-push entry. It reports custom pre-push wrappers as unverified. It also
-reports a `.git-std.toml` or `.hooks` file that it cannot read, and a deleted
-`.hooks` file whose shim is active. It reports a hook that has commands but was
-never installed. It searches the `.gitattributes` files only until the first LFS
-rule, so it does not report every one that it cannot read. If `.githooks/`
-exists and `core.hooksPath` does not name it, the hint names
-`git std bootstrap`.
+reports a `.git-std.toml` or `.hooks` file that it cannot read, a
+`.git-std.toml` with a value that it cannot use or with a key that it does not
+know, and a deleted `.hooks` file whose active hook file is a shim or your own
+script with a call of git-std (an empty `.hooks` file is enough). It reports a
+hook that has commands but was never installed, a hook file without execute
+permission or with Windows line ends, an outdated shim, and your own hook script
+without a call of git-std if its `.hooks` file has commands. It searches the
+`.gitattributes` files only until the first LFS rule, so it does not report
+every one that it cannot read. If `.githooks/` exists and `core.hooksPath` does
+not name it, the hint names `git std bootstrap`.
 
 ```bash
 git std doctor              # show all sections, exit 0 (no problems) or 1
@@ -469,11 +498,11 @@ git std doctor --format json  # machine-readable JSON on stdout
 
 **Sections:**
 
-| Section         | Contents                                                                                                                                                        |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Status`        | Tool versions: `git`, `git-lfs` (if `.gitattributes` needs it), `git-std` with update notice if available                                                       |
-| `Hooks`         | The Git hooks and the bump hooks that have a `.hooks` file, with commands and sigils (`!` required, `~` fix, `?` advisory), enabled/disabled state of git hooks |
-| `Configuration` | The main `.git-std.toml` keys; explicit values in bold, defaults plain/dim                                                                                      |
+| Section         | Contents                                                                                                                                           |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Status`        | Tool versions: `git`, `git-lfs` (if `.gitattributes` needs it), `git-std` with update notice if available                                          |
+| `Hooks`         | The Git hooks and the bump hooks that have a `.hooks` file, with commands and sigils (`!` required, `~` fix, `?` advisory), state of the git hooks |
+| `Configuration` | The main `.git-std.toml` keys; explicit values in bold, defaults plain/dim                                                                         |
 
 **Example output:**
 
@@ -547,10 +576,15 @@ project convention used by machine integrations:
 git std registry --format json
 ```
 
-If `.git-std.toml` exists and cannot be read or is not valid TOML, `lint`,
-`commit`, `bump`, `changelog`, `version`, `registry` and `--context` stop with
-an error that names the file. `git std tag` reads the file of the target commit
-and has its own exit codes. See [Configuration](CONFIG.md).
+If `.git-std.toml` exists and cannot be read, is not valid TOML, or has a value
+of the wrong type, a value that the key does not permit or an entry without a
+required key, `lint`, `commit`, `bump`, `changelog`, `version`, `registry` and
+`--context` stop with an error that names the file. For a key that git-std does
+not know, `bump` stops, and `lint`, `commit`, `changelog`, `version`, `registry`
+and `--context` print a warning on stderr and go on. `doctor` reports both as a
+hint. `git std tag` reads the file of the target commit, refuses both, and has
+its own exit codes. See [Configuration](CONFIG.md), also for the one key that
+`git std tag` does not refuse.
 
 See [CLI contracts](CLI-CONTRACTS.md) for schemas, exit classes, compatibility,
 and bump plan fidelity.

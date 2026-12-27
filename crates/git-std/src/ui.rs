@@ -40,7 +40,9 @@ pub fn error(msg: &str) {
 
 /// Print a prefixed warning message to stderr.
 pub fn warning(msg: &str) {
-    eprintln!("warning: {msg}");
+    use std::io::Write;
+    // A reader of stderr that is gone must not stop the command.
+    let _ = writeln!(std::io::stderr(), "warning: {msg}");
 }
 
 /// Print an empty line to stderr.

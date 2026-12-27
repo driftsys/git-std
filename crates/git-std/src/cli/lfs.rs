@@ -3,8 +3,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use standard_githooks::generate_shim;
-
+use super::hook::{HookScript, ScriptKind};
 use crate::{git, ui};
 
 const ENTRY: &str = "! [delete] git lfs pre-push \"$@\"";
@@ -14,7 +13,7 @@ const ENTRY: &str = "! [delete] git lfs pre-push \"$@\"";
 pub(crate) enum UploadState {
     /// A managed shim runs the canonical LFS command.
     Managed,
-    /// An active custom shim may provide its own LFS integration.
+    /// An active custom script may provide its own LFS integration.
     Custom,
     /// No active managed LFS upload command exists.
     Missing,
@@ -23,12 +22,10 @@ pub(crate) enum UploadState {
 /// Inspect the active pre-push shim and declarative command.
 pub(crate) fn upload_state(root: &Path) -> UploadState {
     let hooks = root.join(".githooks");
-    let active = hooks.join("pre-push");
-    if !active.exists() {
-        return UploadState::Missing;
-    }
-    if !std::fs::read_to_string(active).is_ok_and(|shim| shim == generate_shim("pre-push")) {
-        return UploadState::Custom;
+    match HookScript::read(&hooks.join("pre-push"), "pre-push").kind {
+        ScriptKind::Shim => {}
+        ScriptKind::Custom { .. } => return UploadState::Custom,
+        ScriptKind::Missing | ScriptKind::OutdatedShim => return UploadState::Missing,
     }
     if std::fs::read_to_string(hooks.join("pre-push.hooks"))
         .is_ok_and(|policy| policy.lines().any(|line| line.trim() == ENTRY))
@@ -118,25 +115,29 @@ pub(crate) fn install_at(root: &Path) -> i32 {
     let hooks = root.join(".githooks");
     let active = hooks.join("pre-push");
     let disabled = hooks.join("pre-push.off");
-    let expected = generate_shim("pre-push");
-    let shim = if active.symlink_metadata().is_ok() {
-        &active
-    } else if disabled.symlink_metadata().is_ok() {
-        &disabled
-    } else {
-        ui::error("pre-push hook not found — run 'git std init' first");
-        return 1;
+    let mut shim = &active;
+    let mut kind = HookScript::read(shim, "pre-push").kind;
+    if kind == ScriptKind::Missing {
+        shim = &disabled;
+        kind = HookScript::read(shim, "pre-push").kind;
+    }
+    let refusal = match kind {
+        ScriptKind::Shim => None,
+        ScriptKind::Missing => {
+            Some("pre-push hook not found — run 'git std init' first".to_owned())
+        }
+        ScriptKind::OutdatedShim => Some(
+            "pre-push hook is an outdated git-std shim — run 'git std hook enable pre-push' first"
+                .to_owned(),
+        ),
+        ScriptKind::Custom { .. } => Some(match std::fs::read_to_string(shim) {
+            Ok(_) => "pre-push hook is custom — configure LFS in that hook manually".to_owned(),
+            Err(error) => format!("cannot read pre-push hook: {error}"),
+        }),
     };
-    match std::fs::read_to_string(shim) {
-        Ok(content) if content == expected && !shim.is_symlink() => {}
-        Ok(_) => {
-            ui::error("pre-push hook is custom — configure LFS in that hook manually");
-            return 1;
-        }
-        Err(error) => {
-            ui::error(&format!("cannot read pre-push hook: {error}"));
-            return 1;
-        }
+    if let Some(refusal) = refusal {
+        ui::error(&refusal);
+        return 1;
     }
 
     let hooks_path = Command::new("git")
@@ -156,6 +157,21 @@ pub(crate) fn install_at(root: &Path) -> i32 {
         return 1;
     }
 
+    let policy = hooks.join("pre-push.hooks");
+    let content = match std::fs::read_to_string(&policy) {
+        Ok(content) => content,
+        Err(error) => {
+            ui::error(&format!("cannot read {}: {error}", policy.display()));
+            return 1;
+        }
+    };
+
+    // Before all other changes: they have no effect if the hook fails.
+    if let Err(error) = super::hook::repair(shim, "pre-push") {
+        ui::error(&format!("cannot repair pre-push: {error}"));
+        return 1;
+    }
+
     let install = Command::new("git")
         .current_dir(root)
         .args(["lfs", "install", "--local", "--skip-repo"])
@@ -165,14 +181,6 @@ pub(crate) fn install_at(root: &Path) -> i32 {
         return 1;
     }
 
-    let policy = hooks.join("pre-push.hooks");
-    let content = match std::fs::read_to_string(&policy) {
-        Ok(content) => content,
-        Err(error) => {
-            ui::error(&format!("cannot read {}: {error}", policy.display()));
-            return 1;
-        }
-    };
     let updated = with_lfs_entry(&content);
     if updated != content
         && let Err(error) = std::fs::write(&policy, updated)
@@ -183,17 +191,6 @@ pub(crate) fn install_at(root: &Path) -> i32 {
 
     if !active.exists() && super::hook::enable("pre-push") != 0 {
         return 1;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-
-        if let Err(error) =
-            std::fs::set_permissions(&active, std::fs::Permissions::from_mode(0o755))
-        {
-            ui::error(&format!("cannot make pre-push executable: {error}"));
-            return 1;
-        }
     }
     ui::info("Git LFS configured for managed pre-push hooks");
     0

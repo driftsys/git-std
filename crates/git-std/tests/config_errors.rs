@@ -2,7 +2,6 @@
 // since the `config` subcommand was removed in #403.
 
 use assert_cmd::Command;
-use predicates::prelude::*;
 
 fn git_std() -> Command {
     Command::cargo_bin("git-std").unwrap()
@@ -79,56 +78,70 @@ fn doctor_malformed_toml_json_still_outputs_valid_json() {
     assert_eq!(scheme["value"], "semver", "should fall back to default");
 }
 
-// ── Invalid value types (silently fall back to defaults) ─────────────────────
+// ── Values that cannot be used ───────────────────────────────────────────────
 
-#[test]
-fn doctor_scheme_wrong_type_falls_back_to_default() {
+/// The hints of `doctor --format json` and its configuration rows, for a
+/// repository with this configuration.
+fn doctor_json(config: &str) -> (Vec<String>, serde_json::Value) {
     let dir = tempfile::tempdir().unwrap();
     init_git_repo(dir.path());
-    // scheme expects a string; provide an integer.
-    std::fs::write(dir.path().join(".git-std.toml"), "scheme = 123\n").unwrap();
-
-    // No .githooks/ → exit 1, but config section still rendered.
-    git_std()
-        .args(["doctor"])
+    std::fs::write(dir.path().join(".git-std.toml"), config).unwrap();
+    let output = git_std()
+        .args(["doctor", "--format", "json"])
         .current_dir(dir.path())
         .assert()
         .code(1)
-        .stderr(predicate::str::contains("semver"));
+        .get_output()
+        .clone();
+    let parsed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(parsed["status"], "fail", "{parsed}");
+    let hints = parsed["hints"].as_array().unwrap();
+    let hints = hints.iter().map(|h| h.as_str().unwrap().to_owned());
+    (hints.collect(), parsed["sections"]["configuration"].clone())
+}
+
+/// The row of `key` shows `value` as a default, not as a value of the file.
+fn assert_default(rows: &serde_json::Value, key: &str, value: &str) {
+    let rows = rows.as_array().unwrap();
+    let row = rows.iter().find(|r| r["key"] == key).unwrap();
+    assert_eq!(row["value"], value, "{row}");
+    assert_eq!(row["source"], "default", "{row}");
 }
 
 #[test]
-fn doctor_strict_wrong_type_falls_back_to_default() {
-    let dir = tempfile::tempdir().unwrap();
-    init_git_repo(dir.path());
-    // strict expects a boolean; provide a string.
-    std::fs::write(dir.path().join(".git-std.toml"), "strict = \"yes\"\n").unwrap();
+fn doctor_reports_a_scheme_of_the_wrong_type_and_shows_the_default() {
+    // scheme expects a string; provide an integer.
+    let (hints, rows) = doctor_json("scheme = 123\n");
+    let expected = ".git-std.toml invalid: scheme must be ";
+    assert!(hints.iter().any(|h| h.starts_with(expected)), "{hints:?}");
+    assert_default(&rows, "scheme", "semver");
+}
 
-    // No .githooks/ → exit 1, but config section still rendered.
-    git_std()
-        .args(["doctor"])
-        .current_dir(dir.path())
-        .assert()
-        .code(1)
-        .stderr(predicate::str::contains("false"));
+#[test]
+fn doctor_reports_a_strict_of_the_wrong_type_and_shows_the_default() {
+    // strict expects a boolean; provide a string.
+    let (hints, rows) = doctor_json("strict = \"yes\"\n");
+    let expected = ".git-std.toml invalid: strict must be a boolean";
+    assert!(hints.iter().any(|h| h.starts_with(expected)), "{hints:?}");
+    assert_default(&rows, "strict", "false");
+}
+
+#[test]
+fn doctor_names_every_problem_of_a_file_that_cannot_be_used() {
+    let (hints, rows) = doctor_json("strict = \"yes\"\ntag_prefx = \"rel-\"\ntypes = [\"a\"]\n");
+    let hint = hints.iter().find(|h| h.contains("strict")).unwrap();
+    assert!(hint.contains("unknown key tag_prefx"), "{hint}");
+    assert_default(&rows, "types", "[11]");
 }
 
 // ── Invalid calver_format ────────────────────────────────────────────────────
 
 #[test]
-fn doctor_invalid_calver_format_still_shows_defaults() {
-    let dir = tempfile::tempdir().unwrap();
-    init_git_repo(dir.path());
-    std::fs::write(
-        dir.path().join(".git-std.toml"),
-        "scheme = \"calver\"\n\n[versioning]\ncalver_format = \"INVALID\"\n",
-    )
-    .unwrap();
-
-    // No .githooks/ → exit 1; calver_format warning is a stderr warning, not a hint.
-    git_std()
-        .args(["doctor"])
-        .current_dir(dir.path())
-        .assert()
-        .code(1);
+fn doctor_reports_an_invalid_calver_format_and_shows_the_defaults() {
+    let config = "scheme = \"calver\"\n\n[versioning]\ncalver_format = \"INVALID\"\n";
+    let (hints, rows) = doctor_json(config);
+    let expected = ".git-std.toml invalid: versioning.calver_format ";
+    assert!(hints.iter().any(|h| h.starts_with(expected)), "{hints:?}");
+    assert_default(&rows, "scheme", "semver");
+    assert_default(&rows, "calver_format", "YYYY.MM.PATCH");
 }

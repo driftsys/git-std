@@ -107,7 +107,7 @@ Common formats:
 | ------------------ | ------------- | ---------------- |
 | `YYYY.MM.PATCH`    | `2026.3.0`    | Monthly releases |
 | `YYYY.0M.PATCH`    | `2026.03.0`   | Zero-padded      |
-| `YY.WW.DP`         | `26.12.30`    | Weekly + day     |
+| `YY.WW.PATCH`      | `26.12.0`     | Weekly releases  |
 | `YYYY.MM.DD.PATCH` | `2026.3.18.0` | Daily releases   |
 
 ## Stable branch

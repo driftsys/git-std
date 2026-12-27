@@ -328,7 +328,7 @@ fn doctor_hint_when_shim_not_executable() {
         .current_dir(dir.path())
         .assert()
         .code(1)
-        .stderr(contains("pre-commit shim is not executable"));
+        .stderr(contains(".githooks/pre-commit is not executable"));
 }
 
 // ===========================================================================

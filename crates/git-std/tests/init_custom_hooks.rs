@@ -18,8 +18,8 @@ fn a_script_of_a_selected_hook_stays() {
     assert_eq!(read(root, ".githooks/pre-commit"), SCRIPT);
     assert!(!root.join(".githooks/pre-commit.off").exists());
     let warning = "warning: .githooks/pre-commit is not a git-std shim: the pre-commit hook stays \
-                   as it is (to use the shim, delete .githooks/pre-commit and run 'git std \
-                   init' again)\n";
+                   as it is (to use the shim, rename or delete .githooks/pre-commit and run \
+                   'git std init' again)\n";
     assert_eq!(messages.matches(warning).count(), 1, "{messages}");
     assert!(!messages.contains("pre-commit  "), "{messages}");
     let staged = git(root, &["diff", "--cached", "--name-only"]);
@@ -66,8 +66,10 @@ fn a_disabled_script_stays_and_the_other_file_too() {
             if has_shim {
                 assert_eq!(read(root, ".githooks/pre-push"), shim);
             }
+            // The file is the script of the user, so the advice is not only to delete it.
             let warning = ".githooks/pre-push.off is not a git-std shim: the pre-push hook stays \
-                           as it is (";
+                           as it is (to use the shim, rename or delete .githooks/pre-push.off \
+                           and run 'git std init' again)";
             assert!(messages.contains(warning), "{messages}");
         }
     }

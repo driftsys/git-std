@@ -55,6 +55,23 @@
       "default": false,
       "description": "Enable per-package versioning. When true, each package gets its own version, changelog, and tag based on which files changed."
     },
+    "release_branch": {
+      "type": "string",
+      "description": "Branch that git std bump is expected to run on. git std tag uses it as the release branch when --branch is not given."
+    },
+    "refs_required": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "Commit types that need a footer reference. git std --context shows the list. No command checks it."
+    },
+    "default_scope": {
+      "type": "string",
+      "default": "root",
+      "description": "Name of the meta-scope for scopes = \"auto\" or monorepo = true when the origin remote does not give a name."
+    },
     "versioning": {
       "type": "object",
       "description": "Version bump settings.",
@@ -73,7 +90,7 @@
         "calver_format": {
           "type": "string",
           "default": "YYYY.MM.PATCH",
-          "description": "Calendar version format. Tokens: YYYY (full year), YY (short year), 0M (zero-padded month), MM (month), WW (ISO week), DD (day), PATCH (auto-incrementing counter), DP (day-of-week + patch). Only used when scheme = \"calver\"."
+          "description": "Calendar version format. Tokens: YYYY (full year), YY (short year), 0M (zero-padded month), MM (month), WW (ISO week), DD (day), PATCH (auto-incrementing counter). Only used when scheme = \"calver\"."
         },
         "tag_template": {
           "type": "string",

@@ -1,10 +1,12 @@
 use super::{
-    configuration,
     links::{Target, Tree, is_regular},
     sources::{self, Refused},
     types::{refuse, require},
 };
-use crate::{config::ProjectConfig, git::release_refs as git};
+use crate::{
+    config::{self, ProjectConfig, UnknownKeys},
+    git::release_refs as git,
+};
 use anyhow::{Context, Result};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -100,7 +102,20 @@ pub(super) fn inspect(
         tree.entries.insert(path, (fields[0], fields[2]));
     }
     let config_source = read_config(&tree)?;
-    let config = configuration::parse(&config_source, diagnostics)?;
+    // The file is in the commit and cannot be corrected, so the key that older
+    // versions wrote does not stop the tags.
+    let unknown_keys = UnknownKeys::StopExceptSchemeOfVersioning;
+    let loaded = config::parse(&config_source, unknown_keys).map_err(|problems| {
+        refuse(format!(
+            "in the release commit, invalid .git-std.toml: {problems}"
+        ))
+    })?;
+    if let Some(keys) = loaded.unknown_keys {
+        diagnostics.push(format!("in the release commit, .git-std.toml: {keys}"));
+    }
+    let config = loaded.config;
+    config::check_version_file_patterns(&config)
+        .map_err(|message| refuse(format!("in the release commit, {message}")))?;
     let sources = sources::configured(&config)?;
     let mut writer = Writer {
         root,
@@ -153,13 +168,16 @@ fn read_config(tree: &Tree) -> Result<String> {
     require(
         entry.is_none_or(|(mode, _)| is_regular(mode))
             && tree.below(".git-std.toml").next().is_none(),
-        ".git-std.toml must be a regular file",
+        "in the release commit, .git-std.toml must be a regular file",
     )?;
     let Some(&(_, blob)) = entry else {
         return Ok(String::new());
     };
-    String::from_utf8(git::bytes(tree.root, &["cat-file", "blob", blob])?)
-        .map_err(|e| refuse(format!("cannot read .git-std.toml: not valid UTF-8: {e}")))
+    String::from_utf8(git::bytes(tree.root, &["cat-file", "blob", blob])?).map_err(|e| {
+        refuse(format!(
+            "in the release commit, cannot read .git-std.toml: not valid UTF-8: {e}"
+        ))
+    })
 }
 
 /// The content of the object `blob` for the file `path`, which is no LFS pointer.

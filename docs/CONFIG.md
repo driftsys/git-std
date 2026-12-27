@@ -6,17 +6,99 @@ file is absent or a field is omitted.
 
 A file that exists but cannot be used is an error, not a reason to use the
 defaults. This is a file that cannot be read (also one that is not valid UTF-8),
-a link whose target is missing, or a file that is not valid TOML. `lint`,
-`commit`, `bump`, `changelog`, `version`, `registry` and `--context` stop and
-name the file. So the default `commit-msg` hook refuses each commit until the
-file is repaired; `git commit --no-verify` skips the hook. `git std doctor`
-reports the problem. `git std tag` reads the file of the target commit and
-refuses one that it cannot use.
+a link whose target is missing, a file that is not valid TOML, or a file with a
+value that git-std cannot use (see [Checks of the file](#checks-of-the-file)).
+`lint`, `commit`, `bump`, `changelog`, `version`, `registry` and `--context`
+stop and name the file. So the default `commit-msg` hook refuses each commit
+until the file is repaired; `git commit --no-verify` skips the hook. `git std
+doctor` reports the problem. `git std tag` reads the file of the target commit
+and refuses one that it cannot use.
 
 Make `.git-std.toml` a regular file, not a link. In a clone with
 `core.symlinks=false`, Git writes a tracked link as a text file that holds the
 path of the target. That text is not valid TOML, so the commands stop. `git std
 tag` refuses a link in every clone.
+
+## Checks of the file
+
+git-std checks the content of the file against the keys and types of the
+[Fields](#fields) section.
+
+A value that git-std cannot use is an error in `lint`, `commit`, `bump`,
+`changelog`, `version`, `registry`, `--context` and `git std tag`. The commands
+do not use the default in its place. `git std doctor` reports it as a hint.
+This is:
+
+- a value of the wrong type, for example `strict = "yes"` or `tag_prefix = 5`;
+- a value that the key does not permit: a `scheme` other than `semver`, `calver`
+  or `patch`, or a `scopes` string other than `"auto"`;
+- a list element or a `[changelog.sections]` value that is not a string;
+- an entry of `version_files` without `path` or `regex`, or an entry of
+  `packages` without `name` or `path`;
+- with `scheme = "calver"` at the top level, a `calver_format` that is not
+  valid.
+
+A key that git-std does not know, for example the typo `tag_prefx`, has no
+effect. What a command does with it depends on the command:
+
+- `git std bump` (also with `--dry-run` and `--stable`) and `git std tag` stop
+  before any change.
+- `lint`, `commit`, `changelog`, `version`, `registry` and `--context` print one
+  warning on stderr and use the rest of the file. The standard output, also in
+  JSON and SARIF, is the same as without the key. On a terminal, a hook shows
+  the output of a command only if the command fails, so `git commit` does not
+  show this warning from the default `commit-msg` hook. Run `git std doctor` to
+  see every unknown key.
+- `git std doctor` reports the key as a hint, shows the values of the file, and
+  ends with exit code `1`, as for every hint.
+- `hook`, `bootstrap`, `lfs install` and `init` do not check the content of the
+  file and print nothing about it.
+
+`scheme` in `[versioning]` is a special case. git-std 0.3.0 to 0.12.2 wrote
+`scheme = "patch"` to that table with `git std bump --stable`, and no version
+read the key there. So such a stable branch used semver, not patch-only bumps.
+The message for this key says that git-std reads `scheme` only at the top of the
+file, and what to do. If the top level has no `scheme` and the value is
+`"patch"`, move `scheme = "patch"` to the top of the file: deleting the line is
+not enough, because without `scheme` at the top level the branch stays on
+semver. If the top level has a `scheme`, that one applies: delete the line in
+`[versioning]`. For another value, delete the line, or set `scheme` at the top
+of the file. `git std bump` stops for this key as for an unknown key. `git std
+tag` does not refuse a release commit for this one key, because the file of a
+commit cannot be corrected: it prints the message as a warning and creates the
+tags. The other commands print their warning or hint with the same message.
+
+The error has the text `invalid .git-std.toml:` and then every problem of the
+file, also the unknown keys, separated by `;`. `git std tag` puts `in the
+release commit,` before this text. A message names a key by its path from the
+top level. The entries of a list count from 1: `packages[2].name` is the `name`
+of the second `[[packages]]` entry. A key that TOML does not permit without
+quotes, and a string value, are in quotes with control characters escaped. The
+message for an unknown key gives the version of git-std.
+
+```text
+error: invalid .git-std.toml: strict must be a boolean, found the string "yes"; packages[2].name is required
+warning: .git-std.toml: unknown key tag_prefx (git-std 0.14.0 does not use it)
+```
+
+`git std tag` refuses the file of a release commit with a value that cannot be
+used. This includes a release commit that git-std 0.13.0 or older made with the
+root scheme `calver` and a `calver_format` that is not valid: that version
+printed a warning and used the format `YYYY.MM.PATCH`. The file of a commit
+cannot be corrected. Create the tag of such a commit with
+`git tag -a <tag> <commit>`, or correct the format and make the release commit
+again with `git std bump`. Before that bump, remove the section of that version
+from `CHANGELOG.md`, or the file gets a second section for the version.
+
+If a later version of git-std adds a key and a project uses it, each user needs
+that version for `git std bump` and `git std tag`. With an older version, the
+other commands print the warning and do not apply the key. `git std init`
+writes its own version as `MIN_VERSION` to `./bootstrap` when it creates the
+script. A later run keeps the script, except with `--force`, so raise
+`MIN_VERSION` by hand.
+
+git-std does not check the other limits of the JSON schema, for example the
+minimum length of a string.
 
 ## Editor schema
 
@@ -49,7 +131,7 @@ scopes = ["auth", "api", "ci", "deps"]         # "auto" | string[] | omit
 strict = true                         # enforce types/scopes
 monorepo = false                      # per-package versioning
 release_branch = "main"               # expected branch for bumps
-refs_required = ["feat", "fix"]       # types that require a footer ref
+refs_required = ["feat", "fix"]       # shown by --context, not checked
 
 # ── Versioning ────────────────────────────────────────────────────
 [versioning]
@@ -95,7 +177,8 @@ path = "crates/core"
 | `strict`         | bool                 | `false`           | Enforce types/scopes validation without `--strict` flag |
 | `monorepo`       | bool                 | `false`           | Enable per-package versioning                           |
 | `release_branch` | string               | _(none)_          | Branch that `git std bump` is expected to run on        |
-| `refs_required`  | string[]             | `[]`              | Commit types that require a footer reference            |
+| `refs_required`  | string[]             | `[]`              | Types that need a footer reference (not checked)        |
+| `default_scope`  | string               | `"root"`          | Meta-scope name without `origin` (see below)            |
 
 Default types: `feat`, `fix`, `docs`, `style`, `refactor`,
 `perf`, `test`, `chore`, `ci`, `build`, `revert`.
@@ -141,9 +224,15 @@ triggers a confirmation prompt (or an error in non-interactive
 mode unless `--yes` is supplied). When unset, both `main` and
 `master` are accepted without prompting.
 
-**`refs_required`:** Types listed here must include a footer
-reference (e.g. `Refs: #123`). Validated during `git std lint`
-with `--strict`.
+**`refs_required`:** Types whose commits need a footer
+reference (e.g. `Refs: #123`). `git std --context` shows the
+list. No command checks it: `git std lint`, also with
+`--strict`, accepts such a commit without a reference.
+
+**`default_scope`:** The name of the meta-scope for commits
+that belong to no single package. It applies with
+`scopes = "auto"` or `monorepo = true`, when the `origin`
+remote does not give a name.
 
 ### `[versioning]`
 
@@ -156,20 +245,19 @@ with `--strict`.
 
 **Calendar version format tokens:**
 
-| Token   | Description                                               | Example          |
-| ------- | --------------------------------------------------------- | ---------------- |
-| `YYYY`  | Full year                                                 | `2026`           |
-| `YY`    | Short year                                                | `26`             |
-| `0M`    | Zero-padded month                                         | `03`             |
-| `MM`    | Month (no padding)                                        | `3`              |
-| `WW`    | ISO week number                                           | `11`             |
-| `DD`    | Day of month                                              | `13`             |
-| `PATCH` | Auto-incrementing patch counter, resets each period       | `0`, `1`, `2`    |
-| `DP`    | Day of week (1=Mon–7=Sun) concatenated with patch counter | `30`, `31`, `32` |
+| Token   | Description                                         | Example       |
+| ------- | --------------------------------------------------- | ------------- |
+| `YYYY`  | Full year                                           | `2026`        |
+| `YY`    | Short year                                          | `26`          |
+| `0M`    | Zero-padded month                                   | `03`          |
+| `MM`    | Month (no padding)                                  | `3`           |
+| `WW`    | ISO week number                                     | `11`          |
+| `DD`    | Day of month                                        | `13`          |
+| `PATCH` | Auto-incrementing patch counter, resets each period | `0`, `1`, `2` |
 
 Common formats: `YYYY.MM.PATCH` (monthly releases),
-`YYYY.0M.PATCH` (zero-padded month), `YY.WW.DP` (weekly
-with day-of-week), `YYYY.MM.DD.PATCH` (daily releases).
+`YYYY.0M.PATCH` (zero-padded month), `YY.WW.PATCH` (weekly),
+`YYYY.MM.DD.PATCH` (daily releases).
 
 Bump rules are inferred from the scheme — not
 configurable. For semver: `BREAKING CHANGE` or `!` triggers
@@ -246,8 +334,9 @@ if the entry is in a package that is not released. The error names the entry.
 `git std version` (except with calver) and `git std tag` refuse such an entry
 too.
 
-An entry without a `regex` is silently skipped. A bump gives a warning for a
-`path` without a file and for a `regex` that does not match, and does not fail.
+An entry without a `path` or a `regex` is an error (see
+[Checks of the file](#checks-of-the-file)). A bump gives a warning for a `path`
+without a file and for a `regex` that does not match, and does not fail.
 But if the `regex` matches and Git tracks the file only with another case, such
 as `app.txt` for `App.txt`, the bump stops before any change. This can only
 happen on a file system that ignores case, and only the builds for macOS and
@@ -329,7 +418,8 @@ hidden = ["chore"]
 | `version_files` | array  | Optional version files override            |
 | `changelog`     | table  | Optional changelog config override         |
 
-Entries with missing `name` or `path` are silently skipped.
+An entry without a `name` or a `path` is an error (see
+[Checks of the file](#checks-of-the-file)).
 
 Each package needs its own name, also if the packages are
 discovered. If two packages have the same name, or the same

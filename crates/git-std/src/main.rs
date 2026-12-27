@@ -12,6 +12,7 @@ pub mod ui;
 
 use app::*;
 use cli::project_config::report_format;
+use config::UnknownKeys;
 
 fn main() {
     // SAFETY: the process has only this thread.
@@ -136,7 +137,7 @@ fn main() {
             format,
         } => {
             let root = project_root();
-            let project_config = load_config(&root, format, 2);
+            let project_config = load_config(&root, format, 2, UnknownKeys::Report);
             let effective_strict = strict || project_config.strict;
             let lint_config = project_config.to_lint_config(strict, &root);
             let lint_ref = if effective_strict {
@@ -187,7 +188,12 @@ fn main() {
             footer,
             signoff,
         } => {
-            let project_config = load_config(&project_root(), LintOutputFormat::Text, 1);
+            let project_config = load_config(
+                &project_root(),
+                LintOutputFormat::Text,
+                1,
+                UnknownKeys::Report,
+            );
             let opts = cli::commit::CommitOptions {
                 commit_type,
                 scope,
@@ -210,7 +216,12 @@ fn main() {
             range,
             package,
         } => {
-            let project_config = load_config(&project_root(), LintOutputFormat::Text, 1);
+            let project_config = load_config(
+                &project_root(),
+                LintOutputFormat::Text,
+                1,
+                UnknownKeys::Report,
+            );
             let changelog_config = project_config.to_changelog_config();
             let opts = cli::changelog::ChangelogOptions {
                 full,
@@ -241,7 +252,9 @@ fn main() {
             yes,
             expect_plan,
         } => {
-            let project_config = load_config(&project_root(), report_format(format), 2);
+            // A release must not use a file of which a key has no effect.
+            let project_config =
+                load_config(&project_root(), report_format(format), 2, UnknownKeys::Stop);
             let stable = stable.map(|s| if s.is_empty() { None } else { Some(s) });
             let opts = cli::bump::BumpOptions {
                 dry_run,
@@ -297,7 +310,12 @@ fn main() {
             cli::doctor::run(&cwd, format)
         }
         Command::Registry { format } => {
-            let project_config = load_config(&project_root(), report_format(format), 2);
+            let project_config = load_config(
+                &project_root(),
+                report_format(format),
+                2,
+                UnknownKeys::Report,
+            );
             cli::registry::run(&project_config, format)
         }
         Command::Version {
@@ -307,7 +325,12 @@ fn main() {
             code,
             format,
         } => {
-            let project_config = load_config(&project_root(), report_format(format), 1);
+            let project_config = load_config(
+                &project_root(),
+                report_format(format),
+                1,
+                UnknownKeys::Report,
+            );
             let opts = cli::version::VersionOptions {
                 describe,
                 next,
@@ -329,8 +352,9 @@ fn load_config(
     root: &std::path::Path,
     format: LintOutputFormat,
     text_exit: i32,
+    unknown_keys: UnknownKeys,
 ) -> config::ProjectConfig {
-    cli::project_config::load(root, format, text_exit).unwrap_or_else(|code| {
+    cli::project_config::load(root, format, text_exit, unknown_keys).unwrap_or_else(|code| {
         cli::update_check::print_update_hint();
         std::process::exit(code);
     })

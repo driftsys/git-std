@@ -3,13 +3,16 @@
 //! Three sections: **Status**, **Hooks**, **Configuration**.
 //! Problems surface as hints at the bottom. Absorbs the old `config` command.
 
+mod configuration;
+mod hook_scripts;
+
 use std::path::Path;
 
 use yansi::Paint;
 
 use standard_githooks::{HookCommand, KNOWN_HOOKS, Prefix};
 
-use super::hook::LIFECYCLE_HOOKS;
+use super::hook::{HookScript, LIFECYCLE_HOOKS};
 use crate::app::OutputFormat;
 use crate::config::{self, ScopesConfig};
 use crate::contract::{ContractMetadata, Diagnostic, Severity, print_json_error};
@@ -148,9 +151,11 @@ fn build_status_section(root: &Path) -> (Vec<ToolVersion>, Vec<Hint>) {
 /// A single hook entry for display.
 struct HookEntry {
     name: &'static str,
-    /// Whether the hook runs: its shim is active, or it is a lifecycle hook, which
-    /// has no shim.
+    /// Whether the hook file calls git-std and has no known cause to fail. A lifecycle
+    /// hook has no shim, so it is always enabled.
     enabled: bool,
+    /// The state for the user.
+    label: &'static str,
     commands: Vec<HookCommand>,
 }
 
@@ -196,21 +201,7 @@ fn build_hooks_section(root: &Path) -> (Vec<HookEntry>, Vec<Hint>) {
             )),
         }
 
-        // Check shim executability for enabled hooks.
-        for hook_name in KNOWN_HOOKS {
-            let shim = hooks_dir.join(hook_name);
-            if shim.exists() {
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    if let Ok(meta) = std::fs::metadata(&shim)
-                        && meta.permissions().mode() & 0o111 == 0
-                    {
-                        hints.push(Hint(format!("{hook_name} shim is not executable")));
-                    }
-                }
-            }
-        }
+        hints.extend(hook_scripts::hints(&hooks_dir).into_iter().map(Hint));
     }
 
     // Build hook entries from all known git hooks + lifecycle hooks.
@@ -232,17 +223,16 @@ fn build_hooks_section(root: &Path) -> (Vec<HookEntry>, Vec<Hint>) {
             } else {
                 standard_githooks::parse(&content)
             };
-            let enabled = is_lifecycle || hooks_dir.join(hook_name).exists();
-            let is_disabled = hooks_dir.join(format!("{hook_name}.off")).exists();
-            if !enabled && !is_disabled && !commands.is_empty() {
-                hints.push(Hint(format!(
-                    "{hook_name}.hooks has commands, but Git does not run them \
-                     — run 'git std init'"
-                )));
-            }
+            let (enabled, label) = if is_lifecycle {
+                (true, "enabled")
+            } else {
+                let active = HookScript::read(&hooks_dir.join(hook_name), hook_name);
+                (active.is_enabled(), active.label())
+            };
             Some(HookEntry {
                 name: hook_name,
                 enabled,
+                label,
                 commands,
             })
         })
@@ -254,21 +244,29 @@ fn build_hooks_section(root: &Path) -> (Vec<HookEntry>, Vec<Hint>) {
 }
 
 /// The content of the `.hooks` file of `name`, or `None` if there is no such file and
-/// no shim runs it. A file that cannot be read gives a hint and counts as empty.
+/// no hook file runs it. A file that cannot be read gives a hint and counts as empty.
 fn read_hook_file(hooks_dir: &Path, name: &str, hints: &mut Vec<Hint>) -> Option<String> {
     let path = hooks_dir.join(format!("{name}.hooks"));
     let error = match std::fs::read_to_string(&path) {
         Ok(content) => return Some(content),
         Err(error) => error,
     };
-    // A script of the user can have the name of a hook and needs no `.hooks` file.
-    let run = format!("git std hook run {name}");
-    let has_shim =
-        std::fs::read_to_string(hooks_dir.join(name)).is_ok_and(|shim| shim.contains(&run));
-    if error.kind() == std::io::ErrorKind::NotFound && !path.is_symlink() && !has_shim {
+    // A script of the user can have the name of a hook and needs no `.hooks` file. Git
+    // never starts a file with the name of the bootstrap hook or of a bump hook.
+    let is_needed =
+        KNOWN_HOOKS.contains(&name) && HookScript::read(&hooks_dir.join(name), name).calls_runner();
+    let is_missing = error.kind() == std::io::ErrorKind::NotFound && !path.is_symlink();
+    if is_missing && !is_needed {
         return None;
     }
-    hints.push(Hint(format!("cannot read .githooks/{name}.hooks: {error}")));
+    let remedy = if is_missing {
+        " \u{2014} create the file; it can be empty"
+    } else {
+        ""
+    };
+    hints.push(Hint(format!(
+        "cannot read .githooks/{name}.hooks: {error}{remedy}"
+    )));
     Some(String::new())
 }
 
@@ -313,44 +311,19 @@ fn build_config_section(root: &Path) -> (Vec<ConfigRow>, Vec<Hint>) {
         }
     }
 
-    // Try to load config file to get both effective config and raw table.
-    // We need to detect parse errors to show as hints.
-    let content = config::read(root);
-    let has_file = !matches!(content, Ok(None));
-    if !has_file {
-        hints.push(Hint(".git-std.toml not found — using defaults".to_owned()));
-    }
+    let (cfg, raw, problems) = configuration::load(root);
+    hints.extend(problems.into_iter().map(Hint));
 
-    // Report a file that cannot be used as a hint, and show the defaults.
-    let problem = match content {
-        Ok(Some(content)) => content
-            .parse::<toml::Table>()
-            .err()
-            .map(|e| format!(".git-std.toml invalid: {e}")),
-        Ok(None) => None,
-        Err(message) => Some(message),
-    };
-    if let Some(problem) = problem {
-        hints.push(Hint(problem));
-    }
-
-    let (cfg, raw) = config::load_with_raw(root);
-    let raw = raw.unwrap_or_default();
-
-    let has_key = |key: &str| has_file && raw.contains_key(key);
+    let has_key = |key: &str| raw.contains_key(key);
     let has_versioning_key = |key: &str| {
-        has_file
-            && raw
-                .get("versioning")
-                .and_then(|v| v.as_table())
-                .is_some_and(|t| t.contains_key(key))
+        raw.get("versioning")
+            .and_then(|v| v.as_table())
+            .is_some_and(|t| t.contains_key(key))
     };
     let has_changelog_key = |key: &str| {
-        has_file
-            && raw
-                .get("changelog")
-                .and_then(|v| v.as_table())
-                .is_some_and(|t| t.contains_key(key))
+        raw.get("changelog")
+            .and_then(|v| v.as_table())
+            .is_some_and(|t| t.contains_key(key))
     };
 
     let default_cl = standard_changelog::ChangelogConfig::default();
@@ -487,10 +460,9 @@ fn render_text(
         ui::blank();
         ui::info("Hooks");
         for hook in hooks {
-            let header = if hook.enabled {
-                hook.name.to_owned()
-            } else {
-                format!("{} (disabled)", hook.name)
+            let header = match hook.label {
+                "enabled" => hook.name.to_owned(),
+                label => format!("{} ({label})", hook.name),
             };
             ui::detail(&header);
             for cmd in &hook.commands {
@@ -706,7 +678,13 @@ mod tests {
         let hooks_dir = dir.path().join(".githooks");
         std::fs::create_dir_all(&hooks_dir).unwrap();
         std::fs::write(hooks_dir.join("pre-commit.hooks"), "! cargo fmt\n").unwrap();
-        std::fs::write(hooks_dir.join("pre-commit"), "#!/bin/sh\n").unwrap();
+        let shim = hooks_dir.join("pre-commit");
+        std::fs::write(&shim, standard_githooks::generate_shim("pre-commit")).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
 
         let (entries, _hints) = build_hooks_section(dir.path());
         assert!(entries[0].enabled);

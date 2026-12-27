@@ -34,6 +34,18 @@ Compatibility preserves the existing array shape of range lint and hook-list
 output; each nonempty array entry carries its own contract metadata. An empty
 range or empty hook registry remains `[]`.
 
+In `hook list` and in `sections.hooks` of `doctor`, `enabled` is `true` if the
+file `.githooks/<hook>` can be executed by its owner and is a git-std shim or
+another script with a call of `git std hook run` for this hook. SPEC section
+2.5.3 defines such a call. git-std reads only the text, so `true` does not prove
+that the script reaches the call, and `false` does not prove that the commands
+do not run. `enabled` is `false` for a missing file, a directory, a shim of the
+first versions and any other script. It is also `false` if the `#!` line or the
+line with the command ends with a carriage return. On Windows, this and the
+execute permission do not count. For the bump hooks in `doctor`, `enabled` is
+always `true`. The field does not tell whether `core.hooksPath` names
+`.githooks`.
+
 ## Exit classes and diagnostics
 
 - `exit 0`: the command completed successfully and lint found no violations.
@@ -41,11 +53,20 @@ range or empty hook registry remains `[]`.
 - `exit 2`: usage, input/output, repository, or other operational failure.
 
 `lint`, `commit`, `bump`, `changelog`, `version`, `registry` and `--context`
-read `.git-std.toml` from the work tree. If the file exists and cannot be read
-or is not valid TOML, that is an operational failure; in JSON and SARIF, its
-code is `GITSTD-IO-READ`. `tag` reads the file of the target commit and refuses
-it with `GITSTD-TAG-REFUSED` (exit 1). `doctor` reports it with
-`GITSTD-DOCTOR-CHECK-FAILED`. `hook list` and `hook run` do not read it.
+read `.git-std.toml` from the work tree. If the file exists and cannot be read,
+is not valid TOML, or has a value of the wrong type, a value that the key does
+not permit or an entry without a required key, that is an operational failure;
+in JSON and SARIF, its code is `GITSTD-IO-READ`. `tag` reads the file of the
+target commit and refuses it with `GITSTD-TAG-REFUSED` (exit 1). `doctor`
+reports it with `GITSTD-DOCTOR-CHECK-FAILED`. `hook list` and `hook run` do not
+read it.
+
+A key that git-std does not know is the same operational failure for `bump`,
+and a refusal for `tag`, except that `tag` reports `scheme` in `[versioning]`
+with `GITSTD-TAG-NOTE` and goes on. For `lint`, `commit`, `changelog`, `version`,
+`registry` and `--context` it is a warning on stderr only: the document on
+stdout and the exit code do not change. `doctor` reports it with
+`GITSTD-DOCTOR-CHECK-FAILED`.
 
 A `version_files` entry whose `regex` does not compile or has no capture group
 is reported with the same codes by `bump`, `version` (except with calver) and

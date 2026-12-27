@@ -53,8 +53,9 @@ selects release entries and derives tag names.
 without Git access. [`snapshot.rs`](../crates/git-std/src/cli/tag/snapshot.rs)
 materializes selected blobs in a `tempfile` directory rather than checking out
 the target or registering a worktree.
-[`configuration.rs`](../crates/git-std/src/cli/tag/configuration.rs) validates
-configuration types before the tolerant shared loader is used.
+[`config/check.rs`](../crates/git-std/src/config/check.rs) checks the
+configuration of the target commit, with the same check that the other commands
+use.
 [`manifests.rs`](../crates/git-std/src/cli/tag/manifests.rs) checks structural
 TOML/JSON version fields, and
 [`versions.rs`](../crates/git-std/src/cli/tag/versions.rs) reuses standard-version

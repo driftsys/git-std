@@ -51,8 +51,11 @@ git std bump --push                  # bump + changelog + tag + push
 ## Configuration
 
 Optional `.git-std.toml` in the project root. Without the file, the defaults
-apply. A file that exists and cannot be read or is not valid TOML is an error.
-An example of a valid file:
+apply. A file that exists and cannot be read, is not valid TOML, or has a value
+of the wrong type, a value that the key does not permit or an entry without a
+required key is an error. A key that git-std does not know stops `git std bump`
+and `git std tag`, and gives a warning in `lint`, `commit`, `changelog`,
+`version`, `registry` and `--context`. An example of a valid file:
 
 ```toml
 types = ["feat", "fix", "docs", "chore"]

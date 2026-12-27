@@ -16,7 +16,9 @@ pub fn isolated(program: &str, dir: &Path) -> Command {
         .env("GIT_CONFIG_COUNT", "1")
         .env("GIT_CONFIG_KEY_0", "core.excludesFile")
         .env("GIT_CONFIG_VALUE_0", "/dev/null")
-        .env("GIT_STD_NO_UPDATE_CHECK", "1");
+        .env("GIT_STD_NO_UPDATE_CHECK", "1")
+        // With this variable of the user, the hooks would run no commands.
+        .env_remove("GIT_STD_SKIP_HOOKS");
     command
 }
 
