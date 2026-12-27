@@ -47,12 +47,13 @@ impl ManifestReader {
             let cause = || io::Error::other(syntax_cause(path, &content, format));
             parse(&content).ok_or_else(cause)
         });
-        result
-            .map_err(|cause| {
-                let path = path.to_path_buf();
-                self.invalid.get_or_insert(InvalidManifest { path, cause });
-            })
-            .ok()
+        result.map_err(|cause| self.refuse(path, cause)).ok()
+    }
+
+    /// Report that the manifest in `path` cannot be used.
+    pub(super) fn refuse(&mut self, path: &Path, cause: io::Error) {
+        let path = path.to_path_buf();
+        self.invalid.get_or_insert(InvalidManifest { path, cause });
     }
 }
 

@@ -11,7 +11,7 @@ pub(crate) mod deps;
 mod glob_root_tests;
 mod load;
 mod manifest;
-mod npm_ignored;
+mod npm_workspace;
 mod scope_hint;
 mod version_files;
 mod workspace;
@@ -22,6 +22,7 @@ pub(crate) use load::load_with_raw;
 pub(crate) use load::parse_config;
 pub(crate) use load::read;
 pub(crate) use manifest::{InvalidManifest, parse_json, syntax_cause};
+pub(crate) use npm_workspace::split_entry;
 pub use scope_hint::{meta_scope_suggested, unmatched_scope_dir};
 pub(crate) use version_files::{
     check_version_file_patterns, expand_braces, find_custom_version_files, is_glob,
@@ -278,10 +279,9 @@ impl ProjectConfig {
             };
             let mut names: Vec<_> = pkgs.iter().map(|pkg| pkg.name.clone()).collect();
             names.extend(self.root_member(repo_root).map(|root| root.name));
-            if self.packages.is_empty() {
-                // Commits still happen in these crates.
-                names.extend(workspace::discover_excluded_names(repo_root));
-            }
+            // Commits still happen in these packages.
+            let excluded = self.excluded_packages(repo_root).into_iter();
+            names.extend(excluded.map(|package| package.name));
             for name in names {
                 if !scopes.contains(&name) {
                     scopes.push(name);
@@ -338,6 +338,15 @@ impl ProjectConfig {
         }
     }
 
+    /// The packages that the discovery finds but that the workspace excludes.
+    pub fn excluded_packages(&self, repo_root: &Path) -> Vec<PackageConfig> {
+        if self.monorepo && self.packages.is_empty() {
+            workspace::discover_excluded_packages(repo_root)
+        } else {
+            Vec::new()
+        }
+    }
+
     /// The first manifest that is not valid and from which the discovery needs the
     /// packages or a name. `None` if the configuration lists the packages.
     pub fn invalid_manifest(&self, repo_root: &Path) -> Option<InvalidManifest> {
@@ -348,11 +357,11 @@ impl ProjectConfig {
         }
     }
 
-    /// The Deno manifest in the root, if its `workspace` list has to give the packages
-    /// and gives none.
-    pub fn deno_list_without_package(&self, repo_root: &Path) -> Option<&'static str> {
+    /// The npm or Deno manifest in the root, if its list has to give the packages and gives
+    /// none.
+    pub fn list_without_package(&self, repo_root: &Path) -> Option<&'static str> {
         if self.monorepo && self.packages.is_empty() {
-            workspace::deno_list_without_package(repo_root)
+            workspace::list_without_package(repo_root)
         } else {
             None
         }

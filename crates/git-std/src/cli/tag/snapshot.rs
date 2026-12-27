@@ -234,21 +234,28 @@ fn validate_workspace_paths(root: &Path) -> Result<()> {
         let Some(manifest) = crate::config::parse_json(&path, &content) else {
             continue;
         };
-        let members = manifest.get(if name == "package.json" {
-            "workspaces"
+        let (key, object_key) = if name == "package.json" {
+            ("workspaces", "packages")
         } else {
-            "workspace"
-        });
+            ("workspace", "members")
+        };
+        let members = manifest.get(key);
         if let Some(members) = members.and_then(|m| {
             m.as_array()
-                .or_else(|| m.get("members").and_then(serde_json::Value::as_array))
+                .or_else(|| m.get(object_key).and_then(serde_json::Value::as_array))
         }) {
             for member in members {
-                package_path(
-                    member
-                        .as_str()
-                        .ok_or_else(|| refuse("workspace member must be a path"))?,
-                )?;
+                let member = member
+                    .as_str()
+                    .ok_or_else(|| refuse("workspace member must be a path"))?;
+                if name == "package.json" {
+                    let (path, is_exclusion) = crate::config::split_entry(member);
+                    if !is_exclusion && !path.is_empty() {
+                        package_path(path)?;
+                    }
+                } else {
+                    package_path(member)?;
+                }
             }
         }
     }

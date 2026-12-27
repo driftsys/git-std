@@ -182,7 +182,8 @@ fn npm(entries: &str, directory: &str) -> tempfile::TempDir {
     ])
 }
 
-/// Except for one, npm does not read these files: `npm pkg get name --workspaces` lists only `@s/a`.
+/// Except for the last two, npm does not read these files: `npm pkg get name --workspaces`
+/// lists only `@s/a`.
 #[test]
 fn an_invalid_manifest_that_npm_ignores_does_not_stop_the_bump() {
     let mut failures = Vec::new();
@@ -209,18 +210,12 @@ fn an_invalid_manifest_that_npm_ignores_does_not_stop_the_bump() {
             r#"["packages/*", "!packages/{template,b}"]"#,
             "packages/template",
         ),
-        (
-            r#"["packages/*", "!packages/@(template|b)"]"#,
-            "packages/template",
-        ),
         (r#"["packages/**", "!**/test/**"]"#, "packages/a/test/x"),
         (
             r#"["packages/.tools/*", "packages/a", "!**/x"]"#,
             "packages/.tools/x",
         ),
         (r#"["packages/*", "!packages/[^a]*e"]"#, "packages/template"),
-        // npm reads this file, but here the entry can have another meaning.
-        (r#"["packages/*", "!apps/a**"]"#, "packages/n"),
         (
             r#"["packages/**"]"#,
             "packages/a/node_modules/dep/test/broken",
@@ -233,6 +228,12 @@ fn an_invalid_manifest_that_npm_ignores_does_not_stop_the_bump() {
             r#"["packages/a", "packages/a/node_modules/dep"]"#,
             "packages/a/node_modules/dep",
         ),
+        // yarn 4 excludes these.
+        (
+            r#"["packages/*", "!packages/n", "packages/n"]"#,
+            "packages/n",
+        ),
+        (r#"["packages/**", "!packages/t"]"#, "packages/t/x"),
     ] {
         let repo = npm(entries, directory);
         let output = std_command(repo.path(), &["bump", "--dry-run", "--format", "json"]);
@@ -253,7 +254,7 @@ fn an_invalid_manifest_of_an_npm_member_stops_the_bump() {
         (r#"["./packages/*/"]"#, "packages/n"),
         (r#"["packages/**"]"#, "packages/n/x"),
         (r#"["packages/*", "!packages/x"]"#, "packages/n"),
-        (r#"["packages/**", "!packages/t"]"#, "packages/t/x"),
+        (r#"["packages/*", "!apps/a**"]"#, "packages/n"),
         (r#"["packages/a", "packages/.hidden"]"#, "packages/.hidden"),
         (r#"["packages/*", "packages/.hidden"]"#, "packages/.hidden"),
         (r#"["packages/a", "packages/.*"]"#, "packages/.hidden"),

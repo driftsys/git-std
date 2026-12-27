@@ -121,7 +121,9 @@ pub(super) fn build(root: &Path, options: &TagOptions, plan: &mut TagPlan) -> Re
     )?;
     let entries = identity::parse_release_subject(&subject, config.monorepo)
         .map_err(|e| refuse(e.to_string()))?;
-    let packages = config.resolved_packages(snapshot.path());
+    let mut packages = config.resolved_packages(snapshot.path());
+    // An older version of git-std could release these too.
+    packages.extend(config.excluded_packages(snapshot.path()));
     for package in &packages {
         snapshot::package_path(&package.path)?;
     }

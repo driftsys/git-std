@@ -205,7 +205,7 @@ pub fn run(config: &crate::config::ProjectConfig, opts: &BumpOptions) -> i32 {
         if let Err(failure) = current_version::check_readable(&workdir, config, is_stable) {
             return error::version_file_failure(opts, &workdir, &failure);
         }
-        if let Some(manifest) = config.deno_list_without_package(&workdir) {
+        if let Some(manifest) = config.list_without_package(&workdir) {
             let message = format!(
                 "monorepo = true but no packages found: \
                  the workspace list in {manifest} gives no package"

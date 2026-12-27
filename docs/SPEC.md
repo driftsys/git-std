@@ -956,7 +956,7 @@ version bump.
    priority).
 2. Auto-discovery from workspace manifests:
    - `Cargo.toml` `[workspace] members`
-   - `package.json` `workspaces`
+   - `package.json` `workspaces` (see below)
    - `deno.json` or `deno.jsonc` `workspace` (see below)
 
    The root is not a package here, even if the workspace
@@ -969,6 +969,70 @@ version bump.
    `path = "."`, together with all other packages: this
    list replaces the discovery.
 3. Fallback: subdirectories containing version files.
+
+**Patterns in an npm workspace:** the members are the directories that both npm
+and yarn 4 list for `workspaces` in the `package.json` of the root, with the
+differences below. The list can also be in `workspaces.packages`. The rules were
+compared with npm 11.17.0 and yarn 4.19.0:
+
+- `*` and `?` match inside one directory name, `**` as a whole name matches any
+  number of levels, also none, and `[ab]`, `[!a]`, `[^a]` and `{a,b}` have their
+  usual meaning. `/` or `./` at the start of an entry has no meaning: each entry
+  is relative to the root.
+- A wildcard does not match a name that starts with `.`. Nothing below a
+  directory `node_modules` is a member, also if an entry names it.
+- An entry with `!` excludes the directories that it matches, also hidden ones.
+  Its position in the list has no effect: another entry does not include them
+  again. There is one exception, as in npm and yarn: an entry without a wildcard
+  and with `/` at its end includes its directory again after an exclusion that
+  does not end with `/`, `*` or `]`, as in `!apps/web`, `apps/web/`. Letter case
+  is ignored for ASCII letters in an exclusion on every system; npm ignores it
+  only on macOS and Windows.
+- An entry with a wildcard does not give a directory below an excluded one if
+  its search has to go through the excluded one, as in yarn: `apps/**`,
+  `!apps/web` does not give `apps/web/e2e`. This applies if the last name in the
+  exclusion has no wildcard and no `/` after it, and if the exclusion has no `.`
+  or `..` as a name, except in a `./` at its start. Letter case counts here, and
+  a wildcard in the exclusion does not match a hidden name.
+- The search starts at the part of the entry before its first name with a
+  wildcard: `apps/web/*`, `!apps/web` gives `apps/web/e2e`, and `libs/**`,
+  `!libs` gives `libs/core`. But if one entry of the list has a wildcard in its
+  first name, such as `*`, the search for all entries with a wildcard starts at
+  the root: `*`, `apps/web/*`, `!apps/web` does not give `apps/web/e2e`. An
+  entry without a wildcard, such as `apps/web/e2e`, needs no search.
+- An exclusion can also match the text of another entry and then removes this
+  entry, as in npm: `packages/**`, `!packages/*` gives nothing. It does not do
+  this if a later entry matches the exclusion.
+- In these cases, only npm lists the directory, and git-std releases it: `x/**`
+  gives `x` too, an entry can start with `/`, `!!x` is the same as `x`, `\` is
+  the same as `/`, an entry can end with `?/`, and `!x/*` does not exclude `x`
+  if the entry is `x/`.
+- In these cases, only yarn 4 lists the directory, and git-std releases it: an
+  entry with `.` as a name after the first one, such as `packages/./a`, and an
+  entry with a hidden name after `**`, such as `packages/**/.old`.
+- A member whose `package.json` has no `name` is not a package. npm uses the
+  name of its directory, but yarn 1 ignores it.
+- The bump stops with exit code `2` before it changes any file, and names the
+  entry, if git-std does not support its pattern: a group such as `@(a|b)`,
+  braces without a comma or in other braces, a class such as `[[:alpha:]]`, `..`
+  after a wildcard, an exclusion with `\` or with `/.` at its end, or a pattern
+  that is not valid. This also holds with `--dry-run` and `--stable`. List the
+  packages in `[[packages]]` then. The other commands do not use such an entry
+  and print no message.
+- If the list gives a package, step 3 is not used: a directory that no entry
+  matches, such as `libs/helper` with a `VERSION` file, is not released, and
+  there is no message. To release it, list all packages in `[[packages]]`.
+- If the list gives no package, a Deno workspace decides if it gives one. If
+  not, and the list matches packages that are all ignored or excluded by these
+  rules, as with `packages/*`, `!packages/a` and only `packages/a`, step 3 is
+  not used and the bump stops with "no packages found" and exit code `2`, also
+  with `--stable`. The message names `package.json`.
+- Otherwise, step 3 decides: if the list is empty, if it matches no directory
+  with a `package.json`, or if no member has a name. Step 3 does not give a
+  directory with a `package.json` that an exclusion of the list matches.
+- The name of an ignored or excluded directory is still a commit scope. A release
+  commit of an older version of git-std can contain it: `git std tag` accepts
+  this commit.
 
 **Patterns in a Deno workspace:** in the `workspace` list of the root
 `deno.json` or `deno.jsonc`, an entry with `*` or `?`, or with `!` at its start,
@@ -1020,13 +1084,7 @@ These manifests do not cause this stop:
 - a manifest in the root that step 2 does not read;
 - the `package.json` of a Deno member, because it does not give the name. But a
   bump that writes the version in it stops (section 2.3);
-- a `package.json` that an entry of `workspaces` matches, if it is outside of
-  the root, or if npm ignores it: below `node_modules`, in a directory with a
-  hidden name that a wildcard matched, or in a directory that an entry with `!`
-  excludes, at any position in the list. If it is not valid, it is left out
-  without a message. An entry with `!` that has `(`, `[`, `{`, `\` or `..`, or
-  that is not a valid pattern, such as `!a**`, counts here as one that excludes
-  each directory.
+- a `package.json` in a directory that is not a member of the npm workspace.
 
 A Cargo member whose `Cargo.toml` is not valid TOML is not discovered, but it
 stops a bump of the root, except if the parser can still read `publish = false`

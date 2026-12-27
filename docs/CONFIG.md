@@ -274,6 +274,19 @@ version. To give it a package version too, list it with
 `path = "."`, together with all other packages: this list
 replaces the discovery.
 
+From `workspaces` in a `package.json`, the packages are the
+members that both npm and yarn 4 list: a directory that an
+entry such as `!packages/old` matches, a directory that
+`packages/**` finds only below it, a hidden directory that
+only a wildcard matches, and everything below `node_modules`
+are not released. To release such a directory, list all
+packages here. If an entry has a pattern that git-std does
+not support, such as `!packages/@(a|b)`, the bump stops with
+exit code `2` and names the entry. It also stops, with "no
+packages found", if none of the packages that the list
+matches is left: the subdirectories are not searched for
+version files in this case.
+
 In the `workspace` list of a `deno.json`, the patterns `*`,
 `?` and `**` and exclusions such as `!packages/old` select
 the packages. A directory with only a `package.json` is a
