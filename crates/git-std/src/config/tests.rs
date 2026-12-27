@@ -215,7 +215,12 @@ fn scheme_of_versioning_stops_only_with_stop() {
 
     let other = format!("{content}tag_prefx = \"rel-\"\n");
     let except_scheme = UnknownKeys::StopExceptSchemeOfVersioning;
-    assert!(super::load::parse(&other, except_scheme).is_err());
+    let Err(all) = super::load::parse(&other, except_scheme) else {
+        panic!("another unknown key stops the command");
+    };
+    // Every problem, also the key that alone does not stop the command.
+    let other_key = strict("[versioning]\ntag_prefx = 1").unwrap_err();
+    assert_eq!(all, format!("{problems}; {other_key}"));
     assert!(super::load::parse(&other, UnknownKeys::Report).is_ok());
 }
 

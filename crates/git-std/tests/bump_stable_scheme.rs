@@ -4,10 +4,17 @@ use std::path::Path;
 
 use assert_cmd::Command;
 
+/// Make Git ignore the configuration of the user and of the system.
+const NO_USER_CONFIG: [(&str, &str); 2] = [
+    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+    ("GIT_CONFIG_NOSYSTEM", "1"),
+];
+
 fn git(dir: &Path, args: &[&str]) -> String {
     let output = std::process::Command::new("git")
         .current_dir(dir)
         .args(args)
+        .envs(NO_USER_CONFIG)
         .output()
         .unwrap();
     assert!(output.status.success(), "git {args:?} failed");
@@ -34,6 +41,9 @@ fn repository(config: Option<&str>) -> tempfile::TempDir {
 
 fn bump(dir: &Path, args: &[&str]) -> assert_cmd::assert::Assert {
     let mut command = Command::cargo_bin("git-std").unwrap();
+    command
+        .envs(NO_USER_CONFIG)
+        .env_remove("GIT_STD_SKIP_HOOKS");
     command.arg("bump").args(args).current_dir(dir).assert()
 }
 

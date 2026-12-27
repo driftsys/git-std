@@ -77,6 +77,26 @@ fn a_type_problem_gives_the_expected_and_the_found_type() {
         problems_of("version_files = [1]"),
         ["version_files[1] must be a table, found an integer"]
     );
+    assert_eq!(
+        problems_of("versioning = 1"),
+        ["versioning must be a table, found an integer"]
+    );
+    assert_eq!(
+        problems_of("packages = 1"),
+        ["packages must be a list of tables, found an integer"]
+    );
+    for (value, found) in [
+        ("1.5", "a float"),
+        ("1979-05-27", "a date or time"),
+        ("[]", "a list"),
+        ("{}", "a table"),
+        ("true", "a boolean"),
+    ] {
+        assert_eq!(
+            problems_of(&format!("release_branch = {value}")),
+            [format!("release_branch must be a string, found {found}")]
+        );
+    }
 }
 
 #[test]
@@ -243,6 +263,16 @@ fn the_calver_format_is_checked_only_with_the_scheme_calver_at_the_root() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].starts_with("versioning.calver_format \"YYYY.INVALID\""));
     assert!(problems_of(versioning).is_empty());
+
+    // The problem of the format comes after the other problems of the file.
+    let content = format!("scheme = \"calver\"\n{versioning}[changelog]\ntitle = 1\n");
+    let found = problems_of(&content);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].starts_with("changelog.title "), "{found:?}");
+    assert!(
+        found[1].starts_with("versioning.calver_format "),
+        "{found:?}"
+    );
 
     let escape = "scheme = \"calver\"\n[versioning]\ncalver_format = \"YYYY.\\u001b[31m\"\n";
     let found = problems_of(escape);

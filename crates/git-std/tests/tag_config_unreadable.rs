@@ -95,6 +95,8 @@ fn tag_accepts_the_scheme_key_of_versioning_with_a_warning() {
     ] {
         assert!(message.contains(part), "{part}: {message}");
     }
+    // The file is used, so the note does not have the words of a refusal.
+    assert!(!message.contains("invalid"), "{message}");
 
     let output = tag(root.path(), &["HEAD"]);
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
@@ -109,6 +111,8 @@ fn tag_refuses_another_unknown_key_of_versioning() {
     let config = b"[versioning]\nscheme = \"patch\"\ntag_prefx = \"rel-\"\n";
     let root = release_with(|root| add_file(root, ".git-std.toml", config));
     assert_refused(root.path(), "unknown key versioning.tag_prefx");
+    // The refusal lists every problem, also the key that alone does not stop.
+    assert_refused(root.path(), "versioning.scheme has no effect");
 }
 
 #[test]

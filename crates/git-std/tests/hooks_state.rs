@@ -204,19 +204,18 @@ mod unix {
         let shim = shim("pre-commit");
         let call = "#!/bin/sh\ngit std hook run pre-commit -- \"$@\"\n";
         let name = "#!/bin/sh\ngit std hook run \"$(basename \"$0\")\" -- \"$@\"\n";
-        for (case, text, mode, expected) in [
-            ("shim", shim.as_str(), 0o755, true),
-            ("shim without permission", &shim, 0o644, false),
-            ("outdated shim", &outdated_shim("pre-commit"), 0o755, false),
-            ("script", SCRIPT, 0o755, false),
-            ("script with the call", call, 0o755, true),
-            ("script that reads the name", name, 0o755, true),
-            (
-                "script with the call, without permission",
-                call,
-                0o644,
-                false,
-            ),
+        // The label of the file, and of a link to it: a link is a custom script.
+        const NOT_EXECUTABLE: (&str, &str) = ("not executable", "not executable");
+        const CUSTOM: (&str, &str) = ("custom script", "custom script");
+        let outdated = outdated_shim("pre-commit");
+        for (text, mode, expected, labels) in [
+            (shim.as_str(), 0o755, true, ("enabled", "custom script")),
+            (&shim, 0o644, false, NOT_EXECUTABLE),
+            (&outdated, 0o755, false, ("outdated shim", NO_CALL)),
+            (SCRIPT, 0o755, false, (NO_CALL, NO_CALL)),
+            (call, 0o755, true, CUSTOM),
+            (name, 0o755, true, CUSTOM),
+            (call, 0o644, false, NOT_EXECUTABLE),
         ] {
             for is_link in [false, true] {
                 let repo = healthy();
@@ -227,14 +226,35 @@ mod unix {
                 if is_link {
                     symlink("../shared", root.join(".githooks/pre-commit")).unwrap();
                 }
-                let (label, enabled) = state(root, "pre-commit");
-                assert_eq!(enabled, expected, "{case}, link {is_link}: {label}");
-                assert_eq!(runs(root), expected, "{case}, link {is_link}: {label}");
+                let case = format!("{text:?}, mode {mode:o}, link {is_link}");
+                let label = if is_link { labels.1 } else { labels.0 };
+                let expected_state = (label.to_owned(), expected);
+                assert_eq!(state(root, "pre-commit"), expected_state, "{case}");
+                assert_eq!(runs(root), expected, "{case}");
                 if expected {
                     assert_no_hint(root);
                 }
             }
         }
+    }
+
+    /// The label names the line ends, and `doctor` reports both causes.
+    #[test]
+    fn windows_line_ends_and_no_permission_are_both_reported() {
+        let repo = healthy();
+        let root = repo.path();
+        let text = shim("pre-commit").replace('\n', "\r\n");
+        write_hook(root, "pre-commit", &text);
+        write(root, ".githooks/pre-commit.hooks", "! true\n");
+        set_mode(&root.join(".githooks/pre-commit"), 0o644);
+
+        assert_eq!(state(root, "pre-commit"), (WINDOWS.to_owned(), false));
+        let found = hints(root);
+        assert_eq!(found.len(), 2, "{found:#?}");
+        let permission = ".githooks/pre-commit is not executable";
+        assert!(found[0].contains(permission), "{found:#?}");
+        let line_ends = ".githooks/pre-commit has Windows line ends";
+        assert!(found[1].contains(line_ends), "{found:#?}");
     }
 
     /// Git cannot start a file with a carriage return at the end of its `#!` line.
@@ -374,12 +394,17 @@ mod unix {
     fn a_script_can_have_another_encoding() {
         let repo = healthy();
         let root = repo.path();
-        let text = b"#!/bin/sh\n# caf\xe9\ngit std hook run pre-commit -- \"$@\"\n";
-        write_hook(root, "pre-commit", "");
-        std::fs::write(root.join(".githooks/pre-commit"), text).unwrap();
-        let expected = ("custom script".to_owned(), true);
-        assert_eq!(state(root, "pre-commit"), expected);
-        assert!(runs(root));
+        let script: &[u8] = b"#!/bin/sh\n# caf\xe9\ngit std hook run pre-commit -- \"$@\"\n";
+        // The lines of a shim: git-std does not change a file that is not UTF-8.
+        let shim = b"#!/bin/bash\n# caf\xe9\nexec git std hook run pre-commit -- \"$@\"\n";
+        for text in [script, shim] {
+            write_hook(root, "pre-commit", "");
+            std::fs::write(root.join(".githooks/pre-commit"), text).unwrap();
+            let expected = ("custom script".to_owned(), true);
+            assert_eq!(state(root, "pre-commit"), expected);
+            assert!(runs(root));
+            std::fs::remove_file(root.join("ran")).unwrap();
+        }
     }
 
     /// The hook would fail as soon as it has the permission.

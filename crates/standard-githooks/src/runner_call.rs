@@ -99,6 +99,10 @@ mod tests {
             ("git std hook run \\\r\n  pre-commit\r\n", true),
             ("git -C . std hook run pre-commit", true),
             ("/usr/bin/git std hook run pre-commit", true),
+            // The first word that ends with `git` counts, not a later one.
+            ("git std hook run pre-commit && git status", true),
+            // A word that contains `git-std`, here with a closing quote.
+            ("\"$HOME/bin/git-std\" hook run pre-commit", true),
             ("./bin/git-std --color never hook run pre-commit", true),
             (
                 "git std hook run commit-msg; git std hook run pre-commit",

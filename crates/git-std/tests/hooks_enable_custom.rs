@@ -97,11 +97,16 @@ mod unix {
 
     #[test]
     fn enable_adds_the_execute_permission() {
-        for name in ["pre-commit", "pre-commit.off"] {
+        // The new mode is 755, whatever the other bits were.
+        for (name, mode) in [
+            ("pre-commit", 0o644),
+            ("pre-commit.off", 0o644),
+            ("pre-commit", 0o600),
+        ] {
             let repo = healthy();
             let root = repo.path();
             write_hook(root, name, &shim("pre-commit"));
-            set_mode(&root.join(".githooks").join(name), 0o644);
+            set_mode(&root.join(".githooks").join(name), mode);
 
             let (code, _, error) = std_in(root, &["hook", "enable", "pre-commit"]);
 
@@ -131,6 +136,27 @@ mod unix {
         assert!(!root.join(".githooks/pre-commit").exists());
         let text = read(root, ".githooks/pre-commit.off");
         assert_eq!(text, outdated_shim("pre-commit"));
+    }
+
+    /// Without the permission to change the name, the hook stays enabled.
+    #[test]
+    fn disable_reports_a_name_that_it_cannot_change() {
+        let repo = healthy();
+        let root = repo.path();
+        write_hook(root, "pre-commit", &shim("pre-commit"));
+        let hooks = root.join(".githooks");
+        set_mode(&hooks, 0o555);
+        if std::fs::write(hooks.join("probe"), "").is_ok() {
+            return; // This user, for example root, can write in each directory.
+        }
+
+        let (code, _, error) = std_in(root, &["hook", "disable", "pre-commit"]);
+
+        set_mode(&hooks, 0o755);
+        assert_eq!(code, 1, "{error}");
+        assert!(error.contains("cannot disable pre-commit: "), "{error}");
+        assert!(!error.contains("pre-commit disabled"), "{error}");
+        assert_eq!(read(root, ".githooks/pre-commit"), shim("pre-commit"));
     }
 
     const STATES: [&str; 8] = [

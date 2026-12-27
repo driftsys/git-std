@@ -207,7 +207,9 @@ fn doctor_reports_the_key_and_shows_the_values_of_the_file() {
         .lines()
         .find(|l| l.contains("hint:") && l.contains("tag_prefx"))
         .unwrap_or_else(|| panic!("no hint names the key: {stderr}"));
-    assert!(hint.contains(".git-std.toml"), "{hint}");
+    // The text of the warning: the values of the file apply, so it is not "invalid".
+    let warning = "hint: .git-std.toml: unknown key tag_prefx (";
+    assert!(hint.contains(warning), "{hint}");
     assert!(!stderr.contains("warning:"), "{stderr}");
 
     let output = git_std(dir.path(), &["doctor", "--format", "json"]);

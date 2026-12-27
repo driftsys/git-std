@@ -163,8 +163,10 @@ mod unix {
         let repo = healthy();
         let root = repo.path();
         let hooks = ["pre-commit", "commit-msg", "pre-push"];
-        for (hook, mode) in hooks.into_iter().zip([0o755, 0o644, 0o755]) {
-            write(root, &format!(".githooks/{hook}.hooks"), "! true\n");
+        // Without commands too: the hook fails.
+        let commands = ["", "! true\n", "! true\n"];
+        for ((hook, mode), commands) in hooks.into_iter().zip([0o755, 0o644, 0o755]).zip(commands) {
+            write(root, &format!(".githooks/{hook}.hooks"), commands);
             write_hook(root, hook, &outdated_shim(hook));
             set_mode(&root.join(".githooks").join(hook), mode);
         }

@@ -193,6 +193,12 @@ mod unix {
         init(repo.path());
         let policy = repo.path().join(".githooks/pre-push.hooks");
         let before = std::fs::read(&policy).expect("policy");
+        // A shim that the command would repair if Git LFS were there.
+        let shim = repo.path().join(".githooks/pre-push.off");
+        let with_windows_line_ends = std::fs::read_to_string(&shim)
+            .expect("shim")
+            .replace('\n', "\r\n");
+        std::fs::write(&shim, &with_windows_line_ends).expect("shim");
         let path = fake_lfs(repo.path(), "#!/bin/sh\nexit 1\n");
 
         let output = Command::cargo_bin("git-std")
@@ -206,6 +212,8 @@ mod unix {
         assert!(String::from_utf8_lossy(&output.stderr).contains("git-lfs is required"));
         assert_eq!(std::fs::read(policy).expect("policy"), before);
         assert!(!repo.path().join(".githooks/pre-push").exists());
+        let after = std::fs::read_to_string(&shim).expect("shim");
+        assert_eq!(after, with_windows_line_ends);
     }
 
     #[test]
@@ -429,6 +437,7 @@ mod unix {
                 .args(["hook", "run", "pre-push", "--", "origin", "url"])
                 .env("GIT_CONFIG_GLOBAL", "/dev/null")
                 .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env_remove("GIT_STD_SKIP_HOOKS")
                 .env("PATH", format!("{}:{path}", bin.display()))
                 .current_dir(repo.path())
                 .output()
