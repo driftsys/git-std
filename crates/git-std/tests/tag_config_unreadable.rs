@@ -31,6 +31,7 @@ fn assert_refused(root: &Path, cause: &str) {
         message.contains(".git-std.toml") && message.contains(cause),
         "{cause}: {message}"
     );
+    assert!(message.contains("in the release commit,"), "{message}");
     assert_eq!(git(root, &["tag"]), "");
 }
 
@@ -142,4 +143,20 @@ fn tag_does_not_read_the_file_of_the_work_tree() {
     std::fs::write(root.path().join(".git-std.toml"), "[[broken\n").unwrap();
     ok(tag(root.path(), &["HEAD"]));
     assert_eq!(git(root.path(), &["tag"]), "v1.0.0");
+}
+
+/// git-std 0.13.0 and older versions warned about such a format and used `YYYY.MM.PATCH`.
+#[test]
+fn tag_refuses_a_calver_format_that_cannot_be_used() {
+    let config = "scheme = \"calver\"\n[versioning]\ncalver_format = \"YYYY.MM.DD\"\n";
+    let root = repo(config, "2026.12.0\n", "chore(release): 2026.12.0");
+
+    let output = tag(root.path(), &["HEAD", "--dry-run"]);
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    let cause = "in the release commit, invalid .git-std.toml: \
+                 versioning.calver_format \"YYYY.MM.DD\" cannot be used";
+    assert!(stderr.contains(cause), "{stderr}");
+    assert_eq!(git(root.path(), &["tag"]), "");
 }

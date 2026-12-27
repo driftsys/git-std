@@ -168,13 +168,16 @@ fn read_config(tree: &Tree) -> Result<String> {
     require(
         entry.is_none_or(|(mode, _)| is_regular(mode))
             && tree.below(".git-std.toml").next().is_none(),
-        ".git-std.toml must be a regular file",
+        "in the release commit, .git-std.toml must be a regular file",
     )?;
     let Some(&(_, blob)) = entry else {
         return Ok(String::new());
     };
-    String::from_utf8(git::bytes(tree.root, &["cat-file", "blob", blob])?)
-        .map_err(|e| refuse(format!("cannot read .git-std.toml: not valid UTF-8: {e}")))
+    String::from_utf8(git::bytes(tree.root, &["cat-file", "blob", blob])?).map_err(|e| {
+        refuse(format!(
+            "in the release commit, cannot read .git-std.toml: not valid UTF-8: {e}"
+        ))
+    })
 }
 
 /// The content of the object `blob` for the file `path`, which is no LFS pointer.
