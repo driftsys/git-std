@@ -36,7 +36,7 @@ pub fn write_shims(
             };
             ui::warning(&format!(
                 "{scripts} {reason}: the {hook_name} hook stays as it is \
-                 (to use the shim, delete {scripts} and run 'git std init' again)"
+                 (to use the shim, rename or delete {scripts} and run 'git std init' again)"
             ));
             continue;
         }

@@ -65,7 +65,13 @@ pub fn enable(hook_name: &str) -> i32 {
             return 1;
         }
         if off.is_custom() {
-            return refuse("enable", hook_name, &off_name);
+            // Only the user can decide that this script is the hook.
+            ui::error(&format!(
+                "cannot enable {hook_name}: .githooks/{off_name} is not a git-std shim \
+                 \u{2014} 'git std hook enable' changes only shims; to use it as the hook, \
+                 rename it to .githooks/{hook_name}"
+            ));
+            return 1;
         }
     }
 

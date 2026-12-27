@@ -476,13 +476,14 @@ bottom. When LFS rules are declared, doctor checks for an active managed LFS
 pre-push entry. It reports custom pre-push wrappers as unverified. It also
 reports a `.git-std.toml` or `.hooks` file that it cannot read, a
 `.git-std.toml` with a value that it cannot use or with a key that it does not
-know, and a deleted `.hooks` file whose shim is active. It reports a hook that
-has commands but was never installed, a hook file without execute permission or
-with Windows line ends, an outdated shim, and your own hook script without a
-call of git-std if its `.hooks` file has commands. It searches the
-`.gitattributes` files only until the first LFS rule, so it does not report
-every one that it cannot read. If `.githooks/` exists and `core.hooksPath` does
-not name it, the hint names `git std bootstrap`.
+know, and a deleted `.hooks` file whose active hook file is a shim or your own
+script with a call of git-std. It reports a hook that has commands but was never
+installed, a hook file without execute permission or with Windows line ends, an
+outdated shim, and your own hook script without a call of git-std if its
+`.hooks` file has commands. It searches the `.gitattributes` files only until
+the first LFS rule, so it does not report every one that it cannot read. If
+`.githooks/` exists and `core.hooksPath` does not name it, the hint names `git
+std bootstrap`.
 
 ```bash
 git std doctor              # show all sections, exit 0 (no problems) or 1

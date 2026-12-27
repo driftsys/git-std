@@ -52,6 +52,10 @@ fn a_disabled_script_stays() {
     let root = repo.path();
     write_hook(root, "pre-push.off", SCRIPT);
     assert_refused(root, "enable", "pre-push", "pre-push.off");
+    // The script can be the hook, but only the user can decide that.
+    let (_, _, error) = std_in(root, &["hook", "enable", "pre-push"]);
+    let remedy = "to use it as the hook, rename it to .githooks/pre-push";
+    assert!(error.contains(remedy), "{error}");
     let (code, _, error) = std_in(root, &["hook", "disable", "pre-push"]);
     assert_eq!(code, 0, "{error}");
     assert!(error.contains("pre-push is already disabled"), "{error}");
