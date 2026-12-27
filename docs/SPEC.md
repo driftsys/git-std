@@ -2009,11 +2009,15 @@ git-std reads only the text of a custom script. The script has a call of git-std
 if one of its lines has these words in this order. Comment lines do not count,
 and a line that ends with a backslash continues on the next line.
 
-1. A word that contains `git-std`, or a word that ends with `git` and later the
-   word `std`.
-2. Later the word `hook`, and directly after it the word `run`.
-3. Directly after `run`, the full name of the hook, also in quotes, or a word
-   with `$` or a backtick, for example `"$(basename "$0")"`.
+1. A word that contains `git-std`, or a word that ends with `git` (closing
+   quotes, `)`, `}` and backticks at its end do not count, as in
+   `"$(command -v git)"`) and later the word `std`.
+2. Later the word `hook`, and after it the word `run`. Only the options
+   `--color` and `--format`, each with its value as the next word or after `=`,
+   can stand between them.
+3. After `run`, with only these options between, the full name of the hook, also
+   in quotes, or a word with `$` or a backtick, for example
+   `"$(basename "$0")"`.
 
 So `enabled` can be `true` although the commands do not run: the script does not
 reach the line, the call is only a part of a string or in a comment at the end

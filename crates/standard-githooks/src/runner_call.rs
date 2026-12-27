@@ -41,14 +41,40 @@ fn runner_calls(script: &str, hook_name: &str) -> Vec<String> {
 fn is_call(line: &str, hook_name: &str) -> bool {
     let words: Vec<&str> = line.split_whitespace().collect();
     let binary = words.iter().position(|word| word.contains("git-std"));
-    let git = words.iter().position(|word| word.ends_with("git"));
+    // As in `"$(command -v git)"`: closing quotes and brackets are not a part of the name.
+    let closing = ['"', '\'', ')', '}', '`'];
+    let git = words
+        .iter()
+        .position(|word| word.trim_end_matches(closing).ends_with("git"));
     let subcommand = git.and_then(|git| (git + 1..words.len()).find(|i| words[*i] == "std"));
     let Some(tool) = binary.into_iter().chain(subcommand).min() else {
         return false;
     };
-    words[tool + 1..]
-        .windows(3)
-        .any(|words| words[..2] == ["hook", "run"] && can_name(words[2], hook_name))
+    let after_tool = &words[tool + 1..];
+    let mut hooks = (0..after_tool.len()).filter(|i| after_tool[*i] == "hook");
+    hooks.any(|hook| {
+        let ["run", after_run @ ..] = without_options(&after_tool[hook + 1..]) else {
+            return false;
+        };
+        let name = without_options(after_run).first();
+        name.is_some_and(|name| can_name(name, hook_name))
+    })
+}
+
+/// `words` without the options of `hook run` at its start: `--color` and `--format`, each
+/// with its value as the next word or after `=`.
+fn without_options<'a, 'b>(mut words: &'b [&'a str]) -> &'b [&'a str] {
+    loop {
+        words = match words {
+            ["--color" | "--format", _value, rest @ ..] => rest,
+            [option, rest @ ..]
+                if option.starts_with("--color=") || option.starts_with("--format=") =>
+            {
+                rest
+            }
+            _ => return words,
+        };
+    }
 }
 
 /// Whether the shell word `word` is the name of the hook, or gets its value from a variable
@@ -116,6 +142,31 @@ mod tests {
             ("git std hook run\npre-commit", false),
             ("git std hook run -- pre-commit", false),
             ("\"$GIT_STD\" hook run pre-commit", false),
+            // Closing quotes and brackets at the end of the word `git` do not count.
+            ("\"/usr/bin/git\" std hook run pre-commit -- \"$@\"", true),
+            ("\"$(command -v git)\" std hook run pre-commit", true),
+            ("'git' std hook run pre-commit", true),
+            ("${GIT:-git} std hook run pre-commit", true),
+            ("`which git` std hook run pre-commit", true),
+            ("\"$GIT\" std hook run pre-commit", false),
+            // The options of `hook run`, each with its value.
+            ("git std hook run --format json pre-commit -- \"$@\"", true),
+            ("git std hook run --color never pre-commit", true),
+            ("git std hook run --color=never pre-commit", true),
+            ("git std hook --color never run pre-commit", true),
+            (
+                "git std hook --format=json run --color never pre-commit",
+                true,
+            ),
+            (
+                "git std hook run --format json \"$(basename \"$0\")\"",
+                true,
+            ),
+            ("git std hook run --format json commit-msg", false),
+            ("git std hook run --verbose pre-commit", false),
+            // The name is the value of the option.
+            ("git std hook run --color pre-commit", false),
+            ("git std hook run --format json", false),
             ("# git std hook run $hook", false),
             ("# comment \\\ngit std hook run pre-commit", true),
             ("true # git std hook run pre-commit", true),
