@@ -160,6 +160,10 @@ impl Workspace {
                 if has_name(".") || has_name("..") && !pattern.starts_with("..") {
                     continue;
                 }
+                // For `.*`, it gives the root as an empty path.
+                if path.is_empty() && !pattern.is_empty() {
+                    continue;
+                }
                 let is_member = !is_removed
                     && !has_name("node_modules")
                     && is_match(pattern, &path, MEMBER)

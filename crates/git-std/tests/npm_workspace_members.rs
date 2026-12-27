@@ -428,3 +428,31 @@ fn the_tags_of_an_older_release_with_an_excluded_directory_are_accepted() {
     let tags = git(repo.path(), &["tag", "--points-at", "HEAD"]);
     assert_eq!(tags, "@s/a@2.0.0\nold@3.0.0\n");
 }
+
+/// `.*` also matches `.`, but only an entry such as `.` names the root.
+#[test]
+fn a_pattern_for_hidden_names_does_not_give_the_root() {
+    let named = |name: &str| format!("{{\"name\": \"{name}\", \"version\": \"1.0.0\"}}");
+    for (entries, is_root_member) in [
+        (r#"["packages/*", ".*"]"#, false),
+        (r#"["packages/*", "./.*/"]"#, false),
+        (r#"["{.*,packages/*}"]"#, false),
+        (r#"[".", "packages/*", ".*"]"#, true),
+    ] {
+        let root =
+            format!("{{\"name\": \"base\", \"version\": \"1.0.0\", \"workspaces\": {entries}}}");
+        let repo = repository_without_tag_of_a(&[
+            MONOREPO,
+            ("package.json", &root),
+            ("packages/a/package.json", &named("@s/a")),
+            (".storybook/package.json", &named("book")),
+        ]);
+        let path = repo.path();
+        let lint = std_command(path, &["lint", "--strict", "fix(base): change"]);
+        assert_eq!(lint.status.success(), is_root_member, "{entries}: {lint:?}");
+        succeeds(path, &["bump", "--no-tag"]);
+        succeeds(path, &["tag", "HEAD"]);
+        let tags = git(path, &["tag", "--points-at", "HEAD"]);
+        assert_eq!(tags, "@s/a@1.1.0\nbook@1.1.0\nv1.1.0\n", "{entries}");
+    }
+}
