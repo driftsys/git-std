@@ -46,10 +46,15 @@ fn a_package_with_tags_of_its_directory_stops_the_bump() {
         for args in [
             &["bump", "--dry-run"][..],
             &["bump", "--package", "@s/web"],
+            &["bump", "--package", "@s/api"],
+            &["bump", "--package", "web"],
             &["bump", "--release-as", "minor", "--package", "@s/web"],
         ] {
             let output = std_command(path, args);
             assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+            let error = text(&output.stderr);
+            let expected = "in it: '@s/web' (tag 'web@1.4.2')";
+            assert!(error.contains(expected), "{args:?}: {error}");
         }
         let output = std_command(path, &["bump", "--format", "json"]);
         let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -71,14 +76,20 @@ fn packages_of_cargo_and_deno_stop_the_bump() {
             "[package]\nname = \"s-web\"\nversion = \"1.4.2\"\n",
         ),
     ];
-    let deno = [
-        ("deno.json", "{\"workspace\": [\"./libs/web\"]}"),
-        (
-            "libs/web/deno.json",
-            "{\"name\": \"s-web\", \"version\": \"1.4.2\"}",
-        ),
+    let entries = [
+        "./libs/web",
+        "libs/web/",
+        "./libs/web/",
+        "libs/web/.",
+        "libs/web//",
+        "libs//web",
     ];
-    for files in [cargo, deno] {
+    let lists = entries.map(|entry| format!("{{\"workspace\": [\"{entry}\"]}}"));
+    let web = manifest("s-web", "1.4.2");
+    let deno = lists
+        .iter()
+        .map(|list| [("deno.json", &**list), ("libs/web/deno.json", &*web)]);
+    for files in [cargo].into_iter().chain(deno) {
         let repo = repository(&[&files[..], &[(".git-std.toml", MONOREPO)]].concat());
         let path = repo.path();
         git(path, &["tag", "web@1.4.2", "v1.0.0"]);
@@ -146,6 +157,16 @@ fn a_tag_of_another_package_on_the_same_commit_does_not_count() {
     commit(repo.path(), "packages/web/new", "fix(web): change");
     assert_stops(repo.path(), web, &[command]);
     assert_eq!(planned_after_commands(repo.path()), ["@s/web 1.4.3 (1)"]);
+
+    // The other package has the same version.
+    let files = [
+        ("packages/web/package.json", &*manifest("@s/web", "1.4.2")),
+        ("packages/api/package.json", &*manifest("@s/api", "1.4.2")),
+    ];
+    let repo = npm(MONOREPO, LIST, &files, &["web@1.4.2", "@s/api@1.4.2"]);
+    commit(repo.path(), "packages/web/new", "fix(web): change");
+    assert_stops(repo.path(), web, &[command]);
+    assert_eq!(planned_after_commands(repo.path()), ["@s/web 1.4.3 (1)"]);
 }
 
 /// An older version of git-std released the package once more under the old name.
@@ -167,6 +188,8 @@ fn a_later_release_with_the_old_name_stops_the_bump() {
         let patch = manifest("@s/web", "1.4.3");
         commit_text(path, "packages/web/package.json", &patch, "chore: release");
         git(path, &["tag", "web@1.4.3"]);
+        // A release of another package, with the same version.
+        git(path, &["tag", "@s/api@1.4.3"]);
         commit(path, "packages/web/next", "fix(web): next");
         let command = ("@s/web@1.4.3", "web@1.4.3");
         assert_stops(path, "'@s/web' (tag 'web@1.4.3')", &[command]);

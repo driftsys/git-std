@@ -276,6 +276,27 @@ pub(super) fn plan_monorepo_bump(
         );
     }
 
+    let head_oid = match git::head_oid(dir) {
+        Ok(oid) => oid,
+        Err(e) => {
+            return git_failure(opts, format!("cannot resolve HEAD: {e}"));
+        }
+    };
+
+    let tag_template = &config.versioning.tag_template;
+
+    // Collect all tags once to avoid O(n) git subprocess calls.
+    let all_tags = match package_release_tags(&workdir, config, &all_packages) {
+        Ok(tags) => tags,
+        Err(e) => {
+            return git_failure(opts, format!("cannot read tags: {e}"));
+        }
+    };
+
+    if let Err(code) = refuse_renamed_packages(opts, &workdir, config, &all_packages) {
+        return code;
+    }
+
     let packages: Vec<&PackageConfig> = if packages_filter.is_empty() {
         all_packages.iter().collect()
     } else {
@@ -296,27 +317,6 @@ pub(super) fn plan_monorepo_bump(
 
     if let Some(reason) = refused_level(config, opts, &packages) {
         return machine_or_human_error(opts, "GITSTD-INVALID-ARGUMENT", reason, 2);
-    }
-
-    let head_oid = match git::head_oid(dir) {
-        Ok(oid) => oid,
-        Err(e) => {
-            return git_failure(opts, format!("cannot resolve HEAD: {e}"));
-        }
-    };
-
-    let tag_template = &config.versioning.tag_template;
-
-    // Collect all tags once to avoid O(n) git subprocess calls.
-    let all_tags = match package_release_tags(&workdir, config, &all_packages) {
-        Ok(tags) => tags,
-        Err(e) => {
-            return git_failure(opts, format!("cannot read tags: {e}"));
-        }
-    };
-
-    if let Err(code) = refuse_renamed_packages(opts, &workdir, config, &all_packages) {
-        return code;
     }
 
     // A level applies only to a package that has a release.

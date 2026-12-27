@@ -151,7 +151,10 @@ fn has_version(
 
 /// Whether `commit` has the directory of `package`.
 fn has_directory(workdir: &Path, commit: &str, package: &PackageConfig) -> Result<bool, GitError> {
-    let path = package.path.replace(std::path::MAIN_SEPARATOR, "/");
+    // For a path with `/` at its end, Git gives the directories below it.
+    let names = Path::new(&package.path).components();
+    let names: Vec<_> = names.filter_map(|name| name.as_os_str().to_str()).collect();
+    let path = names.join("/");
     let args = [
         "ls-tree",
         "-d",
