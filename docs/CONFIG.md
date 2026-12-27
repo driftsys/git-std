@@ -366,6 +366,14 @@ tag, for example:
 git tag @s/web@1.4.2 d38e6d1dfe21c0f0ca1e235ddf6c79fe70eb8d89
 ```
 
+The name of the directory is then still a commit scope only
+for a package in `crates/`, `packages/` or `modules/`. For
+another directory, `scopes = ["web"]` keeps this scope.
+
+`git std changelog` does not stop: until the tag is added,
+`--package` and `--full` list all commits of the package as
+unreleased.
+
 If an entry is repeated with the same name and path, only
 the first one counts.
 

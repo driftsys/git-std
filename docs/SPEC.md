@@ -1021,12 +1021,17 @@ compared with npm 11.17.0 and yarn 4.19.0:
   that is not valid. This also holds with `--dry-run` and `--stable`. List the
   packages in `[[packages]]` then. The other commands do not use such an entry
   and print no message.
+- `git std tag` refuses the release commit with "unsafe release source path" if
+  an entry that is not an exclusion has a `\` or the name `..`, such as
+  `packages\*` or `x/../packages/*`, although the bump accepts this entry.
 - If the list gives a package, step 3 is not used: a directory that no entry
   matches, such as `libs/helper` with a `VERSION` file, is not released, and
   there is no message. To release it, list all packages in `[[packages]]`.
 - If the list gives a package, the `workspace` list of a `deno.json` or
   `deno.jsonc` in the root is not used either. Deno uses both lists. To release
-  the members of both, list all packages in `[[packages]]`.
+  the members of both, list all packages in `[[packages]]`. A member with one
+  name in its `package.json` and another one in its `deno.json` has the name in
+  the `package.json`.
 - If the list gives no package, a Deno workspace decides if it gives one. If
   not, and the list matches packages that are all ignored or excluded by these
   rules, as with `packages/*`, `!packages/a` and only `packages/a`, step 3 is
@@ -1035,10 +1040,11 @@ compared with npm 11.17.0 and yarn 4.19.0:
 - Otherwise, step 3 decides: if the list is empty, if it matches no directory
   with a `package.json`, or if no member has a name. Step 3 does not give a
   directory with a `package.json` that an exclusion of the list matches.
-- The name of an ignored or excluded directory is still a commit scope, and also
-  the name of a directory below an excluded one that only a search through it
-  finds. A release commit of an older version of git-std can contain these
-  names: `git std tag` accepts this commit.
+- The name in the `package.json` of an ignored or excluded directory is still a
+  commit scope, and also the one of a directory below an excluded one that only
+  a search through it finds. A release commit of an older version of git-std can
+  contain these names: `git std tag` accepts this commit. If the `package.json`
+  has no name, `git std tag` refuses the name of the directory.
 
 **Patterns in a Deno workspace:** in the `workspace` list of the root
 `deno.json` or `deno.jsonc`, an entry with `*` or `?`, or with `!` at its start,
@@ -1115,8 +1121,12 @@ Of two `[[packages]]` entries with the same name and the same directory, only
 the first counts. If the names are different, both packages are released: both
 releases write the same files, and each one gets its own tag and changelog
 section. A package can have the name of the root, because the tags of the root
-do not have its name. Other commands do not stop. For two packages with the same
-name, `git std changelog --package` uses the first one.
+do not have its name.
+
+The other commands do not have these stops. For two packages with the same name,
+`git std changelog --package` uses the first one. `git std tag` refuses a
+release commit that contains the same name twice, or in which two packages would
+get the same tag.
 
 A discovered package can get another name, for example `@s/web` in its
 `package.json` in place of the name `web` of its directory. The bump then does
@@ -1140,7 +1150,9 @@ selected, or if no package has the given name. There is no stop:
 - if `tag_template` with the name of the directory gives
   `versioning.tag_prefix`, because these are the tags of the root;
 - with `--stable`, which does not use the tags of the packages;
-- in `git std version` and `git std changelog --package`.
+- in `git std version` and `git std changelog`. Until the tag is added,
+  `git std changelog --package` and `git std changelog --full` list all commits
+  of the package as unreleased, and `--full -w` writes them to its changelog.
 
 To continue from the last release, add a tag with the name of the package to the
 commit of the tag, and push this tag by its name. The message shows the command
@@ -1160,11 +1172,21 @@ tags does not stop the bump, and there is no command for one without. A package
 that was in the repository at that time and has no release yet still stops the
 bump. List all packages in `[[packages]]` in this case. The bump does not find
 the old tags, and does not stop, if a renamed package is now in another
-directory.
+directory, or if the old name is not the name of its directory. An example is a
+package with the tags of the name in its `deno.json` that now has the name in
+its `package.json`. In these cases, add a tag with the new name to the commit of
+the last release before the bump.
 
 `git std tag` refuses a release commit of an older version of git-std that
 contains a name that no package has any more, such as `web` in this example,
-with "unknown release package".
+with "unknown release package", and creates no tag. Tag such a commit before the
+update, or create its tags with `git tag`. If the tag of the package has the new
+name, the next bump continues from it. If it has the old name, the next bump
+stops and shows the command for the missing tag.
+
+The old name is still a commit scope only if it is the name of a directory in
+`crates/`, `packages/` or `modules/`. For a package in another directory,
+`scopes = ["web"]` keeps the old scope.
 
 **Per-package bump algorithm:**
 
