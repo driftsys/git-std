@@ -47,7 +47,7 @@ fn doctor_names_the_comment_for_a_call_that_the_text_does_not_show() {
     assert_eq!(found.len(), 1, "{found:#?}");
     for part in [
         "its text has no call of 'git std hook run pre-commit'",
-        "add the comment '# git std hook run pre-commit' at the end of that line",
+        "add the comment '# git std hook run pre-commit' at the end of the line that starts them",
     ] {
         assert!(found[0].contains(part), "{part}: {found:#?}");
     }

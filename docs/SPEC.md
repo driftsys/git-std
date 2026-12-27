@@ -2287,11 +2287,11 @@ hook file. `git std doctor` also reports a `.git-std.toml` or `.hooks` file that
 it cannot read, and a `.git-std.toml` with a value that cannot be used or with
 an unknown key (section 3.1). A missing `.hooks` file is reported if it is a
 broken link, or if the active file of the hook is a shim with the current
-command or a custom script with a call of git-std (section 2.5.3). This applies
-to the git hooks only, not to a file with the name of the bootstrap hook or of a
-bump hook. The text test accepts a name from a variable, so a script that runs
-the commands of another hook is reported too. An empty `.hooks` file removes the
-hint.
+command or a custom script with a call of git-std (section 2.5.3). The
+condition on the active file applies to the git hooks only, not to a file with
+the name of the bootstrap hook or of a bump hook. The text test accepts a name
+from a variable, so a script that runs the commands of another hook is reported
+too. An empty `.hooks` file removes the hint.
 
 `git std doctor` reports these hook files too:
 
@@ -2660,6 +2660,8 @@ scheme `calver` and a `calver_format` that is not valid: that version printed a
 warning and used the format `YYYY.MM.PATCH`. The file of a commit cannot be
 corrected. Create the tag of such a commit with `git tag -a <tag> <commit>`, or
 correct the format and make the release commit again with `git std bump`.
+Before that bump, remove the section of that version from `CHANGELOG.md`, or the
+file gets a second section for the version.
 
 Make `.git-std.toml` a regular file. In a clone with `core.symlinks=false`, Git
 writes a tracked link as a text file that holds the path of the target. That
@@ -2667,24 +2669,24 @@ text is not valid TOML, so the commands stop.
 
 **Defaults when `.git-std.toml` is absent:**
 
-| Field                       | Default                                                                                       |
-| --------------------------- | --------------------------------------------------------------------------------------------- |
-| `scheme`                    | `semver`                                                                                      |
-| `types`                     | `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `chore`, `ci`, `build`, `revert`  |
-| `scopes`                    | None (no scope validation)                                                                    |
-| `default_scope`             | `"root"` (meta-scope suggested for root-only or cross-cutting commits when `scopes = "auto"`) |
-| `strict`                    | `false`                                                                                       |
-| `monorepo`                  | `false`                                                                                       |
-| `release_branch`            | None (`bump` accepts `main` and `master`)                                                     |
-| `refs_required`             | `[]` (`--context` shows the list; no command checks it)                                       |
-| `versioning.tag_prefix`     | `v`                                                                                           |
-| `versioning.prerelease_tag` | `rc`                                                                                          |
-| `versioning.calver_format`  | `YYYY.MM.PATCH`                                                                               |
-| `versioning.tag_template`   | `{name}@{version}`                                                                            |
-| `changelog.hidden`          | `chore`, `ci`, `build`, `style`, `test`                                                       |
-| `changelog.sections`        | Sensible defaults for each type                                                               |
-| `version_files`             | `[]` (empty — built-in files are always auto-detected)                                        |
-| `packages`                  | `[]` (auto-discovered from workspace manifests when `monorepo = true`)                        |
+| Field                       | Default                                                                                                            |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `scheme`                    | `semver`                                                                                                           |
+| `types`                     | `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `chore`, `ci`, `build`, `revert`                       |
+| `scopes`                    | None (no scope validation)                                                                                         |
+| `default_scope`             | `"root"` (meta-scope suggested for root-only or cross-cutting commits when `scopes = "auto"` or `monorepo = true`) |
+| `strict`                    | `false`                                                                                                            |
+| `monorepo`                  | `false`                                                                                                            |
+| `release_branch`            | None (`bump` accepts `main` and `master`)                                                                          |
+| `refs_required`             | `[]` (`--context` shows the list; no command checks it)                                                            |
+| `versioning.tag_prefix`     | `v`                                                                                                                |
+| `versioning.prerelease_tag` | `rc`                                                                                                               |
+| `versioning.calver_format`  | `YYYY.MM.PATCH`                                                                                                    |
+| `versioning.tag_template`   | `{name}@{version}`                                                                                                 |
+| `changelog.hidden`          | `chore`, `ci`, `build`, `style`, `test`                                                                            |
+| `changelog.sections`        | Sensible defaults for each type                                                                                    |
+| `version_files`             | `[]` (empty — built-in files are always auto-detected)                                                             |
+| `packages`                  | `[]` (auto-discovered from workspace manifests when `monorepo = true`)                                             |
 
 **Inferred (not configurable):**
 

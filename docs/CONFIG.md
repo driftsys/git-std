@@ -87,7 +87,8 @@ root scheme `calver` and a `calver_format` that is not valid: that version
 printed a warning and used the format `YYYY.MM.PATCH`. The file of a commit
 cannot be corrected. Create the tag of such a commit with
 `git tag -a <tag> <commit>`, or correct the format and make the release commit
-again with `git std bump`.
+again with `git std bump`. Before that bump, remove the section of that version
+from `CHANGELOG.md`, or the file gets a second section for the version.
 
 If a later version of git-std adds a key and a project uses it, each user needs
 that version for `git std bump` and `git std tag`. With an older version, the

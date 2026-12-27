@@ -72,7 +72,7 @@ fn missing_call(path: &Path, hook: &str) -> String {
              'git std hook run {hook}' \u{2014} if the commands of .githooks/{hook}.hooks do \
              not run, add 'git std hook run {hook} -- \"$@\"' to the script or remove the \
              commands; if the script runs them in a way that git-std cannot see, add the \
-             comment '# git std hook run {hook}' at the end of that line"
+             comment '# git std hook run {hook}' at the end of the line that starts them"
         );
     };
     format!(
