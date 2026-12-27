@@ -117,6 +117,13 @@ pub(super) fn run_patch(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
     finalize_bump(dir, config, opts, &ctx)
 }
 
+/// Whether the version files can contain `version` as it is. It does not have to match the
+/// calver format.
+fn can_be_calver(version: &str) -> bool {
+    let is_refused = |c: char| c.is_whitespace() || c.is_control() || c == '"' || c == '\\';
+    !version.is_empty() && !version.contains(is_refused)
+}
+
 /// Run the bump subcommand in calver mode.
 pub(super) fn run_calver(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
     let dir = std::path::Path::new(".");
@@ -133,13 +140,25 @@ pub(super) fn run_calver(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
         );
     }
 
-    if let Some(ref forced) = opts.release_as
-        && parse_release_level(forced).is_some()
-    {
+    let forced = opts.release_as.as_deref().map(str::trim);
+    if forced.is_some_and(|forced| parse_release_level(forced).is_some()) {
         return machine_or_human_error(
             opts,
             "GITSTD-INVALID-ARGUMENT",
             "--release-as patch/minor/major is not supported with scheme = \"calver\"",
+            2,
+        );
+    }
+    if let Some(forced) = forced
+        && !can_be_calver(forced)
+    {
+        return machine_or_human_error(
+            opts,
+            "GITSTD-INVALID-ARGUMENT",
+            format!(
+                "invalid --release-as version {forced:?}: it is empty, or contains white space, \
+                 a control character, '\"' or '\\'"
+            ),
             2,
         );
     }
@@ -174,8 +193,8 @@ pub(super) fn run_calver(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
     let prev_ver = current_tag.as_ref().map(|(_, v)| v.as_str());
 
     let date = today_calver_date();
-    let new_version = if let Some(ref forced) = opts.release_as {
-        forced.clone()
+    let new_version = if let Some(forced) = forced {
+        forced.to_string()
     } else if opts.first_release {
         match standard_version::calver::next_version(calver_format, date, None) {
             Ok(v) => v,

@@ -63,7 +63,8 @@ pub(super) fn is_ignored(path: &Path) -> bool {
         .is_some_and(|(dir, name)| git::is_ignored(dir, name))
 }
 
-fn check_file(path: &Path) -> Result<(), VersionFileFailure> {
+/// Check that the version file `path` is valid, if it exists.
+pub(super) fn check_file(path: &Path) -> Result<(), VersionFileFailure> {
     if !path.exists() {
         return Ok(());
     }

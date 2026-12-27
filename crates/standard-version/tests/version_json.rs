@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use standard_version::json::{PackageJsonError, is_valid_json, json_version_text};
+use standard_version::json::{PackageJsonError, is_valid_json, json_field_text};
 use standard_version::{
     DenoVersionFile, JsonVersionFile, ProjectJsonVersionFile, VersionFile, update_version_files,
 };
@@ -254,7 +254,7 @@ fn json_validity_is_the_one_of_npm() {
 
 /// The message names the first place that npm refuses.
 #[test]
-fn json_version_text_tells_why_there_is_no_version() {
+fn json_field_text_tells_why_there_is_no_field() {
     for (content, expected) in [
         (
             r#"{"version":"1.2.3",}"#,
@@ -270,14 +270,14 @@ fn json_version_text_tells_why_there_is_no_version() {
         ),
         ("", "EOF while parsing a value at line 1 column 0"),
     ] {
-        match json_version_text(content) {
+        match json_field_text(content, "version") {
             Err(PackageJsonError::InvalidJson(message)) => assert_eq!(message, expected),
             other => panic!("{content}: {other:?}"),
         }
     }
     for content in ["[]", "null", "1e999"] {
-        let result = json_version_text(content);
+        let result = json_field_text(content, "version");
         assert!(matches!(result, Err(PackageJsonError::NotAnObject)));
     }
-    assert!(matches!(json_version_text("{}"), Ok(None)));
+    assert!(matches!(json_field_text("{}", "version"), Ok(None)));
 }
