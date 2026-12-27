@@ -2287,7 +2287,11 @@ hook file. `git std doctor` also reports a `.git-std.toml` or `.hooks` file that
 it cannot read, and a `.git-std.toml` with a value that cannot be used or with
 an unknown key (section 3.1). A missing `.hooks` file is reported if it is a
 broken link, or if the active file of the hook is a shim with the current
-command or a custom script with a call of git-std (section 2.5.3).
+command or a custom script with a call of git-std (section 2.5.3). This applies
+to the git hooks only, not to a file with the name of the bootstrap hook or of a
+bump hook. The text test accepts a name from a variable, so a script that runs
+the commands of another hook is reported too. An empty `.hooks` file removes the
+hint.
 
 `git std doctor` reports these hook files too:
 

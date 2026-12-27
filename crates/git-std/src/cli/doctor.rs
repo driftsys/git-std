@@ -251,12 +251,22 @@ fn read_hook_file(hooks_dir: &Path, name: &str, hints: &mut Vec<Hint>) -> Option
         Ok(content) => return Some(content),
         Err(error) => error,
     };
-    // A script of the user can have the name of a hook and needs no `.hooks` file.
-    let is_needed = HookScript::read(&hooks_dir.join(name), name).calls_runner();
-    if error.kind() == std::io::ErrorKind::NotFound && !path.is_symlink() && !is_needed {
+    // A script of the user can have the name of a hook and needs no `.hooks` file. Git
+    // never starts a file with the name of the bootstrap hook or of a bump hook.
+    let is_needed =
+        KNOWN_HOOKS.contains(&name) && HookScript::read(&hooks_dir.join(name), name).calls_runner();
+    let is_missing = error.kind() == std::io::ErrorKind::NotFound && !path.is_symlink();
+    if is_missing && !is_needed {
         return None;
     }
-    hints.push(Hint(format!("cannot read .githooks/{name}.hooks: {error}")));
+    let remedy = if is_missing {
+        " \u{2014} create the file; it can be empty"
+    } else {
+        ""
+    };
+    hints.push(Hint(format!(
+        "cannot read .githooks/{name}.hooks: {error}{remedy}"
+    )));
     Some(String::new())
 }
 
