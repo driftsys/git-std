@@ -389,12 +389,12 @@ pub enum HookCommand {
         #[arg(long, default_value = "text")]
         format: OutputFormat,
     },
-    /// Enable a hook (activate its shim).
+    /// Enable a hook (activate its shim). Does not change a script that is not a shim.
     Enable {
         /// Hook name (e.g. pre-commit, commit-msg).
         hook: String,
     },
-    /// Disable a hook (deactivate its shim).
+    /// Disable a hook (deactivate its shim). Does not change a script that is not a shim.
     Disable {
         /// Hook name (e.g. pre-commit, commit-msg).
         hook: String,

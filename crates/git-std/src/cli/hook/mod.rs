@@ -10,6 +10,7 @@ mod output;
 mod outside_changes;
 mod path_input;
 mod run;
+mod script;
 mod setup;
 mod staged_deletion;
 mod staged_names;
@@ -17,9 +18,11 @@ mod stash;
 mod unstaged;
 mod work_tree;
 
+pub(crate) use enable::repair;
 pub use enable::{disable, enable};
 pub use list::list;
 pub use run::run;
+pub(crate) use script::{HookScript, ScriptKind};
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -173,11 +176,6 @@ pub(super) fn hooks_dir_for(format: OutputFormat) -> Result<PathBuf, i32> {
             Err(1)
         }
     }
-}
-
-/// Returns true if a hook's shim is currently active (named exactly as the hook).
-pub(super) fn is_enabled(hooks_dir: &Path, hook_name: &str) -> bool {
-    hooks_dir.join(hook_name).exists()
 }
 
 /// Read and parse the `.githooks/<hook>.hooks` file.

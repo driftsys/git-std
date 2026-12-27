@@ -9,6 +9,7 @@ use standard_githooks::{KNOWN_HOOKS, generate_shim};
 use yansi::Paint;
 
 use super::{make_executable, write_content};
+use crate::cli::hook::{HookScript, ScriptKind};
 use crate::ui;
 
 /// Write an active shim for each hook in `selected`, and an `.off` shim for each
@@ -24,7 +25,7 @@ pub fn write_shims(
     for hook_name in KNOWN_HOOKS {
         let active = format!(".githooks/{hook_name}");
         let off = format!("{active}.off");
-        let is_custom = |name: &str| is_custom(&root.join(name), hook_name);
+        let is_custom = |name: &str| HookScript::read(&root.join(name), hook_name).is_custom();
         let (is_custom_active, is_custom_off) = (is_custom(&active), is_custom(&off));
 
         if (is_custom_active || is_custom_off) && !force {
@@ -85,8 +86,8 @@ pub fn write_shims(
 /// Name the `.hooks` file of each active shim that `git std hook run` cannot read.
 fn warn_about_unreadable_hooks(root: &Path) {
     for hook_name in KNOWN_HOOKS {
-        let shim = root.join(".githooks").join(hook_name);
-        if !shim.exists() || is_custom(&shim, hook_name) {
+        let active = HookScript::read(&root.join(".githooks").join(hook_name), hook_name);
+        if active.kind == ScriptKind::Missing || active.is_custom() {
             continue;
         }
         let commands = format!(".githooks/{hook_name}.hooks");
@@ -96,30 +97,4 @@ fn warn_about_unreadable_hooks(root: &Path) {
             ));
         }
     }
-}
-
-/// Whether `path` exists and is not a shim that git-std generated.
-fn is_custom(path: &Path, hook_name: &str) -> bool {
-    match path.symlink_metadata() {
-        Ok(metadata) if metadata.is_file() => {
-            !std::fs::read_to_string(path).is_ok_and(|text| is_shim(&text, hook_name))
-        }
-        // A link, also one to a shim or without a target.
-        Ok(_) => true,
-        Err(_) => false,
-    }
-}
-
-/// Whether `text` is a shim of any version of git-std: its only command is the one
-/// that runs the hook. The first versions had `hooks run` and no comment. A command
-/// that differs in any way belongs to the user.
-fn is_shim(text: &str, hook_name: &str) -> bool {
-    let mut commands = text
-        .lines()
-        .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'));
-    let is_generated = |line: &str| {
-        line == format!("exec git std hook run {hook_name} -- \"$@\"")
-            || line == format!("exec git std hooks run {hook_name} -- \"$@\"")
-    };
-    commands.next().is_some_and(is_generated) && commands.next().is_none()
 }

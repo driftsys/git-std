@@ -29,6 +29,17 @@ fn repo() -> tempfile::TempDir {
     dir
 }
 
+/// Write the shim of the hook `pre-commit`.
+fn write_shim(path: &std::path::Path) {
+    let shim = "#!/bin/bash\nexec git std hook run pre-commit -- \"$@\"\n";
+    std::fs::write(path, shim).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
 #[test]
 fn enable_and_disable_refuse_a_lifecycle_hook() {
     let dir = repo();
@@ -72,7 +83,7 @@ fn doctor_does_not_show_a_lifecycle_hook_as_disabled() {
 
     let hooks = dir.path().join(".githooks");
     std::fs::write(hooks.join("pre-commit.hooks"), "! true\n").unwrap();
-    std::fs::write(hooks.join("pre-commit"), "").unwrap();
+    write_shim(&hooks.join("pre-commit"));
     std::fs::write(hooks.join("commit-msg.hooks"), "! true\n").unwrap();
     let output = git_std(dir.path())
         .args(["doctor", "--format", "json"])
@@ -92,7 +103,7 @@ fn a_git_hook_can_be_disabled_and_enabled() {
     let dir = repo();
     let hooks = dir.path().join(".githooks");
     std::fs::write(hooks.join("pre-commit.hooks"), "! true\n").unwrap();
-    std::fs::write(hooks.join("pre-commit"), "shim").unwrap();
+    write_shim(&hooks.join("pre-commit"));
     // git-std does not manage this hook.
     std::fs::write(hooks.join("pre-rebase"), "script").unwrap();
     for (command, present, absent) in [

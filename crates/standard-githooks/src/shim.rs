@@ -31,6 +31,62 @@ pub fn generate_shim(hook_name: &str) -> String {
     )
 }
 
+/// The command in a shim that git-std wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShimVersion {
+    /// `git std hook run`, as [`generate_shim`] writes it.
+    Current,
+    /// `git std hooks run`, which git-std no longer has.
+    Outdated,
+}
+
+/// The version of the shim `text` for `hook_name`, or `None` if it is not a shim. The only
+/// command of a shim is the one that git-std writes. A command that differs in any way
+/// belongs to the user. The comments, the `#!` line and the line ends can differ.
+pub fn shim_version(text: &str, hook_name: &str) -> Option<ShimVersion> {
+    let mut commands = commands(text);
+    let command = commands.next()?.trim_end_matches('\r');
+    let version = if command == shim_command(hook_name) {
+        ShimVersion::Current
+    } else if command == outdated_command(hook_name) {
+        ShimVersion::Outdated
+    } else {
+        return None;
+    };
+    commands.next().is_none().then_some(version)
+}
+
+/// The text of the shim `text` with the current command, and without a carriage return at
+/// the end of a line. Everything else stays.
+pub fn repair_shim(text: &str, hook_name: &str) -> String {
+    let outdated = outdated_command(hook_name);
+    let lines = text.split('\n').map(|line| {
+        let line = line.trim_end_matches('\r');
+        if line == outdated {
+            shim_command(hook_name)
+        } else {
+            line.to_owned()
+        }
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+fn shim_command(hook_name: &str) -> String {
+    format!("exec git std hook run {hook_name} -- \"$@\"")
+}
+
+fn outdated_command(hook_name: &str) -> String {
+    format!("exec git std hooks run {hook_name} -- \"$@\"")
+}
+
+/// The lines of `script` that are not empty and not a comment, with a carriage return at
+/// their end.
+pub(crate) fn commands(script: &str) -> impl Iterator<Item = &str> {
+    script
+        .split('\n')
+        .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
+}
+
 /// Generate the `.hooks` template file content for a given hook name.
 ///
 /// Includes a full header comment explaining the prefix system with examples.
@@ -117,6 +173,29 @@ mod tests {
         let shim = generate_shim("commit-msg");
         assert!(shim.contains("Managed by git-std"));
         assert!(shim.contains(".githooks/commit-msg.hooks"));
+    }
+
+    #[test]
+    fn shim_version_ignores_comments_and_line_ends() {
+        let current = generate_shim("pre-push");
+        let outdated = current.replace("hook run", "hooks run");
+        for (text, expected) in [
+            (current.as_str(), Some(ShimVersion::Current)),
+            (&current.replace('\n', "\r\n"), Some(ShimVersion::Current)),
+            (
+                &current.replace("do not edit", "mine"),
+                Some(ShimVersion::Current),
+            ),
+            (&outdated, Some(ShimVersion::Outdated)),
+            (&format!("{current}make lint\n"), None),
+            (&format!("{current}{current}"), None),
+            (&current.replace("exec ", ""), None),
+            ("#!/bin/sh\n", None),
+            ("", None),
+        ] {
+            assert_eq!(shim_version(text, "pre-push"), expected, "{text}");
+            assert_eq!(shim_version(text, "pre-commit"), None, "{text}");
+        }
     }
 
     #[test]

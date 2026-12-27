@@ -9,7 +9,7 @@ use crate::app::OutputFormat;
 use crate::contract::ContractMetadata;
 use crate::ui;
 
-use super::{is_enabled, read_and_parse_hooks};
+use super::{HookScript, read_and_parse_hooks};
 
 /// JSON output schema for a single hook command.
 #[derive(Serialize)]
@@ -44,7 +44,7 @@ fn prefix_label(prefix: Prefix) -> &'static str {
 
 /// Run the `hook list` subcommand. Returns the process exit code.
 ///
-/// Shows all known hooks with enabled/disabled status and their commands.
+/// Shows all known hooks with their state and their commands.
 pub fn list(format: OutputFormat) -> i32 {
     let hooks_dir = match super::hooks_dir_for(format) {
         Ok(d) => d,
@@ -69,11 +69,12 @@ pub fn list(format: OutputFormat) -> i32 {
             ui::blank();
         }
 
-        let enabled = is_enabled(&hooks_dir, hook_name);
-        let status_label = if enabled {
-            "enabled".green().to_string()
+        let active = HookScript::read(&hooks_dir.join(hook_name), hook_name);
+        let label = active.label();
+        let status_label = if active.is_enabled() {
+            label.green().to_string()
         } else {
-            "disabled".dim().to_string()
+            label.dim().to_string()
         };
 
         let template_path = hooks_dir.join(format!("{hook_name}.hooks"));
@@ -130,7 +131,7 @@ fn list_json(hooks_dir: &std::path::Path) -> i32 {
     let hooks: Vec<HookJson> = KNOWN_HOOKS
         .iter()
         .map(|hook_name| {
-            let enabled = is_enabled(hooks_dir, hook_name);
+            let active = HookScript::read(&hooks_dir.join(hook_name), hook_name);
             let template_path = hooks_dir.join(format!("{hook_name}.hooks"));
             let commands: Vec<HookCommand> = if template_path.exists() {
                 read_and_parse_hooks(hooks_dir, hook_name).unwrap_or_default()
@@ -142,7 +143,7 @@ fn list_json(hooks_dir: &std::path::Path) -> i32 {
             HookJson {
                 metadata: ContractMetadata::current(),
                 name: hook_name.to_string(),
-                enabled,
+                enabled: active.is_enabled(),
                 mode: match mode {
                     HookMode::Collect => "collect",
                     HookMode::FailFast => "fail-fast",
