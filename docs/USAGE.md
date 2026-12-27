@@ -397,10 +397,15 @@ does not keep them.
 
 `list` and `doctor` show `custom script` for your own script if its text has a
 call of `git std hook run <hook>`, and `custom script, no git-std call` if not.
-In the second case, add `git std hook run <hook> -- "$@"` to your script, or
-remove the commands from `<hook>.hooks`. A script for several hooks can use
-`"$(basename "$0")"` as the name. git-std reads only the text: it does not find
-out whether your script reaches the call.
+git-std reads only the text. It does not find out whether your script reaches
+the call, and it does not find a call in another file that your script starts,
+in another language, or through a variable for the program. In the second case,
+if the commands of `<hook>.hooks` do not run, add
+`git std hook run <hook> -- "$@"` to your script, or remove the commands from
+`<hook>.hooks`. If your script already runs them in such a way, do not add the
+call, because the commands would run twice: add the comment
+`# git std hook run <hook>` at the end of the line that leads to the call. A
+script for several hooks can use `"$(basename "$0")"` as the name.
 
 `Windows line ends` means that the hook usually fails on Linux and macOS, for
 example because `core.autocrlf` changed the file at the checkout.

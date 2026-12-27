@@ -2026,6 +2026,12 @@ and the permission of the target count. The execute permission is the one of the
 owner of the file. A file of another user that you may execute only as a member
 of its group is reported as not executable.
 
+`enabled` can also be `false` although the commands run: the script calls
+git-std through another file, from another language, or through a variable for
+the program. A comment `# git std hook run <hook>` at the end of a line that is
+not a comment line counts as the call, and is the way to state that such a
+script runs the commands.
+
 A carriage return at the end of the `#!` line becomes a part of the name or the
 arguments of the interpreter, and Git usually cannot start the file. At the end
 of the line with the command, it becomes a part of the last argument. The last
@@ -2294,10 +2300,12 @@ command or a custom script with a call of git-std (section 2.5.3).
   hint replaces the other ones about the text of the file. For a shim, it
   advises `git std hook enable <hook>`.
 - The active file is a custom script without a call of git-std, and the `.hooks`
-  file has commands. The hint advises to add the call or to remove the commands.
-  For a directory, a link without a target or a file that cannot be read, the
-  hint names this cause. This hint is not given for a custom script whose
-  `.hooks` file has no commands.
+  file has commands. The hint advises to add the call or to remove the commands
+  if the commands do not run, and to add the comment of section 2.5.3 if the
+  script runs them in a way that the text does not show. For a directory, a link
+  without a target or a file that cannot be read, the hint names this cause.
+  This hint is not given for a custom script whose `.hooks` file has no
+  commands.
 
 Comment out this entry to disable LFS uploads while retaining other pre-push
 checks. `git std hook disable pre-push` disables the whole hook. Bootstrap

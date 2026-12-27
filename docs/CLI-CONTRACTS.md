@@ -38,12 +38,13 @@ In `hook list` and in `sections.hooks` of `doctor`, `enabled` is `true` if the
 file `.githooks/<hook>` can be executed by its owner and is a git-std shim or
 another script with a call of `git std hook run` for this hook. SPEC section
 2.5.3 defines such a call. git-std reads only the text, so `true` does not prove
-that the script reaches the call. `enabled` is `false` for a missing file, a
-directory, a shim of the first versions and any other script. It is also `false`
-if the `#!` line or the line with the command ends with a carriage return. On
-Windows, this and the execute permission do not count. For the bump hooks in
-`doctor`, `enabled` is always `true`. The field does not tell whether
-`core.hooksPath` names `.githooks`.
+that the script reaches the call, and `false` does not prove that the commands
+do not run. `enabled` is `false` for a missing file, a directory, a shim of the
+first versions and any other script. It is also `false` if the `#!` line or the
+line with the command ends with a carriage return. On Windows, this and the
+execute permission do not count. For the bump hooks in `doctor`, `enabled` is
+always `true`. The field does not tell whether `core.hooksPath` names
+`.githooks`.
 
 ## Exit classes and diagnostics
 

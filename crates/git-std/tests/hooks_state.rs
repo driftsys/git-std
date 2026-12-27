@@ -55,9 +55,9 @@ fn a_script_that_does_not_run_the_commands_is_reported() {
         assert_hint(
             root,
             &[
-                ".githooks/commit-msg is a custom script",
-                "add 'git std hook run commit-msg -- \"$@\"' to the script",
-                "or remove the commands from .githooks/commit-msg.hooks",
+                ".githooks/commit-msg is a custom script, and its text has no call of",
+                "if the commands of .githooks/commit-msg.hooks do not run, add",
+                "add 'git std hook run commit-msg -- \"$@\"' to the script or remove the commands;",
             ],
         );
         let (_, _, output) = std_in(root, &["doctor"]);
@@ -176,7 +176,10 @@ mod unix {
             ("directory", "is a directory, so"),
             ("link to a directory", "is a directory, so"),
             ("missing target", "is a link without a target, so"),
-            ("outdated target", "is a custom script without"),
+            (
+                "outdated target",
+                "is a custom script, and its text has no call",
+            ),
         ] {
             let repo = healthy();
             let root = repo.path();
@@ -345,7 +348,7 @@ mod unix {
         let found = hints(root);
         assert_eq!(found.len(), 2, "{found:#?}");
         assert!(found[0].contains("is not executable"), "{found:#?}");
-        assert!(found[1].contains("without a call"), "{found:#?}");
+        assert!(found[1].contains("its text has no call"), "{found:#?}");
     }
 
     #[test]

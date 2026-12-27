@@ -68,9 +68,11 @@ fn missing_call(path: &Path, hook: &str) -> String {
         return format!("cannot read .githooks/{hook}: {error}");
     } else {
         return format!(
-            ".githooks/{hook} is a custom script without a call of 'git std hook run {hook}' \
-             \u{2014} add 'git std hook run {hook} -- \"$@\"' to the script, or remove the \
-             commands from .githooks/{hook}.hooks"
+            ".githooks/{hook} is a custom script, and its text has no call of \
+             'git std hook run {hook}' \u{2014} if the commands of .githooks/{hook}.hooks do \
+             not run, add 'git std hook run {hook} -- \"$@\"' to the script or remove the \
+             commands; if the script runs them in a way that git-std cannot see, add the \
+             comment '# git std hook run {hook}' at the end of that line"
         );
     };
     format!(
