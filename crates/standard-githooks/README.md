@@ -21,6 +21,14 @@ run git operations, or produce terminal output.
 - `default_mode` — get the default execution mode for a hook
 - `substitute_msg` — replace `{msg}` tokens in commands
 - `generate_shim` — generate a shim script for a hook
+- `shim_version` — tell whether a script is the current shim, an outdated shim
+  or neither
+- `repair_shim` — give the text of a shim with the current command and without
+  carriage returns
+- `calls_runner` — tell whether the text of a script calls `git std hook run`
+  for a hook
+- `has_carriage_return_after_command` — tell whether the line with that call
+  ends with a carriage return
 
 ## Hook file format
 

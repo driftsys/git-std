@@ -43,9 +43,12 @@ effect. What a command does with it depends on the command:
 
 - `git std bump` (also with `--dry-run` and `--stable`) and `git std tag` stop
   before any change.
-- `lint`, `commit`, `changelog`, `version`, `registry` and `--context` print
-  one warning on stderr and use the rest of the file. The standard output, also
-  in JSON and SARIF, is the same as without the key.
+- `lint`, `commit`, `changelog`, `version`, `registry` and `--context` print one
+  warning on stderr and use the rest of the file. The standard output, also in
+  JSON and SARIF, is the same as without the key. On a terminal, a hook shows
+  the output of a command only if the command fails, so `git commit` does not
+  show this warning from the default `commit-msg` hook. Run `git std doctor` to
+  see every unknown key.
 - `git std doctor` reports the key as a hint, shows the values of the file, and
   ends with exit code `1`, as for every hint.
 - `hook`, `bootstrap`, `lfs install` and `init` do not check the content of the
@@ -77,6 +80,14 @@ message for an unknown key gives the version of git-std.
 error: invalid .git-std.toml: strict must be a boolean, found the string "yes"; packages[2].name is required
 warning: .git-std.toml: unknown key tag_prefx (git-std 0.14.0 does not use it)
 ```
+
+`git std tag` refuses the file of a release commit with a value that cannot be
+used. This includes a release commit that git-std 0.13.0 or older made with the
+root scheme `calver` and a `calver_format` that is not valid: that version
+printed a warning and used the format `YYYY.MM.PATCH`. The file of a commit
+cannot be corrected. Create the tag of such a commit with
+`git tag -a <tag> <commit>`, or correct the format and make the release commit
+again with `git std bump`.
 
 If a later version of git-std adds a key and a project uses it, each user needs
 that version for `git std bump` and `git std tag`. With an older version, the
@@ -233,20 +244,19 @@ remote does not give a name.
 
 **Calendar version format tokens:**
 
-| Token   | Description                                               | Example          |
-| ------- | --------------------------------------------------------- | ---------------- |
-| `YYYY`  | Full year                                                 | `2026`           |
-| `YY`    | Short year                                                | `26`             |
-| `0M`    | Zero-padded month                                         | `03`             |
-| `MM`    | Month (no padding)                                        | `3`              |
-| `WW`    | ISO week number                                           | `11`             |
-| `DD`    | Day of month                                              | `13`             |
-| `PATCH` | Auto-incrementing patch counter, resets each period       | `0`, `1`, `2`    |
-| `DP`    | Day of week (1=Mon–7=Sun) concatenated with patch counter | `30`, `31`, `32` |
+| Token   | Description                                         | Example       |
+| ------- | --------------------------------------------------- | ------------- |
+| `YYYY`  | Full year                                           | `2026`        |
+| `YY`    | Short year                                          | `26`          |
+| `0M`    | Zero-padded month                                   | `03`          |
+| `MM`    | Month (no padding)                                  | `3`           |
+| `WW`    | ISO week number                                     | `11`          |
+| `DD`    | Day of month                                        | `13`          |
+| `PATCH` | Auto-incrementing patch counter, resets each period | `0`, `1`, `2` |
 
 Common formats: `YYYY.MM.PATCH` (monthly releases),
-`YYYY.0M.PATCH` (zero-padded month), `YY.WW.DP` (weekly
-with day-of-week), `YYYY.MM.DD.PATCH` (daily releases).
+`YYYY.0M.PATCH` (zero-padded month), `YY.WW.PATCH` (weekly),
+`YYYY.MM.DD.PATCH` (daily releases).
 
 Bump rules are inferred from the scheme — not
 configurable. For semver: `BREAKING CHANGE` or `!` triggers

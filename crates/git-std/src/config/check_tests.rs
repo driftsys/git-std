@@ -357,3 +357,45 @@ fn every_configuration_in_the_documents_is_accepted() {
 fn the_configuration_of_this_repository_is_accepted() {
     assert_eq!(problems_of(&repository_file(".git-std.toml")), [""; 0]);
 }
+
+/// The documents that name calver formats.
+const WITH_CALVER_FORMATS: [&str; 3] = ["docs/CONFIG.md", "docs/SPEC.md", "docs/recipes.md"];
+
+/// A format in a document that the parser does not know stops every command of a
+/// project that copies it.
+#[test]
+fn documented_calver_formats_are_valid() {
+    let is_format = |text: &&str| {
+        let has_only_format_characters = text
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '.');
+        has_only_format_characters && text.contains('.') && text.starts_with('Y')
+    };
+    for name in WITH_CALVER_FORMATS {
+        let document = repository_file(name);
+        // The texts with an odd position are between two backticks.
+        let in_backticks = document.split('`').skip(1).step_by(2);
+        let formats: Vec<&str> = in_backticks.filter(is_format).collect();
+        assert!(formats.len() >= 3, "{name}: {formats:?}");
+        for format in formats {
+            let checked = standard_version::calver::validate_format(format);
+            assert!(checked.is_ok(), "{name}: {format}: {checked:?}");
+        }
+    }
+}
+
+/// No version of git-std could use this token.
+#[test]
+fn documents_do_not_name_the_token_dp() {
+    let schema = ["schemas/v1/git-std.schema.json"];
+    for name in WITH_CALVER_FORMATS.into_iter().chain(schema) {
+        let document = repository_file(name);
+        let is_part_of_a_word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
+        let is_token = |(at, _): &(usize, &str)| {
+            !is_part_of_a_word(document[..*at].chars().next_back())
+                && !is_part_of_a_word(document[at + 2..].chars().next())
+        };
+        let found = document.match_indices("DP").filter(is_token).count();
+        assert_eq!(found, 0, "{name}");
+    }
+}

@@ -688,20 +688,21 @@ finds the binary crate member. Additional files can
 be declared via `[[version_files]]` in
 `.git-std.toml` (see §2.3.2).
 
-**Stable branch:** `--stable` creates the branch with a release commit that
-sets the global `scheme = "patch"` in `.git-std.toml`. A package with its own
-scheme gets `patch` too, except a package with `calver`, which keeps it. A
-configuration that is not valid TOML stops the command before it creates the
-branch. The configuration of the original branch does not change. In a
-monorepo, the new version of the original branch is the version of the root.
-All members of a Cargo workspace get it too, also the packages, except the ones
-with `publish = false` and their own version. The bump uses the `version_files`
-of the root, not those of the packages. A `VERSION` file that a package lists
-there does not change. Without a checked-out branch, the command stops with
-exit code `1` before any change. It does not push the new branch, also with
-`--push`, but prints a command that does. It prints this command also when the
-push of the release fails. The command uses the remote of `--push`, or else the
-one for the original branch.
+**Stable branch:** `--stable` creates the branch with a release commit that sets
+the global `scheme = "patch"` in `.git-std.toml`. A package with its own scheme
+gets `patch` too, except a package with `calver`, which keeps it. A
+configuration that is not valid TOML, has a value that cannot be used or has an
+unknown key (section 3.1) stops the command before it creates the branch. The
+configuration of the original branch does not change. In a monorepo, the new
+version of the original branch is the version of the root. All members of a
+Cargo workspace get it too, also the packages, except the ones with
+`publish = false` and their own version. The bump uses the `version_files` of
+the root, not those of the packages. A `VERSION` file that a package lists there
+does not change. Without a checked-out branch, the command stops with exit code
+`1` before any change. It does not push the new branch, also with `--push`, but
+prints a command that does. It prints this command also when the push of the
+release fails. The command uses the remote of `--push`, or else the one for the
+original branch.
 
 **Calver support:** when `scheme = "calver"`, date-based
 segments are computed from the current date. Default
@@ -716,20 +717,19 @@ before any change.
 
 **Calver format tokens:**
 
-| Token   | Description                                               | Example          |
-| ------- | --------------------------------------------------------- | ---------------- |
-| `YYYY`  | Full year                                                 | `2026`           |
-| `YY`    | Short year                                                | `26`             |
-| `0M`    | Zero-padded month                                         | `03`             |
-| `MM`    | Month (no padding)                                        | `3`              |
-| `WW`    | ISO week number                                           | `11`             |
-| `DD`    | Day of month                                              | `13`             |
-| `PATCH` | Auto-incrementing patch counter, resets each period       | `0`, `1`, `2`    |
-| `DP`    | Day of week (1=Mon–7=Sun) concatenated with patch counter | `30`, `31`, `32` |
+| Token   | Description                                         | Example       |
+| ------- | --------------------------------------------------- | ------------- |
+| `YYYY`  | Full year                                           | `2026`        |
+| `YY`    | Short year                                          | `26`          |
+| `0M`    | Zero-padded month                                   | `03`          |
+| `MM`    | Month (no padding)                                  | `3`           |
+| `WW`    | ISO week number                                     | `11`          |
+| `DD`    | Day of month                                        | `13`          |
+| `PATCH` | Auto-incrementing patch counter, resets each period | `0`, `1`, `2` |
 
 Common formats: `YYYY.MM.PATCH` (monthly),
-`YYYY.0M.PATCH` (zero-padded month), `YY.WW.DP`
-(weekly with day-of-week), `YYYY.MM.DD.PATCH` (daily).
+`YYYY.0M.PATCH` (zero-padded month), `YY.WW.PATCH`
+(weekly), `YYYY.MM.DD.PATCH` (daily).
 
 **Early validation:** when `scheme = "calver"` at the top
 level, the `calver_format` is validated at config parse
@@ -2654,6 +2654,12 @@ a directory), is not valid UTF-8, is not valid TOML, or has a value that cannot
 be used or an unknown key, except `versioning.scheme` (see above). The error
 names the file and says that it is the one of the release commit, the exit code
 is `1` and the code in JSON is `GITSTD-TAG-REFUSED`.
+
+This includes a release commit that git-std 0.13.0 or older made with the root
+scheme `calver` and a `calver_format` that is not valid: that version printed a
+warning and used the format `YYYY.MM.PATCH`. The file of a commit cannot be
+corrected. Create the tag of such a commit with `git tag -a <tag> <commit>`, or
+correct the format and make the release commit again with `git std bump`.
 
 Make `.git-std.toml` a regular file. In a clone with `core.symlinks=false`, Git
 writes a tracked link as a text file that holds the path of the target. That

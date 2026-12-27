@@ -90,7 +90,7 @@
         "calver_format": {
           "type": "string",
           "default": "YYYY.MM.PATCH",
-          "description": "Calendar version format. Tokens: YYYY (full year), YY (short year), 0M (zero-padded month), MM (month), WW (ISO week), DD (day), PATCH (auto-incrementing counter), DP (day-of-week + patch). Only used when scheme = \"calver\"."
+          "description": "Calendar version format. Tokens: YYYY (full year), YY (short year), 0M (zero-padded month), MM (month), WW (ISO week), DD (day), PATCH (auto-incrementing counter). Only used when scheme = \"calver\"."
         },
         "tag_template": {
           "type": "string",
