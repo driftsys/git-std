@@ -156,7 +156,59 @@ pub fn disable(hook_name: &str) -> i32 {
         ui::error(&format!("cannot disable {hook_name}: {e}"));
         return 1;
     }
+    // A rename of one hard link to another link of the same file does nothing and
+    // reports no error. The active name is removed only if the `.off` name is proved to
+    // keep the content: another process can rename the `.off` file back in between.
+    if active_path.symlink_metadata().is_ok() {
+        if !is_same_file(&active_path, &off_path) {
+            ui::error(&format!(
+                "cannot disable {hook_name}: .githooks/{hook_name} still exists"
+            ));
+            return 1;
+        }
+        if let Err(e) = std::fs::remove_file(&active_path) {
+            ui::error(&format!(
+                "cannot disable {hook_name}: cannot remove .githooks/{hook_name}: {e}"
+            ));
+            return 1;
+        }
+    }
 
     ui::info(&format!("{}  {hook_name} disabled", ui::pass()));
     0
+}
+
+/// Whether both names exist and are hard links to one file. The answer is always `false`
+/// on a platform where the standard library cannot compare the two.
+#[cfg(unix)]
+fn is_same_file(first: &Path, second: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (first.symlink_metadata(), second.symlink_metadata()) {
+        (Ok(first), Ok(second)) => first.dev() == second.dev() && first.ino() == second.ino(),
+        _ => false,
+    }
+}
+
+#[cfg(not(unix))]
+fn is_same_file(_first: &Path, _second: &Path) -> bool {
+    false
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::is_same_file;
+
+    #[test]
+    fn only_two_hard_links_to_one_file_are_the_same_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = |name: &str| dir.path().join(name);
+        std::fs::write(name("pre-commit"), "text").unwrap();
+        std::fs::hard_link(name("pre-commit"), name("link")).unwrap();
+        std::fs::write(name("copy"), "text").unwrap();
+
+        assert!(is_same_file(&name("pre-commit"), &name("link")));
+        assert!(!is_same_file(&name("pre-commit"), &name("copy")));
+        assert!(!is_same_file(&name("pre-commit"), &name("missing")));
+        assert!(!is_same_file(&name("missing"), &name("pre-commit")));
+    }
 }

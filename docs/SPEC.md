@@ -1952,7 +1952,8 @@ replace or write it, and do not change its mode or the target of a link.
 `disable`:
 
 - The active file is a shim: it becomes the disabled file, and replaces a
-  disabled shim.
+  disabled shim. If both names are hard links to one file, the active name is
+  removed. If that fails, the exit code is `1`.
 - There is no active file, but a disabled one: the hook is `already disabled`.
 - The active file is a custom script, or it is a shim and the disabled file is a
   custom script: exit code `1`, and nothing changes. To disable a custom script,
