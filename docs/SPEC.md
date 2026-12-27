@@ -2290,7 +2290,8 @@ command or a custom script with a call of git-std (section 2.5.3).
 - The active file is a custom script without a call of git-std, and the `.hooks`
   file has commands. The hint advises to add the call or to remove the commands.
   For a directory, a link without a target or a file that cannot be read, the
-  hint names this cause. A custom script without such commands is not reported.
+  hint names this cause. This hint is not given for a custom script whose
+  `.hooks` file has no commands.
 
 Comment out this entry to disable LFS uploads while retaining other pre-push
 checks. `git std hook disable pre-push` disables the whole hook. Bootstrap
@@ -2502,7 +2503,7 @@ default_scope = "root"                         # meta-scope; falls back here whe
 strict = true                                  # enforce types/scopes without --strict flag
 monorepo = false                               # per-package versioning
 release_branch = "main"                        # expected branch for bumps
-refs_required = ["feat", "fix"]                # types that require a footer ref
+refs_required = ["feat", "fix"]                # shown by --context, not checked
 
 # ── Versioning ────────────────────────────────────────────────────
 [versioning]
@@ -2577,11 +2578,11 @@ used is:
 - with `scheme = "calver"` at the top level, a `versioning.calver_format` that
   is not valid. A format that only a package uses is checked when it is used.
 
-The error text starts with `invalid .git-std.toml:` and lists every problem of
-the file, also the unknown keys, separated by `;`. A key that is not a bare
-TOML key, and a string value, are in quotes with control characters escaped.
-The text names each key by its path from the
-top level, with the position of a list entry counted from 1
+The error text is `invalid .git-std.toml:` and then every problem of the file,
+also the unknown keys, separated by `;`. `tag` puts `in the release commit,`
+before this text. A key that is not a bare TOML key, and a string value, are in
+quotes with control characters escaped. The text names each key by its path from
+the top level, with the position of a list entry counted from 1
 (`packages[2].name`), and gives the expected and the found type.
 
 **Unknown keys:** a key that the check does not know, at any level except in
@@ -2596,16 +2597,17 @@ exit code `1`.
 
 **`versioning.scheme`:** git-std 0.3.0 to 0.12.2 wrote `scheme = "patch"` to
 `[versioning]` with `bump --stable`, and no version read the key there, so such
-a stable branch used semver. The key has its own text, which says that older
-versions wrote the key and never used it, and what to do: with a `scheme` at the
-top level, delete the key, because the `scheme` at the top level applies;
-without one, move `scheme = "patch"` to the top of the file, or for another
-value delete the key or set `scheme` at the top of the file. `bump` (also with
-`--dry-run` and `--stable`) stops for it as for an unknown key. `tag` does not
-refuse a release commit for this one key: it reports the text as a warning
-(`GITSTD-TAG-NOTE` in JSON) and creates the tags. The other commands and
-`doctor` give their warning or hint with this text. This is the only exception
-to the rule that an unknown key stops `bump` and `tag`.
+a stable branch used semver. The key has its own text, which says that git-std
+reads `scheme` only at the top of the file, that older versions wrote this key
+with `bump --stable`, and what to do: with a `scheme` at the top level, delete
+the key, because the `scheme` at the top level applies; without one, move
+`scheme = "patch"` to the top of the file, or for another value delete the key
+or set `scheme` at the top of the file. `bump` (also with `--dry-run` and
+`--stable`) stops for it as for an unknown key. `tag` does not refuse a release
+commit for this one key: it reports the text as a warning (`GITSTD-TAG-NOTE` in
+JSON) and creates the tags. The other commands and `doctor` give their warning
+or hint with this text. This is the only exception to the rule that an unknown
+key stops `bump` and `tag`.
 
 The check does not cover an empty `types` or `scopes` list, the limits of the
 JSON schema such as a minimum length, and the placeholders of `tag_template`.
@@ -2650,7 +2652,7 @@ text is not valid TOML, so the commands stop.
 | `strict`                    | `false`                                                                                       |
 | `monorepo`                  | `false`                                                                                       |
 | `release_branch`            | None (`bump` accepts `main` and `master`)                                                     |
-| `refs_required`             | `[]` (no type requires a footer reference)                                                    |
+| `refs_required`             | `[]` (`--context` shows the list; no command checks it)                                       |
 | `versioning.tag_prefix`     | `v`                                                                                           |
 | `versioning.prerelease_tag` | `rc`                                                                                          |
 | `versioning.calver_format`  | `YYYY.MM.PATCH`                                                                               |

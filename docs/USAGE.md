@@ -388,11 +388,12 @@ git std hook disable <hook>   # deactivate a hook (rename the shim to .off)
 | `enable <hook>`  | Activate a disabled hook               |
 | `disable <hook>` | Deactivate an enabled hook             |
 
-`enable` and `disable` change only a git-std shim. If the hook file is your own
-script or a link, they exit with `1` and leave it as it is: rename it by hand.
-`enable` also corrects a shim with an outdated command, Windows line ends or no
-execute permission (the new mode is `755`). It keeps your `#!` line and your
-comments. `git std init` writes a new shim, so it does not keep them.
+`enable` and `disable` change only a git-std shim. If the hook file that the
+command has to change is your own script or a link, they exit with `1` and leave
+it as it is: rename it by hand. `enable` also corrects a shim with an outdated
+command, Windows line ends or no execute permission (the new mode is `755`). It
+keeps your `#!` line and your comments. `git std init` writes a new shim, so it
+does not keep them.
 
 `list` and `doctor` show `custom script` for your own script if its text has a
 call of `git std hook run <hook>`, and `custom script, no git-std call` if not.

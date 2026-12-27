@@ -151,8 +151,8 @@ fn build_status_section(root: &Path) -> (Vec<ToolVersion>, Vec<Hint>) {
 /// A single hook entry for display.
 struct HookEntry {
     name: &'static str,
-    /// Whether the commands run when Git or a bump starts the hook. A lifecycle hook has
-    /// no shim, so it is always enabled.
+    /// Whether the hook file calls git-std and has no known cause to fail. A lifecycle
+    /// hook has no shim, so it is always enabled.
     enabled: bool,
     /// The state for the user.
     label: &'static str,

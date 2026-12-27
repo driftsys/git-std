@@ -65,12 +65,12 @@
         "type": "string"
       },
       "default": [],
-      "description": "Commit types that require a footer reference. Validated by git std lint in strict mode."
+      "description": "Commit types that need a footer reference. git std --context shows the list. No command checks it."
     },
     "default_scope": {
       "type": "string",
       "default": "root",
-      "description": "Name of the meta-scope for scopes = \"auto\" when the repository has no origin remote to give the name."
+      "description": "Name of the meta-scope for scopes = \"auto\" or monorepo = true when the origin remote does not give a name."
     },
     "versioning": {
       "type": "object",

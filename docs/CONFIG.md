@@ -24,8 +24,10 @@ tag` refuses a link in every clone.
 git-std checks the content of the file against the keys and types of the
 [Fields](#fields) section.
 
-A value that git-std cannot use is an error in every command that reads the
-file. The commands do not use the default in its place. This is:
+A value that git-std cannot use is an error in `lint`, `commit`, `bump`,
+`changelog`, `version`, `registry`, `--context` and `git std tag`. The commands
+do not use the default in its place. `git std doctor` reports it as a hint.
+This is:
 
 - a value of the wrong type, for example `strict = "yes"` or `tag_prefix = 5`;
 - a value that the key does not permit: a `scheme` other than `semver`, `calver`
@@ -52,20 +54,20 @@ effect. What a command does with it depends on the command:
 `scheme` in `[versioning]` is a special case. git-std 0.3.0 to 0.12.2 wrote
 `scheme = "patch"` to that table with `git std bump --stable`, and no version
 read the key there. So such a stable branch used semver, not patch-only bumps.
-The message for this key says what to do. If the top level has no `scheme` and
-the value is `"patch"`, move `scheme = "patch"` to the top of the file: deleting
-the line is not enough, because without `scheme` at the top level the branch
-stays on semver. If the top level has a `scheme`, that one applies: delete the
-line in `[versioning]`. For another value, delete the line, or set `scheme` at
-the top of the file. `git std bump` stops for this key as for an unknown key.
-`git std tag` does not refuse a release commit for this one key, because the
-file of a commit cannot be corrected: it prints the message as a warning and
-creates the tags. The other commands print their warning or hint with the same
-message.
+The message for this key says that git-std reads `scheme` only at the top of the
+file, and what to do. If the top level has no `scheme` and the value is
+`"patch"`, move `scheme = "patch"` to the top of the file: deleting the line is
+not enough, because without `scheme` at the top level the branch stays on
+semver. If the top level has a `scheme`, that one applies: delete the line in
+`[versioning]`. For another value, delete the line, or set `scheme` at the top
+of the file. `git std bump` stops for this key as for an unknown key. `git std
+tag` does not refuse a release commit for this one key, because the file of a
+commit cannot be corrected: it prints the message as a warning and creates the
+tags. The other commands print their warning or hint with the same message.
 
-The error starts with `invalid .git-std.toml:` and lists every problem of the
-file, also the unknown keys, separated by `;`. `git std tag` adds that the file
-is the one of the release commit. A message names a key by its path from the
+The error has the text `invalid .git-std.toml:` and then every problem of the
+file, also the unknown keys, separated by `;`. `git std tag` puts `in the
+release commit,` before this text. A message names a key by its path from the
 top level. The entries of a list count from 1: `packages[2].name` is the `name`
 of the second `[[packages]]` entry. A key that TOML does not permit without
 quotes, and a string value, are in quotes with control characters escaped. The
@@ -117,7 +119,7 @@ scopes = ["auth", "api", "ci", "deps"]         # "auto" | string[] | omit
 strict = true                         # enforce types/scopes
 monorepo = false                      # per-package versioning
 release_branch = "main"               # expected branch for bumps
-refs_required = ["feat", "fix"]       # types that require a footer ref
+refs_required = ["feat", "fix"]       # shown by --context, not checked
 
 # ── Versioning ────────────────────────────────────────────────────
 [versioning]
@@ -163,8 +165,8 @@ path = "crates/core"
 | `strict`         | bool                 | `false`           | Enforce types/scopes validation without `--strict` flag |
 | `monorepo`       | bool                 | `false`           | Enable per-package versioning                           |
 | `release_branch` | string               | _(none)_          | Branch that `git std bump` is expected to run on        |
-| `refs_required`  | string[]             | `[]`              | Commit types that require a footer reference            |
-| `default_scope`  | string               | `"root"`          | Meta-scope name for `scopes = "auto"` without `origin`  |
+| `refs_required`  | string[]             | `[]`              | Types that need a footer reference (not checked)        |
+| `default_scope`  | string               | `"root"`          | Meta-scope name without `origin` (see below)            |
 
 Default types: `feat`, `fix`, `docs`, `style`, `refactor`,
 `perf`, `test`, `chore`, `ci`, `build`, `revert`.
@@ -210,9 +212,15 @@ triggers a confirmation prompt (or an error in non-interactive
 mode unless `--yes` is supplied). When unset, both `main` and
 `master` are accepted without prompting.
 
-**`refs_required`:** Types listed here must include a footer
-reference (e.g. `Refs: #123`). Validated during `git std lint`
-with `--strict`.
+**`refs_required`:** Types whose commits need a footer
+reference (e.g. `Refs: #123`). `git std --context` shows the
+list. No command checks it: `git std lint`, also with
+`--strict`, accepts such a commit without a reference.
+
+**`default_scope`:** The name of the meta-scope for commits
+that belong to no single package. It applies with
+`scopes = "auto"` or `monorepo = true`, when the `origin`
+remote does not give a name.
 
 ### `[versioning]`
 

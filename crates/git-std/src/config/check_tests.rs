@@ -162,22 +162,18 @@ fn an_unknown_key_is_named_by_its_path_with_the_version() {
     );
 }
 
+const NO_EFFECT: &str = "versioning.scheme has no effect, because git-std reads scheme only at \
+                         the top of the file (older versions of git-std wrote this key with \
+                         bump --stable): ";
+
 #[test]
 fn the_scheme_key_of_versioning_has_its_own_problem() {
-    let advice = |scheme: &str| {
-        format!(
-            "versioning.scheme has no effect, because older versions of git-std wrote it \
-             and never used it: move {scheme} to the top of the file"
-        )
-    };
+    let advice = "move scheme = \"patch\" to the top of the file";
     assert_eq!(
         problems_of("[versioning]\nscheme = \"patch\""),
-        [advice("scheme = \"patch\"")]
+        [format!("{NO_EFFECT}{advice}")]
     );
 }
-
-const NO_EFFECT: &str = "versioning.scheme has no effect, because older versions of git-std \
-                         wrote it and never used it: ";
 
 /// git-std 0.13.0 writes `scheme` at the top and keeps the key of the table.
 #[test]
