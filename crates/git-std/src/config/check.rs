@@ -87,8 +87,10 @@ pub(super) enum Problem {
 /// What to do with the key `scheme` of `[versioning]`.
 #[derive(Debug, PartialEq)]
 pub(super) enum SchemeAdvice {
-    /// The top of the file has a `scheme`, which applies.
+    /// The top of the file has a permitted `scheme`, which applies.
     Delete,
+    /// The top of the file has a `scheme` that is not permitted.
+    DeleteAndCorrect,
     /// The value is `"patch"`, which older versions wrote, and the top of the
     /// file has no `scheme`.
     MovePatch,
@@ -108,6 +110,9 @@ impl fmt::Display for Problem {
             Problem::SchemeOfVersioning(advice) => {
                 let advice = match advice {
                     SchemeAdvice::Delete => "delete it, the scheme at the top of the file applies",
+                    SchemeAdvice::DeleteAndCorrect => {
+                        "delete it, and correct scheme at the top of the file"
+                    }
                     SchemeAdvice::MovePatch => "move scheme = \"patch\" to the top of the file",
                     SchemeAdvice::DeleteOrSet => "delete it, or set scheme at the top of the file",
                 };
@@ -132,10 +137,15 @@ impl fmt::Display for Problem {
 pub(super) fn problems(table: &Table) -> Vec<Problem> {
     let mut problems = Vec::new();
     check_table(table, ROOT, "", &mut problems);
-    if table.contains_key("scheme") {
+    if let Some(scheme) = table.get("scheme") {
+        let is_permitted = matches!(scheme.as_str(), Some("semver" | "calver" | "patch"));
         for problem in &mut problems {
             if let Problem::SchemeOfVersioning(advice) = problem {
-                *advice = SchemeAdvice::Delete;
+                *advice = if is_permitted {
+                    SchemeAdvice::Delete
+                } else {
+                    SchemeAdvice::DeleteAndCorrect
+                };
             }
         }
     }
@@ -257,9 +267,11 @@ fn check_calver_format(table: &Table, problems: &mut Vec<Problem>) {
     if let Some(format) = format
         && let Err(e) = standard_version::calver::validate_format(format)
     {
+        // The escapes of the quoted format: an apostrophe stays as it is.
+        let quoted = format!("{:?}", e.to_string());
+        let error = &quoted[1..quoted.len() - 1];
         problems.push(Problem::Invalid(format!(
-            "versioning.calver_format {format:?} cannot be used: {}",
-            e.to_string().escape_debug()
+            "versioning.calver_format {format:?} cannot be used: {error}"
         )));
     }
 }

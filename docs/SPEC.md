@@ -2626,15 +2626,16 @@ exit code `1`.
 `[versioning]` with `bump --stable`, and no version read the key there, so such
 a stable branch used semver. The key has its own text, which says that git-std
 reads `scheme` only at the top of the file, that older versions wrote this key
-with `bump --stable`, and what to do: with a `scheme` at the top level, delete
-the key, because the `scheme` at the top level applies; without one, move
-`scheme = "patch"` to the top of the file, or for another value delete the key
-or set `scheme` at the top of the file. `bump` (also with `--dry-run` and
-`--stable`) stops for it as for an unknown key. `tag` does not refuse a release
-commit for this one key: it reports the text as a warning (`GITSTD-TAG-NOTE` in
-JSON) and creates the tags. The other commands and `doctor` give their warning
-or hint with this text. This is the only exception to the rule that an unknown
-key stops `bump` and `tag`.
+with `bump --stable`, and what to do: with a permitted `scheme` at the top
+level, delete the key, because the `scheme` at the top level applies; with a
+`scheme` at the top level that is not permitted, delete the key and correct the
+`scheme` at the top level; without one, move `scheme = "patch"` to the top of
+the file, or for another value delete the key or set `scheme` at the top of the
+file. `bump` (also with `--dry-run` and `--stable`) stops for it as for an
+unknown key. `tag` does not refuse a release commit for this one key: it reports
+the text as a warning (`GITSTD-TAG-NOTE` in JSON) and creates the tags. The
+other commands and `doctor` give their warning or hint with this text. This is
+the only exception to the rule that an unknown key stops `bump` and `tag`.
 
 The check does not cover an empty `types` or `scopes` list, the limits of the
 JSON schema such as a minimum length, and the placeholders of `tag_template`.
