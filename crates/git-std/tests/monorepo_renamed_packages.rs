@@ -236,6 +236,28 @@ fn a_tag_of_the_other_directory_with_the_same_name_is_not_confirmed() {
     assert_stops(repo.path(), "'@s/site' (tag 'web@1.4.2')", &[]);
 }
 
+/// After a squash merge, the commit of the release is not in the history. The version files of
+/// both directories decide together which of its tags count.
+#[test]
+fn a_release_outside_the_history_of_one_of_two_directories_stops_the_bump() {
+    let command = ("@s/web@1.4.2", "web@1.4.2");
+    for older in [&[][..], &["web@1.0.0"]] {
+        let repo = two_directories(("@s/web", "1.4.2"), "0.1.0", older);
+        let path = repo.path();
+        git(path, &["checkout", "--quiet", "-b", "release"]);
+        commit(path, "packages/web/released", "feat(web)!: release");
+        git(path, &["tag", "web@1.4.2"]);
+        git(path, &["checkout", "--quiet", "main"]);
+        commit(path, "packages/web/new", "fix(web): change");
+        let both = "'@s/site' (tag 'web@1.4.2'), '@s/web' (tag 'web@1.4.2')";
+        assert_stops(path, both, &[command]);
+
+        git(path, &["tag", "@s/site@0.1.0", "v1.0.0"]);
+        assert_stops(path, "'@s/web' (tag 'web@1.4.2')", &[command]);
+        assert_eq!(planned_after_commands(path), ["@s/web 1.4.3 (1)"]);
+    }
+}
+
 #[test]
 fn the_command_has_no_character_that_a_shell_reads() {
     let web = manifest("@s/web", "1.4.2");

@@ -74,11 +74,14 @@ fn find_renamed(
     config: &ProjectConfig,
     packages: &[PackageConfig],
 ) -> Result<Vec<Renamed>, GitError> {
+    let versioning = &config.versioning;
     let mut pairs = Vec::new();
     for package in packages {
         let name = Path::new(&package.path).file_name();
         let name = name.and_then(|name| name.to_str()).unwrap_or_default();
-        if !name.is_empty() && packages.iter().all(|other| other.name != name) {
+        // Tags with the prefix of the root are releases of the root.
+        let is_root = build_tag_name(&versioning.tag_template, name, "") == versioning.tag_prefix;
+        if !name.is_empty() && !is_root && packages.iter().all(|other| other.name != name) {
             let mut directory = package.clone();
             directory.name = name.to_string();
             pairs.push((package, directory));

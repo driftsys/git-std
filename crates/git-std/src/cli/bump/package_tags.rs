@@ -42,8 +42,13 @@ pub(crate) fn package_release_tags(
     for package in packages {
         let prefix = build_tag_name(&config.versioning.tag_template, &package.name, "");
         if resolve_scheme(package, &config.scheme) != Scheme::Calver {
+            // Two directories with one last name share the tags with this name. The one with
+            // the lower version must not remove a release of the other one.
+            let same_name = packages.iter().filter(|other| other.name == package.name);
             git::retain_releases(&mut tags, &history, &prefix, || {
-                package_version(workdir, package, config)
+                same_name
+                    .filter_map(|package| package_version(workdir, package, config))
+                    .max()
             });
         }
         prefixes.push(prefix);

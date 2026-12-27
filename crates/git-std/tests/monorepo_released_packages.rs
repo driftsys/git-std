@@ -186,3 +186,31 @@ fn a_tag_of_another_package_or_of_a_listed_package_does_not_stop_the_bump() {
     let expected = ["@s/api 2.1.0 (1)", "@s/web 1.5.0 (2)"];
     assert_eq!(planned(repo.path()), expected);
 }
+
+/// The configuration gives these tags to the root.
+#[test]
+fn a_tag_of_the_root_with_the_name_of_a_directory_does_not_stop_the_bump() {
+    let config = format!("{MONOREPO}[versioning]\ntag_prefix = \"app@\"\n");
+    for (version, expected) in [("0.3.0", "@s/app 0.3.1 (2)"), ("1.0.0", "@s/app 1.1.0 (2)")] {
+        let app = manifest("@s/app", version);
+        let files = [("packages/app/package.json", &*app)];
+        let repo = npm(&config, LIST, &files, &["app@1.0.0"]);
+        commit(repo.path(), "packages/app/new", "fix(app): change");
+        assert_eq!(planned(repo.path()), [expected]);
+
+        // Without this configuration, the tag can be a release of the package.
+        std::fs::write(repo.path().join(".git-std.toml"), MONOREPO).unwrap();
+        git(
+            repo.path(),
+            &["commit", "--quiet", "-am", "chore: configure"],
+        );
+        let command = ("@s/app@1.0.0", "app@1.0.0");
+        let commands = [command];
+        let commands = if version == "1.0.0" {
+            &commands[..]
+        } else {
+            &[]
+        };
+        assert_stops(repo.path(), "'@s/app' (tag 'app@1.0.0')", commands);
+    }
+}

@@ -1137,6 +1137,8 @@ selected, or if no package has the given name. There is no stop:
 
 - if `[[packages]]` lists the packages;
 - if a package has the name of the directory;
+- if `tag_template` with the name of the directory gives
+  `versioning.tag_prefix`, because these are the tags of the root;
 - with `--stable`, which does not use the tags of the packages;
 - in `git std version` and `git std changelog --package`.
 
@@ -1146,6 +1148,10 @@ if the version files of the package have the version of the tag. It shows none
 if this is true for two of the named packages and the same tag, if the new tag
 exists, or if the new tag has a character other than ASCII letters, digits and
 `@/._+-`.
+
+If the last names of two directories are the same, their packages share the tags
+with this name. A tag outside the history then counts if its version is not
+higher than the highest version in the files of these packages (section 2.3).
 
 The tag can also be from another package that has or had a directory with the
 same name. If that package has a tag with its own name and the same version on
