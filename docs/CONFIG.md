@@ -355,7 +355,9 @@ this tag contains the directory, and one of these is true:
   package have this version. This does not apply to calver.
 
 There is no stop if another package has the name of the
-directory, or with `--stable`.
+directory, or with `--stable`. There is also none if the
+tags with the name of the directory are the tags of the
+root, as with `tag_prefix = "app@"` and `packages/app`.
 
 Add a tag with the new name to the same commit and push it
 by its name, or list all packages here. The message shows
@@ -367,12 +369,16 @@ git tag @s/web@1.4.2 d38e6d1dfe21c0f0ca1e235ddf6c79fe70eb8d89
 ```
 
 The name of the directory is then still a commit scope only
-for a package in `crates/`, `packages/` or `modules/`. For
-another directory, `scopes = ["web"]` keeps this scope.
+if the directory is directly in `crates/`, `packages/` or
+`modules/`. For another directory, `scopes = ["web"]` keeps
+this scope. Such a list replaces the names of the
+directories in these three, so add the ones that you use as
+scopes. The names of the packages stay scopes.
 
 `git std changelog` does not stop: until the tag is added,
-`--package` and `--full` list all commits of the package as
-unreleased.
+`--package` and `--full` list the commits of the package
+since its last tag with the new name as unreleased, or all
+its commits if there is no such tag.
 
 If an entry is repeated with the same name and path, only
 the first one counts.

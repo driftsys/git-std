@@ -1151,8 +1151,9 @@ selected, or if no package has the given name. There is no stop:
   `versioning.tag_prefix`, because these are the tags of the root;
 - with `--stable`, which does not use the tags of the packages;
 - in `git std version` and `git std changelog`. Until the tag is added,
-  `git std changelog --package` and `git std changelog --full` list all commits
-  of the package as unreleased, and `--full -w` writes them to its changelog.
+  `git std changelog --package` and `git std changelog --full` list the commits
+  of the package since its last tag with the new name as unreleased, or all its
+  commits if there is no such tag. `--full -w` writes them to its changelog.
 
 To continue from the last release, add a tag with the name of the package to the
 commit of the tag, and push this tag by its name. The message shows the command
@@ -1187,7 +1188,9 @@ stops and shows the command for the missing tag.
 
 The old name is still a commit scope only if it is the name of a directory in
 `crates/`, `packages/` or `modules/`. For a package in another directory,
-`scopes = ["web"]` keeps the old scope.
+`scopes = ["web"]` keeps the old scope. Such a list replaces the names of these
+directories, so add the ones that you use as scopes. The names of the packages
+stay scopes.
 
 **Per-package bump algorithm:**
 
