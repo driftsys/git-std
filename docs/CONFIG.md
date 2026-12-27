@@ -275,8 +275,9 @@ version. To give it a package version too, list it with
 replaces the discovery.
 
 From `workspaces` in a `package.json`, the packages are the
-members that both npm and yarn 4 list: a directory that an
-entry such as `!packages/old` matches, a directory that
+members that both npm and yarn 4 list, with the differences
+that SPEC section 2.3.3 names: a directory that an entry
+such as `!packages/old` matches, a directory that
 `packages/**` finds only below it, a hidden directory that
 only a wildcard matches, and everything below `node_modules`
 are not released. To release such a directory, list all
@@ -284,12 +285,14 @@ packages here. If an entry has a pattern that git-std does
 not support, such as `!packages/@(a|b)`, the bump stops with
 exit code `2` and names the entry. It also stops, with "no
 packages found", if none of the packages that the list
-matches is left: the subdirectories are not searched for
-version files in this case.
+matches is left and no Cargo or Deno workspace gives a
+package: the subdirectories are not searched for version
+files in this case.
 
-In the `workspace` list of a `deno.json`, the patterns `*`,
-`?` and `**` and exclusions such as `!packages/old` select
-the packages. A directory with only a `package.json` is a
+The `workspace` list of a `deno.json` is used if neither
+Cargo nor npm gives a member. In it, the patterns `*`, `?`
+and `**` and exclusions such as `!packages/old` select the
+packages. A directory with only a `package.json` is a
 package too, with the name of its directory. If a list with
 entries gives no package, the bump stops, also with
 `--stable`: the subdirectories are not searched for version
@@ -350,6 +353,9 @@ this tag contains the directory, and one of these is true:
 - The tag has a higher version than the release tags with
   the name of the package, and the version files of the
   package have this version. This does not apply to calver.
+
+There is no stop if another package has the name of the
+directory, or with `--stable`.
 
 Add a tag with the new name to the same commit and push it
 by its name, or list all packages here. The message shows

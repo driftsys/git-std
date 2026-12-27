@@ -977,8 +977,9 @@ compared with npm 11.17.0 and yarn 4.19.0:
 
 - `*` and `?` match inside one directory name, `**` as a whole name matches any
   number of levels, also none, and `[ab]`, `[!a]`, `[^a]` and `{a,b}` have their
-  usual meaning. `/` or `./` at the start of an entry has no meaning: each entry
-  is relative to the root.
+  usual meaning. Each entry is relative to the root, also with `/` or `./` at
+  its start. A `/` at the start has only one effect, on the start of the search
+  (see below).
 - A wildcard does not match a name that starts with `.`. Nothing below a
   directory `node_modules` is a member, also if an entry names it.
 - An entry with `!` excludes the directories that it matches, also hidden ones.
@@ -999,7 +1000,8 @@ compared with npm 11.17.0 and yarn 4.19.0:
   `!libs` gives `libs/core`. But if one entry of the list has a wildcard in its
   first name, such as `*`, the search for all entries with a wildcard starts at
   the root: `*`, `apps/web/*`, `!apps/web` does not give `apps/web/e2e`. An
-  entry without a wildcard, such as `apps/web/e2e`, needs no search.
+  entry with `/` at its start, such as `/*`, does not have this effect. An entry
+  without a wildcard, such as `apps/web/e2e`, needs no search.
 - An exclusion can also match the text of another entry and then removes this
   entry, as in npm: `packages/**`, `!packages/*` gives nothing. It does not do
   this if a later entry matches the exclusion.
@@ -1022,6 +1024,9 @@ compared with npm 11.17.0 and yarn 4.19.0:
 - If the list gives a package, step 3 is not used: a directory that no entry
   matches, such as `libs/helper` with a `VERSION` file, is not released, and
   there is no message. To release it, list all packages in `[[packages]]`.
+- If the list gives a package, the `workspace` list of a `deno.json` or
+  `deno.jsonc` in the root is not used either. Deno uses both lists. To release
+  the members of both, list all packages in `[[packages]]`.
 - If the list gives no package, a Deno workspace decides if it gives one. If
   not, and the list matches packages that are all ignored or excluded by these
   rules, as with `packages/*`, `!packages/a` and only `packages/a`, step 3 is
@@ -1030,9 +1035,10 @@ compared with npm 11.17.0 and yarn 4.19.0:
 - Otherwise, step 3 decides: if the list is empty, if it matches no directory
   with a `package.json`, or if no member has a name. Step 3 does not give a
   directory with a `package.json` that an exclusion of the list matches.
-- The name of an ignored or excluded directory is still a commit scope. A release
-  commit of an older version of git-std can contain it: `git std tag` accepts
-  this commit.
+- The name of an ignored or excluded directory is still a commit scope, and also
+  the name of a directory below an excluded one that only a search through it
+  finds. A release commit of an older version of git-std can contain these
+  names: `git std tag` accepts this commit.
 
 **Patterns in a Deno workspace:** in the `workspace` list of the root
 `deno.json` or `deno.jsonc`, an entry with `*` or `?`, or with `!` at its start,
@@ -1058,9 +1064,9 @@ also without a manifest. The rules were compared with Deno 2.9.8:
   with `..` before the first wildcard give no package. There is no message.
 - The name of a package comes from its `deno.json` or `deno.jsonc`, or else from
   its directory. The name in a `package.json` is not used.
-- If a list with entries gives no package, step 3 is not used and the bump stops
-  with "no packages found" and exit code `2`, also with `--stable`. For an empty
-  list, step 3 is used.
+- If neither Cargo nor npm gives a member, and a list with entries gives no
+  package, step 3 is not used and the bump stops with "no packages found" and
+  exit code `2`, also with `--stable`. For an empty list, step 3 is used.
 
 A `deno.json` or `deno.jsonc` can have comments, trailing commas and the other
 extensions that Deno accepts. A `package.json` must be strict JSON. Each of them
@@ -1075,8 +1081,9 @@ member. In both cases the bump stops with exit code `2` before it changes any
 file, and names the manifest. This also holds with `--dry-run`, `--stable` and
 `--package`, and for a member that has no new commit. Without `--stable`, the
 bump reads the manifests again after a `pre-bump` hook. The other commands do
-not stop and print no message: they use the directory name of such a Deno
-member, and leave out such an npm member.
+not name the manifest: they use the directory name of such a Deno member, and
+leave out such an npm member. So `git std changelog --package` and `git std tag`
+refuse the name of this npm member as unknown.
 
 These manifests do not cause this stop:
 
@@ -1126,7 +1133,7 @@ tag with the name of the directory:
 
 The order in which the tags with the two names were made has no effect. The stop
 also holds with `--dry-run`, and with `--package` also for a package that is not
-selected. There is no stop:
+selected, or if no package has the given name. There is no stop:
 
 - if `[[packages]]` lists the packages;
 - if a package has the name of the directory;
@@ -1148,6 +1155,10 @@ that was in the repository at that time and has no release yet still stops the
 bump. List all packages in `[[packages]]` in this case. The bump does not find
 the old tags, and does not stop, if a renamed package is now in another
 directory.
+
+`git std tag` refuses a release commit of an older version of git-std that
+contains a name that no package has any more, such as `web` in this example,
+with "unknown release package".
 
 **Per-package bump algorithm:**
 
