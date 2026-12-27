@@ -2018,7 +2018,9 @@ and a line that ends with a backslash continues on the next line.
 So `enabled` can be `true` although the commands do not run: the script does not
 reach the line, the call is only a part of a string or in a comment at the end
 of the line, or the variable has the name of another hook. For a link, the text
-and the permission of the target count.
+and the permission of the target count. The execute permission is the one of the
+owner of the file. A file of another user that you may execute only as a member
+of its group is reported as not executable.
 
 A carriage return at the end of the `#!` line becomes a part of the name or the
 arguments of the interpreter, and Git usually cannot start the file. At the end

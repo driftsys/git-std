@@ -113,10 +113,11 @@ fn has_carriage_return(script: &[u8]) -> bool {
     first_line.is_some_and(|line| line.starts_with(b"#!") && line.ends_with(b"\r"))
 }
 
+// Git starts the hook as the user, who normally owns the file.
 #[cfg(unix)]
 fn is_executable(file: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    file.permissions().mode() & 0o111 != 0
+    file.permissions().mode() & 0o100 != 0
 }
 
 /// Windows has no execute permission.

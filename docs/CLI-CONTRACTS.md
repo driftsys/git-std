@@ -35,7 +35,7 @@ output; each nonempty array entry carries its own contract metadata. An empty
 range or empty hook registry remains `[]`.
 
 In `hook list` and in `sections.hooks` of `doctor`, `enabled` is `true` if the
-file `.githooks/<hook>` has an execute permission and is a git-std shim or
+file `.githooks/<hook>` can be executed by its owner and is a git-std shim or
 another script with a call of `git std hook run` for this hook. SPEC section
 2.5.3 defines such a call. git-std reads only the text, so `true` does not prove
 that the script reaches the call. `enabled` is `false` for a missing file, a
