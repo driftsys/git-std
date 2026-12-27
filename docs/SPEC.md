@@ -1161,9 +1161,10 @@ if this is true for two of the named packages and the same tag, if the new tag
 exists, or if the new tag has a character other than ASCII letters, digits and
 `@/._+-`.
 
-If the last names of two directories are the same, their packages share the tags
-with this name. A tag outside the history then counts if its version is not
-higher than the highest version in the files of these packages (section 2.3).
+If the last names of two directories are the same, the tags with this name are
+searched for each of the two packages. A tag outside the history counts for a
+package only if its version is not higher than the version in the files of this
+package (section 2.3).
 
 The tag can also be from another package that has or had a directory with the
 same name. If that package has a tag with its own name and the same version on

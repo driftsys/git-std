@@ -236,26 +236,86 @@ fn a_tag_of_the_other_directory_with_the_same_name_is_not_confirmed() {
     assert_stops(repo.path(), "'@s/site' (tag 'web@1.4.2')", &[]);
 }
 
-/// After a squash merge, the commit of the release is not in the history. The version files of
-/// both directories decide together which of its tags count.
+/// After a squash merge, the commit of the release is not in the history. The lower version of
+/// `@s/site` does not hide the release of `@s/web`.
 #[test]
 fn a_release_outside_the_history_of_one_of_two_directories_stops_the_bump() {
     let command = ("@s/web@1.4.2", "web@1.4.2");
-    for older in [&[][..], &["web@1.0.0"]] {
-        let repo = two_directories(("@s/web", "1.4.2"), "0.1.0", older);
+    // For `@s/site`, an older tag in the history would count without its own tag.
+    for tags in [&[][..], &["web@1.0.0", "@s/site@0.1.0"]] {
+        let repo = two_directories(("@s/web", "1.4.2"), "0.1.0", tags);
         let path = repo.path();
         git(path, &["checkout", "--quiet", "-b", "release"]);
         commit(path, "packages/web/released", "feat(web)!: release");
         git(path, &["tag", "web@1.4.2"]);
         git(path, &["checkout", "--quiet", "main"]);
         commit(path, "packages/web/new", "fix(web): change");
-        let both = "'@s/site' (tag 'web@1.4.2'), '@s/web' (tag 'web@1.4.2')";
-        assert_stops(path, both, &[command]);
-
-        git(path, &["tag", "@s/site@0.1.0", "v1.0.0"]);
         assert_stops(path, "'@s/web' (tag 'web@1.4.2')", &[command]);
-        assert_eq!(planned_after_commands(path), ["@s/web 1.4.3 (1)"]);
+        let planned = planned_after_commands(path);
+        assert!(planned.contains(&"@s/web 1.4.3 (1)".to_string()));
+        assert_eq!(planned.len(), if tags.is_empty() { 2 } else { 1 });
     }
+}
+
+/// `web@2.0.0` on another branch is higher than the version of `@s/web`, but not higher than
+/// the one of `@s/site`, which has a directory with the same name.
+fn assert_stops_with_a_higher_tag_on_another_branch(own: &[&str], has_directory: bool) {
+    let tags = [&["web@1.4.2", "@s/site@5.0.0"], own].concat();
+    let repo = two_directories(("@s/web", "1.4.2"), "5.0.0", &tags);
+    let path = repo.path();
+    git(path, &["checkout", "--quiet", "-b", "next"]);
+    if !has_directory {
+        git(path, &["rm", "-r", "--quiet", "packages/web"]);
+    }
+    commit(path, "next", "chore: next");
+    git(path, &["tag", "web@2.0.0"]);
+    git(path, &["checkout", "--quiet", "main"]);
+    commit(path, "packages/web/new", "fix(web): change");
+    let command = ("@s/web@1.4.2", "web@1.4.2");
+    assert_stops(path, "'@s/web' (tag 'web@1.4.2')", &[command]);
+    assert_eq!(planned_after_commands(path), ["@s/web 1.4.3 (1)"]);
+}
+
+#[test]
+fn a_higher_tag_on_another_branch_does_not_count_for_the_lower_package() {
+    assert_stops_with_a_higher_tag_on_another_branch(&[], true);
+}
+
+#[test]
+fn a_higher_tag_on_another_branch_does_not_hide_the_release_of_a_package_with_own_tags() {
+    assert_stops_with_a_higher_tag_on_another_branch(&["@s/web@1.0.0"], true);
+}
+
+#[test]
+fn a_higher_tag_on_a_branch_without_the_directory_does_not_hide_the_release() {
+    assert_stops_with_a_higher_tag_on_another_branch(&[], false);
+}
+
+/// The tag of `core-2` starts with the prefix of the directory `core` too.
+#[test]
+fn a_calver_tag_belongs_to_the_directory_with_the_longer_name() {
+    let config = "monorepo = true\nscheme = \"calver\"\n[versioning]\n\
+                  tag_template = \"{name}-{version}\"\n";
+    let core = manifest("@s/core", "1.0.0");
+    let core_2 = manifest("@s/core-2", "1.0.0");
+    let files = [
+        ("packages/core/package.json", &*core),
+        ("packages/core-2/package.json", &*core_2),
+    ];
+    let repo = npm(config, LIST, &files, &["core-2-2020.1.0"]);
+    assert_stops(repo.path(), "'@s/core-2' (tag 'core-2-2020.1.0')", &[]);
+}
+
+/// The prefix of the root tags is `v`.
+#[test]
+fn a_directory_whose_name_starts_with_the_prefix_of_the_root_stops_the_bump() {
+    let files = [(
+        "packages/vscode/package.json",
+        &*manifest("@s/vscode", "1.0.0"),
+    )];
+    let repo = npm(MONOREPO, LIST, &files, &["vscode@1.0.0"]);
+    let command = ("@s/vscode@1.0.0", "vscode@1.0.0");
+    assert_stops(repo.path(), "'@s/vscode' (tag 'vscode@1.0.0')", &[command]);
 }
 
 #[test]

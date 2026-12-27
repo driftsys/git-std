@@ -87,12 +87,15 @@ fn find_renamed(
             pairs.push((package, directory));
         }
     }
-    let directories = pairs.iter().map(|(_, directory)| directory.clone());
-    let all: Vec<_> = packages.iter().cloned().chain(directories).collect();
-    let tags = package_release_tags(workdir, config, &all)?;
+    let directories: Vec<_> = pairs.iter().map(|(_, directory)| directory).collect();
+    let mut all_tags = package_release_tags(workdir, config, packages)?;
+    all_tags.add_names(config, &directories);
 
     let mut renamed = Vec::new();
     for (package, directory) in &pairs {
+        // Two directories can have the same name. For each package, only its own version files
+        // decide which tags outside the history count.
+        let tags = all_tags.with_releases_of(workdir, config, directory);
         let Some((commit, tag)) = latest_package_release(&tags, config, directory) else {
             continue;
         };

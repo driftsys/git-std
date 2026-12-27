@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 use std::path::Path;
+use std::rc::Rc;
 
 use standard_version::calver::parse::version_matches;
 
@@ -14,6 +15,8 @@ use super::current_version::package_version;
 pub(crate) struct PackageTags {
     /// The commit and the name of each tag, newest first.
     tags: Vec<(String, String)>,
+    /// The names of the tags in the history of the branch.
+    history: Rc<HashSet<String>>,
     /// The text before the version in the tags of each package.
     prefixes: Vec<String>,
     calver_format: String,
@@ -23,6 +26,32 @@ impl PackageTags {
     /// Whether the tag `name` is on `commit` and counts as a release.
     pub(super) fn has(&self, commit: &str, name: &str) -> bool {
         self.tags.iter().any(|tag| tag.0 == commit && tag.1 == name)
+    }
+
+    /// These tags, without those with the name of `package` that are not its releases. This
+    /// starts no Git process.
+    pub(super) fn with_releases_of(
+        &self,
+        workdir: &Path,
+        config: &ProjectConfig,
+        package: &PackageConfig,
+    ) -> Self {
+        let mut tags = self.tags.clone();
+        retain_releases(&mut tags, &self.history, workdir, config, package);
+        Self {
+            tags,
+            history: Rc::clone(&self.history),
+            prefixes: self.prefixes.clone(),
+            calver_format: self.calver_format.clone(),
+        }
+    }
+
+    /// Add the names of `packages`, whose tags can start with the name of another package.
+    pub(super) fn add_names(&mut self, config: &ProjectConfig, packages: &[&PackageConfig]) {
+        let prefix = |package: &&PackageConfig| {
+            build_tag_name(&config.versioning.tag_template, &package.name, "")
+        };
+        self.prefixes.extend(packages.iter().map(prefix));
     }
 }
 
@@ -40,25 +69,35 @@ pub(crate) fn package_release_tags(
     let history = git::tags_in_history(workdir)?;
     let mut prefixes = Vec::new();
     for package in packages {
-        let prefix = build_tag_name(&config.versioning.tag_template, &package.name, "");
-        if resolve_scheme(package, &config.scheme) != Scheme::Calver {
-            // Two directories with one last name share the tags with this name. The one with
-            // the lower version must not remove a release of the other one.
-            let same_name = packages.iter().filter(|other| other.name == package.name);
-            git::retain_releases(&mut tags, &history, &prefix, || {
-                same_name
-                    .filter_map(|package| package_version(workdir, package, config))
-                    .max()
-            });
-        }
-        prefixes.push(prefix);
+        prefixes.push(retain_releases(
+            &mut tags, &history, workdir, config, package,
+        ));
     }
     let calver_format = config.versioning.calver_format.clone();
     Ok(PackageTags {
         tags,
+        history: Rc::new(history),
         prefixes,
         calver_format,
     })
+}
+
+/// Remove the tags with the name of `package` that are not its releases. Return the text
+/// before the version in its tags.
+fn retain_releases(
+    tags: &mut Vec<(String, String)>,
+    history: &HashSet<String>,
+    workdir: &Path,
+    config: &ProjectConfig,
+    package: &PackageConfig,
+) -> String {
+    let prefix = build_tag_name(&config.versioning.tag_template, &package.name, "");
+    if resolve_scheme(package, &config.scheme) != Scheme::Calver {
+        git::retain_releases(tags, history, &prefix, || {
+            package_version(workdir, package, config)
+        });
+    }
+    prefix
 }
 
 /// The commit and the name of the tag of the latest release of `package`, from which a
