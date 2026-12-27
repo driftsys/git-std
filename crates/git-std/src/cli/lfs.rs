@@ -157,6 +157,15 @@ pub(crate) fn install_at(root: &Path) -> i32 {
         return 1;
     }
 
+    let policy = hooks.join("pre-push.hooks");
+    let content = match std::fs::read_to_string(&policy) {
+        Ok(content) => content,
+        Err(error) => {
+            ui::error(&format!("cannot read {}: {error}", policy.display()));
+            return 1;
+        }
+    };
+
     // Before all other changes: they have no effect if the hook fails.
     if let Err(error) = super::hook::repair(shim, "pre-push") {
         ui::error(&format!("cannot repair pre-push: {error}"));
@@ -172,14 +181,6 @@ pub(crate) fn install_at(root: &Path) -> i32 {
         return 1;
     }
 
-    let policy = hooks.join("pre-push.hooks");
-    let content = match std::fs::read_to_string(&policy) {
-        Ok(content) => content,
-        Err(error) => {
-            ui::error(&format!("cannot read {}: {error}", policy.display()));
-            return 1;
-        }
-    };
     let updated = with_lfs_entry(&content);
     if updated != content
         && let Err(error) = std::fs::write(&policy, updated)

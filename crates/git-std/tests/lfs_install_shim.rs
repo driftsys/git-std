@@ -54,3 +54,27 @@ fn install_repairs_a_shim_that_the_owner_cannot_execute() {
     assert_eq!(code, 0, "{messages}");
     assert_eq!(mode(&shim), 0o755);
 }
+
+/// A repaired shim would be active, and a command that failed must not change that.
+#[test]
+fn install_reads_the_commands_before_it_repairs_the_shim() {
+    for with_windows_line_ends in [false, true] {
+        let repo = with_pre_push();
+        let shim = repo.path().join(".githooks/pre-push");
+        if with_windows_line_ends {
+            let text = std::fs::read_to_string(&shim).unwrap();
+            std::fs::write(&shim, text.replace('\n', "\r\n")).unwrap();
+        }
+        set_mode(&shim, 0o644);
+        let before = std::fs::read(&shim).unwrap();
+        std::fs::remove_file(repo.path().join(".githooks/pre-push.hooks")).unwrap();
+
+        let (code, messages) = install(repo.path());
+
+        assert_eq!(code, 1, "{messages}");
+        assert!(messages.contains("cannot read"), "{messages}");
+        assert!(messages.contains("pre-push.hooks"), "{messages}");
+        assert_eq!(mode(&shim), 0o644, "{messages}");
+        assert_eq!(std::fs::read(&shim).unwrap(), before);
+    }
+}
