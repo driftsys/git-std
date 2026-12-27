@@ -1,7 +1,8 @@
-//! A manifest that is a symbolic link, and in which only a dependency would change.
+//! A manifest that is a symbolic link.
 #![cfg(unix)]
 
 mod monorepo_support;
+mod version_file_support;
 
 use monorepo_support::{
     BOTH, CARGO_A, CARGO_B, bump, bump_output, cargo, git, repository, versions,
@@ -102,4 +103,23 @@ fn a_linked_manifest_without_a_change_gives_no_warning() {
 
     assert!(printed.contains("b@2.1.0"), "{printed}");
     assert!(!printed.contains("symbolic link"), "{printed}");
+}
+
+#[test]
+fn a_linked_manifest_with_an_empty_version_stops_the_bump() {
+    for (name, content) in [
+        ("package.json", "{\"version\": \"\"}\n"),
+        ("pyproject.toml", "[project]\nversion = \"\"\n"),
+        ("project.toml", "version = \"\"\n"),
+    ] {
+        let target = format!("shared/{name}");
+        let repo = version_file_support::repository(&[(&target, content)]);
+        let path = repo.path();
+        std::os::unix::fs::symlink(&target, path.join(name)).unwrap();
+        git(path, &["add", "."]);
+        git(path, &["commit", "--quiet", "-m", "chore: link"]);
+
+        let message = format!("cannot update {name}: symbolic link");
+        version_file_support::assert_stops_with(path, name, "GITSTD-IO-WRITE", &message);
+    }
 }

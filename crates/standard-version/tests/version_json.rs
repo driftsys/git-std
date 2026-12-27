@@ -3,8 +3,9 @@
 
 use std::fs;
 
+use standard_version::json::{PackageJsonError, is_valid_json, json_version_text};
 use standard_version::{
-    DenoVersionFile, ProjectJsonVersionFile, VersionFile, update_version_files,
+    DenoVersionFile, JsonVersionFile, ProjectJsonVersionFile, VersionFile, update_version_files,
 };
 
 // =========================================================================
@@ -177,4 +178,106 @@ fn a_missing_comma_does_not_hide_the_version() {
         let updated = engine.write_version(content, "1.1.0").unwrap();
         assert_eq!(updated, content.replace("1.0.0", "1.1.0"));
     }
+}
+
+/// JavaScript accepts these values, so npm does too.
+#[test]
+fn json_with_an_unusual_value_or_mark_has_a_version() {
+    let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+    for value in [r#""\ud800""#, "1e999", &deep, "1"] {
+        for mark in ["", "\u{feff}"] {
+            let content = format!(r#"{mark}{{"version": "0", "x": {value}, "version": "1.0.0"}}"#);
+            assert_eq!(
+                JsonVersionFile.read_version(&content).as_deref(),
+                Some("1.0.0")
+            );
+            let expected = content.replace("1.0.0", "2.0.0");
+            let written = JsonVersionFile.write_version(&content, "2.0.0");
+            assert_eq!(written.unwrap(), expected);
+        }
+    }
+}
+
+/// npm accepts these names, and reads an escaped `version` as `version`.
+#[test]
+fn json_with_an_unusual_name_has_a_version() {
+    for content in [
+        r#"{"\ud800": 1, "version": "1.0.0"}"#,
+        r#"{"\u0000": 1, "version": "1.0.0"}"#,
+        r#"{"x": {"\ud800": {"version": "9.9.9"}}, "version": "1.0.0"}"#,
+        r#"{"\u0076ersion": "1.0.0", "x": 1}"#,
+        r#"{"version": "0.9.0", "v\u0065rsion" : "1.0.0"}"#,
+    ] {
+        assert!(is_valid_json(content), "{content}");
+        let version = JsonVersionFile.read_version(content);
+        assert_eq!(version.as_deref(), Some("1.0.0"), "{content}");
+        let written = JsonVersionFile.write_version(content, "2.0.0");
+        assert_eq!(written.unwrap(), content.replace("1.0.0", "2.0.0"));
+    }
+}
+
+/// npm replaces such a version.
+#[test]
+fn json_replaces_each_version_that_is_a_string() {
+    for old in ["", r"1.0.0\ud800", r#"\"1\""#] {
+        let content = format!(r#"{{"version": "{old}"}}"#);
+        assert!(JsonVersionFile.detect(&content), "{content}");
+        let written = JsonVersionFile.write_version(&content, "2.0.0");
+        assert_eq!(written.unwrap(), r#"{"version": "2.0.0"}"#);
+    }
+    for other in ["1", "null", "[49]", "{}"] {
+        let content = format!(r#"{{"version": {other}}}"#);
+        assert!(!JsonVersionFile.detect(&content), "{content}");
+        assert!(JsonVersionFile.write_version(&content, "2.0.0").is_err());
+    }
+}
+
+#[test]
+fn json_validity_is_the_one_of_npm() {
+    for content in ["{}", "\u{feff}{}", "[]", "null", "1e999"] {
+        assert!(is_valid_json(content), "{content}");
+    }
+    for content in [
+        "",
+        "{",
+        "{} {}",
+        "{\"a\nb\": 1, \"version\": \"1.0.0\"}",
+        r#"{"\x": 1, "version": "1.0.0"}"#,
+        r#"{"\ud8": 1, "version": "1.0.0"}"#,
+        r#"{"a": 01, "version": "1.0.0"}"#,
+        r#"{a: 1, "version": "1.0.0"}"#,
+    ] {
+        assert!(!is_valid_json(content), "{content}");
+        assert_eq!(JsonVersionFile.read_version(content), None, "{content}");
+    }
+}
+
+/// The message names the first place that npm refuses.
+#[test]
+fn json_version_text_tells_why_there_is_no_version() {
+    for (content, expected) in [
+        (
+            r#"{"version":"1.2.3",}"#,
+            "trailing comma at line 1 column 20",
+        ),
+        (
+            "\u{feff}{\"a\":{\"b\":1,}}",
+            "trailing comma at line 1 column 13",
+        ),
+        (
+            r#"{"x":1e999,"a":1,}"#,
+            "trailing comma at line 1 column 18",
+        ),
+        ("", "EOF while parsing a value at line 1 column 0"),
+    ] {
+        match json_version_text(content) {
+            Err(PackageJsonError::InvalidJson(message)) => assert_eq!(message, expected),
+            other => panic!("{content}: {other:?}"),
+        }
+    }
+    for content in ["[]", "null", "1e999"] {
+        let result = json_version_text(content);
+        assert!(matches!(result, Err(PackageJsonError::NotAnObject)));
+    }
+    assert!(matches!(json_version_text("{}"), Ok(None)));
 }

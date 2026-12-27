@@ -1501,6 +1501,7 @@ dependencies = [
  "jsonc-parser",
  "regex",
  "semver",
+ "serde",
  "serde_json",
  "standard-commit",
  "tempfile",

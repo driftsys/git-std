@@ -4,7 +4,8 @@
 
 use std::path::Path;
 
-use standard_version::{JsonVersionFile, VersionFile};
+use standard_version::json::{is_valid_json, is_valid_jsonc};
+use standard_version::{DenoVersionFile, JsonVersionFile, VersionFile};
 
 use super::packages::canonical;
 use super::{
@@ -33,13 +34,25 @@ fn lock_file_in(dir: &Path) -> Option<(&'static str, Pm)> {
     files.find(|(file, _)| dir.join(file).exists())
 }
 
-/// Whether `dir` has a `package.json` without a version. One that git-std cannot parse
-/// does not count, because npm and yarn can: it can start with a byte order mark.
+/// Whether `dir` has a `package.json` without a version.
 pub(super) fn has_manifest_without_version(dir: &Path) -> bool {
-    std::fs::read_to_string(dir.join("package.json")).is_ok_and(|content| {
-        let is_json = serde_json::from_str::<serde_json::Value>(&content).is_ok();
-        is_json && JsonVersionFile.read_version(&content).is_none()
-    })
+    std::fs::read_to_string(dir.join("package.json")).is_ok_and(|content| has_no_version(&content))
+}
+
+/// Whether the `package.json` with `content` has no version. This can also be known for
+/// one that is not valid, for example because it has a comment.
+fn has_no_version(content: &str) -> bool {
+    if is_valid_json(content) {
+        JsonVersionFile.read_version(content).is_none()
+    } else {
+        is_valid_jsonc(content) && DenoVersionFile.read_version(content).is_none()
+    }
+}
+
+/// Whether the bump must not write the `package.json` with `content`: it is not strict
+/// JSON, and can have a version.
+pub(super) fn is_invalid(content: &str) -> bool {
+    !is_valid_json(content) && !has_no_version(content)
 }
 
 /// Whether `dir` has the lock file of a Node package manager.
@@ -131,10 +144,7 @@ fn try_npm_version(root: &Path, new_version: &str) -> Result<WriteOutcome, Versi
         Ok(status) if status.success() => Ok(WriteOutcome::CliModified {
             files: vec![root.join("package.json")],
         }),
-        _ => {
-            ui::warning("npm version not available \u{2014} using built-in version update");
-            native_write(root, &JsonVersionFile, new_version)
-        }
+        result => fall_back(root, "npm", result.is_ok(), new_version),
     }
 }
 
@@ -152,9 +162,20 @@ fn try_yarn_version(root: &Path, new_version: &str) -> Result<WriteOutcome, Vers
         Ok(status) if status.success() => Ok(WriteOutcome::CliModified {
             files: vec![root.join("package.json")],
         }),
-        _ => {
-            ui::warning("yarn version not available \u{2014} using built-in version update");
-            native_write(root, &JsonVersionFile, new_version)
-        }
+        result => fall_back(root, "yarn", result.is_ok(), new_version),
     }
+}
+
+/// Write the version after `tool` did not. `has_run` is false if it is missing.
+fn fall_back(
+    root: &Path,
+    tool: &str,
+    has_run: bool,
+    new_version: &str,
+) -> Result<WriteOutcome, VersionFileFailure> {
+    let cause = if has_run { "failed" } else { "not available" };
+    ui::warning(&format!(
+        "{tool} version {cause} \u{2014} using built-in version update"
+    ));
+    native_write(root, &JsonVersionFile, new_version)
 }

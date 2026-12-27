@@ -3,13 +3,18 @@ use super::{
     types::{refuse, require},
     versions,
 };
-use crate::config::is_excluded;
+use crate::config::{VersionFileConfig, find_custom_version_files, is_excluded};
 use crate::ecosystem::{is_private, member_manifests};
 use anyhow::Result;
 use std::path::Path;
 
-/// Validate each Cargo member without relying on tolerant package discovery.
-pub(super) fn check(snapshot: &Snapshot, release_version: &str) -> Result<()> {
+/// Validate each Cargo member without relying on tolerant package discovery. `configs` are
+/// the entries of the root, which can list the other manifests of a member.
+pub(super) fn check(
+    snapshot: &Snapshot,
+    release_version: &str,
+    configs: &[VersionFileConfig],
+) -> Result<()> {
     let root = snapshot.path();
     let path = root.join("Cargo.toml");
     if !path.exists() {
@@ -26,6 +31,7 @@ pub(super) fn check(snapshot: &Snapshot, release_version: &str) -> Result<()> {
     let members = members
         .as_array()
         .ok_or_else(|| refuse("Cargo workspace members must be an array"))?;
+    let sources = find_custom_version_files(root, configs);
     for member in members {
         let pattern = member
             .as_str()
@@ -50,6 +56,14 @@ pub(super) fn check(snapshot: &Snapshot, release_version: &str) -> Result<()> {
                 .parent()
                 .ok_or_else(|| refuse("Cargo member has no directory"))?;
             versions::check(directory, snapshot, expected, &[], None, false)?;
+            for source in &sources {
+                let path = root.join(&source.path);
+                if path.parent().and_then(|dir| dir.canonicalize().ok())
+                    == Some(directory.canonicalize()?)
+                {
+                    super::listed_manifests::check(&path, root, source, release_version)?;
+                }
+            }
         }
         require(found, "missing Cargo workspace member manifest")?;
     }

@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use standard_version::{CustomVersionFile, RegexVersionFile};
+use standard_version::{CustomVersionFile, DetectedFile, RegexVersionFile};
 
 use crate::config::{PackageConfig, ProjectConfig, Scheme, find_custom_version_files};
 use crate::ecosystem::{
@@ -49,7 +49,7 @@ pub(super) fn check_readable(
         // This bump writes one version into all files.
         let files = project_files(root, config);
         ecosystem::check_readable(root, &custom, &files)?;
-        ecosystem::check_syntax(root, &files)?;
+        ecosystem::check_syntax(root, &custom, &files)?;
     }
     let packages = written_packages(root, config);
     ecosystem::check_readable(root, &custom, &packages)?;
@@ -181,6 +181,41 @@ fn custom_files(dir: &Path, package: &PackageConfig) -> Vec<CustomVersionFile> {
     find_custom_version_files(dir, package.version_files.as_deref().unwrap_or_default())
 }
 
+/// The files with a version that a bump of `dir` writes without an entry in the
+/// configuration.
+fn built_in_files(dir: &Path, packages: &PackageVersions) -> Vec<DetectedFile> {
+    let mut files = dry_run_version_files(dir, &[], packages);
+    files.retain(|file| {
+        let file_dir = file.path.parent().unwrap_or(dir);
+        file_dir == dir || !packages.contains(file_dir)
+    });
+    files
+}
+
+/// Like [`built_in_files`], for the packages in `released`, and for the root if it gets
+/// a new version.
+pub(super) fn released_files(
+    root: &Path,
+    config: &ProjectConfig,
+    released: &[&str],
+    is_root_released: bool,
+) -> Vec<DetectedFile> {
+    let packages = written_packages(root, config);
+    let mut directories = Vec::new();
+    for package in &config.resolved_packages(root) {
+        if released.contains(&package.name.as_str()) {
+            directories.push(root.join(&package.path));
+        }
+    }
+    if is_root_released {
+        directories.push(root.to_path_buf());
+    }
+    let files = directories.iter();
+    files
+        .flat_map(|dir| built_in_files(dir, &packages))
+        .collect()
+}
+
 /// The highest version that a bump of `dir` replaces. It writes the manifest of
 /// another package only if `custom` lists it.
 fn highest(
@@ -188,12 +223,7 @@ fn highest(
     custom: &[CustomVersionFile],
     packages: &PackageVersions,
 ) -> Option<semver::Version> {
-    let detected = dry_run_version_files(dir, &[], packages)
-        .into_iter()
-        .filter(|file| {
-            let file_dir = file.path.parent().unwrap_or(dir);
-            file_dir == dir || !packages.contains(file_dir)
-        });
+    let detected = built_in_files(dir, packages).into_iter();
     let custom = custom.iter().filter_map(|file| {
         let content = std::fs::read_to_string(dir.join(&file.path)).ok()?;
         RegexVersionFile::new(file).ok()?.read_version(&content)

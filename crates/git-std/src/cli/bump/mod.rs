@@ -119,6 +119,10 @@ pub fn run(config: &crate::config::ProjectConfig, opts: &BumpOptions) -> i32 {
         return unsupported_contract(opts, message);
     }
 
+    if let Err(message) = crate::config::check_version_file_patterns(config) {
+        return error::machine_or_human_error(opts, "GITSTD-IO-READ", message, 2);
+    }
+
     if !opts.dry_run {
         match git::is_working_tree_dirty(std::path::Path::new(".")) {
             Ok(true) => {

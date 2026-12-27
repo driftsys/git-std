@@ -191,6 +191,7 @@ pub(super) fn finalize_bump(
 
     // --- Actual execution ---
 
+    let files_before = crate::ecosystem::dry_run_version_files(workdir, &[], &packages);
     if let Err(code) = run_lifecycle_hook("pre-bump", &[], opts.format) {
         return lifecycle_failure(opts, "pre-bump", code);
     }
@@ -221,6 +222,9 @@ pub(super) fn finalize_bump(
             return plan_diverged(opts, expected, &current.plan_id);
         }
         contract = current;
+    }
+    if let Err(failure) = crate::ecosystem::check_versions_kept(&files_before) {
+        return version_file_failure(opts, workdir, &failure);
     }
 
     // Update all detected version files and sync ecosystem lock files.

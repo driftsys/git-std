@@ -153,7 +153,8 @@ pub(super) fn check_in_root(
 }
 
 /// Check the version sources in `root`. Without `packages`, it is a member of a Cargo
-/// workspace, and its `VERSION` file does not count.
+/// workspace, in which a bump writes `Cargo.toml`, the configured files and a `VERSION`
+/// file that follows the crate. It leaves a `VERSION` file with another version as it is.
 pub(super) fn check(
     root: &Path,
     snapshot: &Snapshot,
@@ -164,15 +165,19 @@ pub(super) fn check(
 ) -> Result<String> {
     let workspace = snapshot.path();
     let custom = check_custom(root, snapshot, expected, configs, None)?;
-    let structural = super::manifests::validate(root, workspace, expected, is_monorepo)?;
+    let structural =
+        super::manifests::validate(root, workspace, expected, is_monorepo, packages.is_none())?;
+    let detected = match packages {
+        Some(_) => standard_version::detect_version_files(root, &custom)
+            .map_err(|e| refuse(e.to_string()))?,
+        None => Vec::new(),
+    };
     let is_plain_configured =
-        packages.is_none_or(|packages| packages.has_configured_plain_file(root));
-    let observed: Vec<_> = standard_version::detect_version_files(root, &custom)
-        .map_err(|e| refuse(e.to_string()))?
+        packages.is_some_and(|packages| packages.has_configured_plain_file(root));
+    let observed: Vec<_> = detected
         .into_iter()
         .filter(|file| !structural.paths.contains(&file.path))
-        // Another check of the entry uses its own pattern. In a workspace member, a bump
-        // leaves a file with another version as it is.
+        // Another check of the entry uses its own pattern.
         .filter(|file| !is_plain_configured || file.path != root.join("VERSION"))
         .collect();
     for file in &observed {

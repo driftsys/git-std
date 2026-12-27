@@ -15,7 +15,7 @@ use crate::git;
 use crate::ui;
 
 use super::BumpOptions;
-use super::current_version::{check_release_paths, package_version};
+use super::current_version::{check_release_paths, package_version, released_files};
 use super::error::{
     git_failure, lifecycle_failure, machine_or_human_error, read_changelog, refuse_existing_tag,
     version_file_failure,
@@ -599,15 +599,18 @@ fn finalize_monorepo_bump(
     let changelog_config = config.to_changelog_config();
     let host = git::detect_host(dir);
 
-    if let Err(code) = run_lifecycle_hook("pre-bump", &[], opts.format) {
-        return lifecycle_failure(opts, "pre-bump", code);
-    }
-    // The hook can change a version file.
     let released: Vec<&str> = package_plans
         .iter()
         .map(|plan| plan.name.as_str())
         .collect();
-    if let Err(failure) = check_release_paths(workdir, config, &released, root_plan.is_some()) {
+    let files_before = released_files(workdir, config, &released, root_plan.is_some());
+    if let Err(code) = run_lifecycle_hook("pre-bump", &[], opts.format) {
+        return lifecycle_failure(opts, "pre-bump", code);
+    }
+    // The hook can change a version file.
+    let checked = check_release_paths(workdir, config, &released, root_plan.is_some())
+        .and_then(|()| crate::ecosystem::check_versions_kept(&files_before));
+    if let Err(failure) = checked {
         return version_file_failure(opts, workdir, &failure);
     }
 

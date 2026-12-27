@@ -191,7 +191,7 @@ pub(super) fn build(root: &Path, options: &TagOptions, plan: &mut TagPlan) -> Re
             )?,
         };
         if !config.monorepo {
-            super::cargo_workspace::check(&snapshot, &version)?;
+            super::cargo_workspace::check(&snapshot, &version, custom)?;
         } else if is_one_version {
             super::cargo_workspace::check_written(&snapshot, &version)?;
         }

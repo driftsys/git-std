@@ -4,24 +4,17 @@
 //! `serde_json`) and [`DenoVersionFile`] for Deno manifests (parsed via
 //! `jsonc_parser` to support comments).
 
+use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::LazyLock;
 
 use jsonc_parser::ast::Value;
 use jsonc_parser::common::Ranged;
 use jsonc_parser::errors::ParseError;
+use serde::de::{Deserialize, Deserializer, Visitor};
+use serde_json::value::RawValue;
 
 use crate::toml_helpers::replace;
 use crate::version_file::{VersionFile, VersionFileError};
-
-/// Regex pattern matching a JSON `"version"` field value.
-///
-/// Captures the version string in group 1.
-const VERSION_PATTERN: &str = r#""version"\s*:\s*"([^"]+)""#;
-
-/// Lazily compiled regex for `"version": "..."` fields in JSON files.
-static VERSION_RE: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(VERSION_PATTERN).expect("valid regex"));
 
 // ---------------------------------------------------------------------------
 // JsonVersionFile (package.json)
@@ -29,8 +22,8 @@ static VERSION_RE: LazyLock<regex::Regex> =
 
 /// Version file engine for `package.json`.
 ///
-/// Uses `serde_json` for detection and reading, and a regex for
-/// writing to preserve key order and formatting.
+/// Uses only the top-level field `version`. All other text stays as it is. The file must
+/// be strict JSON, as for npm, but it can start with a byte order mark.
 #[derive(Debug, Clone, Copy)]
 pub struct JsonVersionFile;
 
@@ -44,39 +37,100 @@ impl VersionFile for JsonVersionFile {
     }
 
     fn detect(&self, content: &str) -> bool {
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(content) else {
-            return false;
-        };
-        value.get("version").and_then(|v| v.as_str()).is_some()
+        self.read_version(content).is_some()
     }
 
     fn read_version(&self, content: &str) -> Option<String> {
-        let value: serde_json::Value = serde_json::from_str(content).ok()?;
-        value
-            .get("version")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string())
+        let version = json_version_text(content).ok()??;
+        let JsonString(bytes) = serde_json::from_str(version).ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
     }
 
     fn write_version(&self, content: &str, new_version: &str) -> Result<String, VersionFileError> {
-        // Other objects can have a `version` too, such as `scripts`. Only the right one
-        // changes what the file gives as its version.
-        let replaced = |range: &std::ops::Range<usize>, version: &str| {
-            format!(
-                "{}{version}{}",
-                &content[..range.start],
-                &content[range.end..]
-            )
-        };
-        let mut values = VERSION_RE
-            .captures_iter(content)
-            .filter_map(|captures| captures.get(1))
-            .map(|value| value.range());
-        let probe = "0.0.0-git-std-probe";
-        values
-            .find(|range| self.read_version(&replaced(range, probe)).as_deref() == Some(probe))
-            .map(|range| replaced(&range, new_version))
-            .ok_or(VersionFileError::NoVersionField)
+        let version = json_version_text(content).ok().flatten();
+        let version = version
+            .filter(|version| version.starts_with('"'))
+            .ok_or(VersionFileError::NoVersionField)?;
+        // `version` is a part of `content`.
+        let start = version.as_ptr() as usize - content.as_ptr() as usize;
+        let place = start + 1..start + version.len() - 1;
+        Ok(replace(content, place, new_version))
+    }
+}
+
+/// Why a `package.json` cannot have a version.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum PackageJsonError {
+    /// The content is not valid JSON. The message has the cause and the place.
+    #[error("{0}")]
+    InvalidJson(String),
+    /// The content is valid JSON, but not an object.
+    #[error("it is not an object")]
+    NotAnObject,
+}
+
+/// Whether [`JsonVersionFile`] can parse `content`, as npm can. A value that is not an
+/// object is valid too, but an empty file is not.
+pub fn is_valid_json(content: &str) -> bool {
+    serde_json::from_str::<&RawValue>(without_mark(content)).is_ok()
+}
+
+/// The text of the value of the top-level field `version` of a `package.json`, for a
+/// string with its quotes. As in JavaScript, the last one of several fields counts.
+///
+/// The other fields can have names and values that npm accepts and `serde_json` cannot
+/// convert, such as `"\ud800"` or `1e999`.
+///
+/// # Errors
+///
+/// Returns [`PackageJsonError::InvalidJson`] if `content` is not valid JSON, and
+/// [`PackageJsonError::NotAnObject`] if it is not an object.
+pub fn json_version_text(content: &str) -> Result<Option<&str>, PackageJsonError> {
+    // This checks the names too, which the next step does not.
+    let value: &RawValue = serde_json::from_str(without_mark(content))
+        .map_err(|error| syntax_error(content, error))?;
+    let mut fields: HashMap<JsonString, &RawValue> =
+        serde_json::from_str(value.get()).map_err(|_| PackageJsonError::NotAnObject)?;
+    let version = fields.remove(&JsonString(b"version".to_vec()));
+    Ok(version.map(RawValue::get))
+}
+
+/// The clearest message for `error`, which the parse as a [`RawValue`] gave. The other
+/// parses say `trailing comma`, but can fail at an earlier place that is valid JSON.
+fn syntax_error(content: &str, error: serde_json::Error) -> PackageJsonError {
+    let text = without_mark(content);
+    let others = [
+        serde_json::from_str::<serde_json::Value>(text).err(),
+        serde_json::from_str::<HashMap<JsonString, &RawValue>>(text).err(),
+    ];
+    let place = (error.line(), error.column());
+    let mut others = others.into_iter().flatten();
+    let clearer = others.find(|other| (other.line(), other.column()) == place);
+    PackageJsonError::InvalidJson(clearer.unwrap_or(error).to_string())
+}
+
+/// The bytes of a JSON string. They do not have to be valid UTF-8.
+#[derive(PartialEq, Eq, Hash)]
+struct JsonString(Vec<u8>);
+
+impl<'de> Deserialize<'de> for JsonString {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Bytes;
+
+        impl Visitor<'_> for Bytes {
+            type Value = JsonString;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("a string")
+            }
+
+            fn visit_bytes<E>(self, bytes: &[u8]) -> Result<JsonString, E> {
+                Ok(JsonString(bytes.to_vec()))
+            }
+        }
+
+        deserializer.deserialize_bytes(Bytes)
     }
 }
 

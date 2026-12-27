@@ -394,7 +394,8 @@ A guarded apply rejects changes introduced after its preview before mutation.
 This replaces the previous behavior that allowed unrelated staged changes.
 A `.git-std.toml` that cannot be used (section 3.1) is checked first: the bump
 ends with exit code `2` and `GITSTD-IO-READ`, also if the same edit made the tree
-dirty or changed an input of `--expect-plan`.
+dirty or changed an input of `--expect-plan`. The same holds for a `regex` in
+`version_files` that is not valid (section 2.3.2).
 
 Calculate the next version from conventional commits
 since the last tag, update version files, generate
@@ -565,14 +566,24 @@ gives only a warning. Failures have the same exit codes and diagnostic codes in
 monorepo mode.
 
 A `Cargo.toml`, `pyproject.toml` or `project.toml` that is not valid TOML, or a
-`deno.json`, `deno.jsonc` or `project.json` that is not valid JSON, stops each
-bump whose built-in update would write it, with exit code `2` before it changes
-any file. This also holds with `--dry-run` and `--stable`, and if no version is
-visible in the file. The JSON files can have comments, trailing commas and the
-other extensions that Deno accepts. An entry in `version_files` does not prevent
-the stop. But an entry for a file that no built-in update of this bump writes,
-such as a template, does not need a valid file. The bump checks the files again
-after a `pre-bump` hook, and then stops before it writes a version.
+`package.json`, `deno.json`, `deno.jsonc` or `project.json` that is not valid
+JSON, stops each bump whose built-in update or package manager would write it,
+with exit code `2` before it changes any file. This also holds with `--dry-run`
+and `--stable`, and if no version is visible in the file. `deno.json`,
+`deno.jsonc` and `project.json` can have comments, trailing commas and the other
+extensions that Deno accepts. Remove them from a `package.json`, also if the
+package manager of the project accepts them. But a `package.json` that has no
+version and is only empty or has such extensions does not stop the bump, because
+the bump does not write it. An entry in `version_files` does not prevent the
+stop. But an entry for a file that neither the built-in update nor the package
+manager writes in this bump, such as a template, does not need a valid file. A
+file that Git ignores and does not track does not stop the bump, because it is
+not in the release, unless an entry updates it.
+
+The bump checks the files again after a `pre-bump` hook, and then stops before
+it writes a version. It also stops then if the hook removed the version from a
+file that the built-in update or the package manager would write. The hook can
+remove the whole file, or let a crate inherit its version.
 
 The bump also stops at such a manifest of a crate that has no version or
 inherits it, although it possibly has nothing to write there. It does not stop
@@ -736,8 +747,13 @@ monorepo, whose file always gets the version of the
 package (except with `--stable`), and not for a crate
 whose version an entry of a package updates. A file
 outside the repository, in a submodule, or behind a
-link to a directory does not change. Any other version
-file of a member must be listed in `version_files`.
+link to a directory does not change.
+
+If a member is not a package of the monorepo and is not
+the root, the bump does not write any other version file
+that is not listed in `version_files`, such as the
+`package.json` of a napi crate, and `git std tag` does
+not check it.
 
 If the project or a package lists a `VERSION` file in
 its `version_files`, and the pattern matches its
@@ -794,7 +810,10 @@ stop.
 `version` at the top level counts. A file without it
 stays unchanged. The built-in update changes only the
 text of the version. If npm or yarn writes
-`package.json`, that tool decides on the other text.
+`package.json`, that tool decides on the other text. If
+it is missing or fails, the bump gives a warning, and the
+built-in update writes the version. Each of these files
+can start with a byte order mark.
 
 **Text (line-level)** — `pubspec.yaml`: match
 `^version:\s*(.+)` and replace the version part.
@@ -848,7 +867,16 @@ Rules:
 - `regex` uses RE2 syntax (Rust `regex` crate —
   linear time, no backtracking).
 - First capture group = version string to replace.
-  No capture group = error at config parse time.
+- A `regex` that does not compile or has no capture group is an error in the
+  configuration. `bump` checks each entry of the root and of all `[[packages]]`
+  before any change, also with `--dry-run` and `--stable`, for a package that
+  is not released or without `monorepo = true`, and if no file matches the
+  `path`. It stops with exit code `2` and `GITSTD-IO-READ`, and names the entry,
+  its package and the cause. The version files can decide which release is the
+  latest one (section 2.3), so `version` makes the same check. With calver, they
+  do not, and `version` does not check the entries. In the text format, its exit
+  code is `1`. `tag` refuses the commit. The other commands do not check the
+  entries.
 - If a literal file doesn't exist, warn and skip (not an
   error).
 - If the regex doesn't match, warn and skip.
@@ -2467,12 +2495,18 @@ monorepo mode. Cargo workspace inheritance is resolved inside the target
 snapshot. For a non-monorepo Cargo workspace, an explicitly unpublished member
 (`publish = false`) with its own string version is validated against that
 independent version, not the root release version. Its manifest must remain
-valid, and its other version sources must agree with its own version. The
-`VERSION` file of a Cargo workspace member that is not a package is not checked,
-unless an entry in `version_files` lists it, because a bump leaves a file with
-another version as it is. Inherited versions and publishable members still use
-the root release version. Explicit monorepo release entries and configured
-custom captures remain authoritative even for unpublished members.
+valid. In a Cargo workspace member that is not a package and not the root, only
+`Cargo.toml` and the files that `version_files` lists are checked, because a bump
+does not write its other manifests, such as `package.json` or `pyproject.toml`,
+and leaves a `VERSION` file with another version as it is. Inherited versions and
+publishable members still use the root release version. Explicit monorepo release
+entries and configured custom captures remain authoritative even for unpublished
+members.
+
+A bump writes only the first match of a `regex`. Outside monorepo mode, if
+another match in a listed manifest of a member is the version of this manifest,
+it must be the release version too. An entry that finds only another field, such
+as a dependency, does not need this.
 
 `git std tag` does not accept each form of `members` that Cargo accepts. It
 refuses a release if an entry has `..`. Outside monorepo mode, it also refuses
@@ -2518,15 +2552,15 @@ of a package into all files that the package uses:
 
 If no file is checked for a package, the result reports subject-only authority.
 
-Manifest validation parses TOML, JSON, JSONC and YAML structurally. `package.json`
-requires JSON; `project.json`, `deno.json` and `deno.jsonc` also accept comments,
-trailing commas and a byte order mark. YAML versions in `pubspec.yaml`,
-`project.yaml` and `project.yml` must be strings; a pubspec build suffix is
-excluded from the release version comparison. Valid manifests without a version
-may use subject-only authority. Comments and nested fields do not become version
-authorities through legacy readers; parsed manifests are identified by their
-actual file paths. Invalid syntax or a non-string version cannot use that
-fallback.
+Manifest validation parses TOML, JSON, JSONC and YAML structurally.
+`package.json` requires JSON; `project.json`, `deno.json` and `deno.jsonc` also
+accept comments and trailing commas. Each can start with a byte order mark. YAML
+versions in `pubspec.yaml`, `project.yaml` and `project.yml` must be strings; a
+pubspec build suffix is excluded from the release version comparison. Valid
+manifests without a version may use subject-only authority. Comments and nested
+fields do not become version authorities through legacy readers; parsed
+manifests are identified by their actual file paths. Invalid syntax or a
+non-string version cannot use that fallback.
 
 Branch selection uses `--branch`, then the target configuration's
 `release_branch`, then an existing main or master in that order. Local-only

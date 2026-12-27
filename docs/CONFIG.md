@@ -240,6 +240,12 @@ version_files glob: <pattern>`) but does not fail the bump. A literal path
 | `path`  | string | File path or glob pattern, relative to repo root |
 | `regex` | string | Regex with capture group containing version      |
 
+A `regex` that does not compile or has no capture group stops `git std bump`
+before any change, also with `--dry-run`, and also if no file has the `path` or
+if the entry is in a package that is not released. The error names the entry.
+`git std version` (except with calver) and `git std tag` refuse such an entry
+too.
+
 An entry without a `regex` is silently skipped. A bump gives a warning for a
 `path` without a file and for a `regex` that does not match, and does not fail.
 But if the `regex` matches and Git tracks the file only with another case, such

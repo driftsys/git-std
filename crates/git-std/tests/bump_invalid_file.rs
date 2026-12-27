@@ -3,67 +3,10 @@
 
 mod version_file_support;
 
-use std::path::Path;
 use version_file_support::*;
 
 const BROKEN: &str = "[package]\nname = \"n\"\nversion = \"1.0.0\"\nbroken =\n";
 const MONOREPO: &str = "monorepo = true\n[[packages]]\nname = \"a\"\npath = \"a\"\n";
-
-fn assert_stops(repo: &Path, file: &str) {
-    let format = if file.ends_with(".toml") {
-        "TOML"
-    } else {
-        "JSON"
-    };
-    let message = format!("cannot write {file}: it is not a valid {format} file");
-    assert_stops_with(repo, file, "GITSTD-IO-WRITE", &message);
-}
-
-/// `--stable` writes a file of a package only if a Cargo workspace of the root lists it.
-fn assert_stops_without_stable(repo: &Path, file: &str) {
-    let refs = git(repo, &["for-each-ref"]);
-    for args in [&["bump"][..], &["bump", "--dry-run"]] {
-        let output = std_command(repo, args);
-        assert_eq!(output.status.code(), Some(2), "{file} {args:?}: {output:?}");
-        let error = with_slashes(&text(&output.stderr));
-        assert!(error.contains(&format!("cannot write {file}: ")), "{error}");
-    }
-    assert_eq!(git(repo, &["status", "--porcelain"]), "");
-    assert_eq!(git(repo, &["for-each-ref"]), refs);
-}
-
-fn assert_stops_with(repo: &Path, file: &str, code: &str, expected: &str) {
-    let state = || {
-        let log = git(repo, &["log", "--all", "--format=%H %D"]);
-        log + &git(repo, &["status", "--porcelain"])
-    };
-    let before = state();
-    for args in [
-        &["bump"][..],
-        &["bump", "--dry-run"],
-        &["bump", "--stable"],
-        &["bump", "--stable", "--dry-run"],
-    ] {
-        let output = std_command(repo, args);
-        assert_eq!(output.status.code(), Some(2), "{file} {args:?}: {output:?}");
-        let error = with_slashes(&text(&output.stderr));
-        assert!(error.contains(expected), "{args:?}: {error}");
-        assert_eq!(state(), before, "{file} {args:?}");
-    }
-    for args in [
-        &["bump", "--format", "json"][..],
-        &["bump", "--dry-run", "--format", "json"],
-    ] {
-        let output = std_command(repo, args);
-        assert_eq!(output.status.code(), Some(2), "{file} {args:?}: {output:?}");
-        let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        let diagnostic = &document["diagnostics"][0];
-        assert_eq!(diagnostic["code"], code, "{document}");
-        let message = with_slashes(diagnostic["message"].as_str().unwrap());
-        assert_eq!(message, expected, "{document}");
-        assert_eq!(state(), before, "{file} {args:?}");
-    }
-}
 
 /// Without a tag, the current version comes from the file, so the plan must not hide the
 /// cause.
@@ -100,19 +43,58 @@ fn a_json_file_that_is_not_valid_stops_the_bump() {
     for content in [
         "{\"version\": \"1.0.0\"",
         "{\"version\": \"1.0.0\"}}",
+        "{\"private\": true",
         "{\"version\": \"1.0.0\", \"name\": }",
         "{\n<<<<<<< a\n\"version\": \"1.0.0\"\n=======\n\"version\": \"1.0.1\"\n>>>>>>> b\n}",
     ] {
-        for file in ["deno.json", "deno.jsonc", "project.json"] {
+        for file in ["deno.json", "deno.jsonc", "project.json", "package.json"] {
             let repo = repository(&[(file, content), ("VERSION", "1.0.0\n")]);
             assert_stops(repo.path(), file);
         }
     }
-    let config = [
-        (".git-std.toml", MONOREPO),
-        ("a/deno.json", "{\"version\": \"1.0.0\""),
-    ];
-    assert_stops_without_stable(repository(&config).path(), "a/deno.json");
+    for file in ["a/deno.json", "a/package.json"] {
+        let files = [
+            (".git-std.toml", MONOREPO),
+            (file, "{\"version\": \"1.0.0\""),
+        ];
+        assert_stops_without_stable(repository(&files).path(), file);
+    }
+}
+
+#[test]
+fn a_package_json_must_be_strict_json() {
+    let message = "cannot write package.json: it is not a valid JSON file: remove comments, \
+                   trailing commas and other extensions of JSON, also if the package manager \
+                   accepts them";
+    for content in [
+        "// c\n{\"version\": \"1.0.0\"}",
+        "{\"version\": \"1.0.0\",}",
+        "{'version': '1.0.0'}",
+    ] {
+        // The package manager does not matter.
+        for lock_file in ["Cargo.lock", "yarn.lock", "pnpm-lock.yaml"] {
+            let files = [
+                ("package.json", content),
+                (lock_file, ""),
+                ("Cargo.toml", PACKAGE),
+            ];
+            let repo = repository(&files);
+            assert_stops_with(repo.path(), "package.json", "GITSTD-IO-WRITE", message);
+        }
+    }
+}
+
+/// The bump does not write such a file.
+#[test]
+fn a_package_json_that_has_no_version_does_not_stop_the_bump() {
+    for content in ["// c\n{\"private\": true,}", "", "[]", "\u{feff}{}"] {
+        let repo = repository(&[("package.json", content), ("VERSION", "1.0.0\n")]);
+        for args in [&["bump", "--stable", "--dry-run"][..], &["bump"]] {
+            let output = succeeds(repo.path(), args);
+            assert!(!text(&output.stderr).contains("npm"), "{output:?}");
+        }
+        assert_eq!(released(repo.path(), "package.json"), content);
+    }
 }
 
 #[test]
@@ -147,6 +129,7 @@ fn a_package_that_is_not_released_does_not_stop_the_bump() {
             "[project]\nversion = \"1.0.0\"\nbroken =\n",
         ),
         ("n/deno.json", "{\"version\": \"1.0.0\""),
+        ("n/package.json", "{\"version\": \"1.0.0\""),
     ] {
         for args in [&["bump"][..], &["bump", "--package", "a"]] {
             let repo = repository(&[
@@ -230,14 +213,16 @@ fn a_file_that_is_also_not_utf8_stops_the_bump() {
     let message = "cannot read Cargo.toml: stream did not contain valid UTF-8";
     assert_stops_with(path, "Cargo.toml", "GITSTD-IO-READ", message);
 
-    let repo = repository(&[("VERSION", "1.0.0\n")]);
-    let path = repo.path();
-    let content = b"{\"version\": \"1.0.0\", \"n\": \"\xff\"";
-    std::fs::write(path.join("deno.json"), content).unwrap();
-    git(path, &["add", "."]);
-    git(path, &["commit", "--quiet", "-m", "feat: deno"]);
-    let message = "cannot read deno.json: stream did not contain valid UTF-8";
-    assert_stops_with(path, "deno.json", "GITSTD-IO-READ", message);
+    for file in ["deno.json", "package.json"] {
+        let repo = repository(&[("VERSION", "1.0.0\n")]);
+        let path = repo.path();
+        let content = b"{\"version\": \"1.0.0\", \"n\": \"\xff\"";
+        std::fs::write(path.join(file), content).unwrap();
+        git(path, &["add", "."]);
+        git(path, &["commit", "--quiet", "-m", "feat: json"]);
+        let message = format!("cannot read {file}: stream did not contain valid UTF-8");
+        assert_stops_with(path, file, "GITSTD-IO-READ", &message);
+    }
 
     // A file that cannot be read stops the bump also if its package is not released.
     let config = format!("{MONOREPO}[[packages]]\nname = \"n\"\npath = \"n\"\n");
@@ -315,6 +300,7 @@ fn an_entry_does_not_prevent_the_stop() {
         ),
         ("project.toml", "version = \"1.0.0\"\nx =\n", &[VERSION]),
         ("deno.json", json, &["\"version\": \"(.*?)\""]),
+        ("package.json", json, &["\"version\": \"(.*?)\""]),
     ] {
         let config = entries(file, patterns);
         let repo = repository(&[(".git-std.toml", &config), (file, content)]);
@@ -452,11 +438,15 @@ fn an_invalid_file_is_named_before_a_tag_that_exists() {
 /// The hook runs after the first check of the files.
 #[test]
 fn a_file_that_a_pre_bump_hook_makes_invalid_stops_the_bump() {
-    for (config, file) in [("", "Cargo.toml"), (MONOREPO, "a/Cargo.toml")] {
+    for (config, file, content) in [
+        ("", "Cargo.toml", PACKAGE),
+        ("", "package.json", "{\"version\": \"1.0.0\"}\n"),
+        (MONOREPO, "a/Cargo.toml", PACKAGE),
+    ] {
         let hook = format!("printf 'broken =\\n' >> {file}\n");
         let repo = repository(&[
             (".git-std.toml", config),
-            (file, PACKAGE),
+            (file, content),
             (".githooks/pre-bump.hooks", &hook),
         ]);
         let path = repo.path();

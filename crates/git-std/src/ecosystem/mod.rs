@@ -26,13 +26,14 @@ mod syntax;
 mod tool_results;
 mod tracked_names;
 
+pub(crate) use detected::built_in_version;
 pub use detected::dry_run_version_files;
 pub use file_io::VersionFileFailure;
 pub(crate) use lock_sync::{LockSyncs, nested_lock_files, root_ecosystems_used_in};
 pub(crate) use member_deps::CrateVersions;
 pub(crate) use members::member_manifests;
 pub(crate) use packages::PackageVersions;
-pub(crate) use readable::{check_readable, check_release_paths};
+pub(crate) use readable::{check_readable, check_release_paths, check_versions_kept};
 pub(crate) use root_manifest::RootManifest;
 pub(crate) use rust::is_private;
 pub(crate) use syntax::check_syntax;
@@ -405,12 +406,9 @@ fn process_custom_files(
     paths: &mut Vec<PathBuf>,
 ) -> Result<(), VersionFileFailure> {
     for cf in custom_files {
-        let engine = match RegexVersionFile::new(cf) {
-            Ok(e) => e,
-            Err(e) => {
-                ui::warning(&format!("invalid custom version file regex: {e}"));
-                continue;
-            }
+        // The bump checked all patterns before.
+        let Ok(engine) = RegexVersionFile::new(cf) else {
+            continue;
         };
 
         let path = root.join(engine.path());

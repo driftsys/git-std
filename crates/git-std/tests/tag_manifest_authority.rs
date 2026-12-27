@@ -38,6 +38,71 @@ fn jsonc_comments_cannot_override_structural_version_authority() {
     }
 }
 
+/// The bump releases such files.
+#[test]
+fn a_package_json_that_npm_accepts_is_checked() {
+    let deep = format!("{{\"x\":{}{}, ", "[".repeat(200), "]".repeat(200));
+    for start in [
+        "\u{feff}{",
+        "{\"x\":1e999, ",
+        "{\"x\":\"\\ud800\", ",
+        "{\"\\ud800\":1, ",
+        &deep,
+    ] {
+        let r = manifest_repo("package.json", &format!("{start}\"version\":\"1.2.3\"}}"));
+        let value = ok(tag(r.path(), &["HEAD", "--format", "json"]));
+        assert_eq!(value["tags"][0]["version_basis"], "manifest");
+
+        let r = manifest_repo("package.json", &format!("{start}\"version\":\"9.9.9\"}}"));
+        let output = tag(r.path(), &["HEAD"]);
+        assert_eq!(output.status.code(), Some(1), "{start}");
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            error.contains("version mismatch in package.json"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn a_package_json_that_is_not_usable_is_named() {
+    for (content, message) in [
+        ("{\"version\":\"1.2.3\"", "invalid package.json: "),
+        (
+            "{\"version\":\"1.2.3\",}",
+            "invalid package.json: trailing comma at line 1 column 20",
+        ),
+        (
+            "\u{feff}{\"version\":\"1.2.3\",}",
+            "invalid package.json: trailing comma at line 1 column 20",
+        ),
+        // npm accepts the number.
+        (
+            "{\"x\":1e999,\"version\":\"1.2.3\",}",
+            "invalid package.json: trailing comma at line 1 column 30",
+        ),
+        (
+            "{\"x\":\"\\ud800\",\"y\":[1,]}",
+            "invalid package.json: expected value at line 1 column 22",
+        ),
+        ("[]", "package.json must contain an object"),
+        (
+            "{\"version\":1}",
+            "version in package.json must be a string",
+        ),
+        (
+            "{\"version\":null}",
+            "version in package.json must be a string",
+        ),
+    ] {
+        let r = manifest_repo("package.json", content);
+        let output = tag(r.path(), &["HEAD"]);
+        assert_eq!(output.status.code(), Some(1), "{content}");
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains(message), "{error}");
+    }
+}
+
 #[test]
 fn mismatched_structural_manifest_versions_refuse_without_ref_changes() {
     for (name, content) in [
