@@ -205,15 +205,15 @@ fn the_version_is_updated_without_a_poetry_command() {
 #[test]
 fn a_working_poetry_command_writes_the_version() {
     let repo = fixture("", "", "tool.poetry.version = \"1.0.0\"\n");
-    let script =
-        "#!/bin/sh\n[ \"$1\" = version ] || exit 0\necho \"# poetry $*\" > pyproject.toml\n";
+    let script = "#!/bin/sh\n[ \"$1\" = version ] || exit 0\n\
+        echo \"tool.poetry.version = \\\"$2\\\" # poetry\" > pyproject.toml\n";
     std::fs::write(repo.path().join(".git/tools/poetry"), script).unwrap();
 
     let output = bump(repo.path(), &[]);
 
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let written = git(repo.path(), &["show", "v1.1.0:pyproject.toml"]);
-    assert_eq!(written, "# poetry version 1.1.0\n");
+    assert_eq!(written, "tool.poetry.version = \"1.1.0\" # poetry\n");
 }
 
 /// `uv.lock` has priority over `poetry.lock`.

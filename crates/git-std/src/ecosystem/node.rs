@@ -70,6 +70,13 @@ fn with_repository(root: &Path) -> (PathBuf, PathBuf) {
     (root, top)
 }
 
+/// The path of `file` in `root`, relative to the root of the repository, with `/`.
+pub(super) fn repository_path(root: &Path, file: &str) -> String {
+    let (directory, top) = with_repository(root);
+    let path = directory.join(file);
+    with_slashes(path.strip_prefix(top).unwrap_or(&path))
+}
+
 /// The package manager of the nearest lock file, in `root` or above it in the
 /// repository. The lock file of a workspace is in the root of the workspace.
 fn detect_pm(root: &Path) -> Pm {
@@ -254,9 +261,7 @@ fn write_without(
     advice: &str,
     new_version: &str,
 ) -> Result<WriteOutcome, VersionFileFailure> {
-    let (directory, top) = with_repository(root);
-    let path = directory.join("package.json");
-    let path = with_slashes(path.strip_prefix(top).unwrap_or(&path));
+    let path = repository_path(root, "package.json");
     ui::warning(&format!(
         "{path}: {cause} \u{2014} using built-in version update{advice}"
     ));

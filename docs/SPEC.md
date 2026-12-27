@@ -486,15 +486,21 @@ changelog, commit, and tag.
    version, or a Cargo workspace without members, next
    to a `VERSION` file.
 
-   | Version file     | Lock file           | Sync command                             |
-   | ---------------- | ------------------- | ---------------------------------------- |
-   | `Cargo.toml`     | `Cargo.lock`        | `cargo update --workspace`               |
-   | `package.json`   | `package-lock.json` | `npm install --package-lock-only --save` |
-   | `package.json`   | `yarn.lock`         | `yarn install --mode update-lockfile`    |
-   | `package.json`   | `pnpm-lock.yaml`    | `pnpm install --lockfile-only`           |
-   | `deno.json`      | `deno.lock`         | `deno install --frozen=false`            |
-   | `pyproject.toml` | `uv.lock`           | `uv lock`                                |
-   | `pyproject.toml` | `poetry.lock`       | `poetry lock --no-update`                |
+   | Version file     | Lock file           | Sync command                                                            |
+   | ---------------- | ------------------- | ----------------------------------------------------------------------- |
+   | `Cargo.toml`     | `Cargo.lock`        | `cargo update --workspace`                                              |
+   | `package.json`   | `package-lock.json` | `npm install --package-lock-only --save`                                |
+   | `package.json`   | `yarn.lock`         | `yarn install --mode update-lockfile`                                   |
+   | `package.json`   | `pnpm-lock.yaml`    | `pnpm install --lockfile-only`                                          |
+   | `deno.json`      | `deno.lock`         | `deno install --frozen=false`                                           |
+   | `pyproject.toml` | `uv.lock`           | `uv lock`                                                               |
+   | `pyproject.toml` | `poetry.lock`       | `poetry lock` (Poetry 2 or later), `poetry lock --no-update` (Poetry 1) |
+
+   The bump asks `poetry --version` for the version of
+   Poetry. If the answer does not start with
+   `Poetry (version N` or `Poetry version N`, where `N`
+   is a number, or `poetry` cannot be started, the bump
+   uses `poetry lock --no-update`.
 
    If neither the directory of `package-lock.json` nor a
    directory above it in the repository has a
@@ -835,6 +841,21 @@ a table or an array does not.
 With a `poetry.lock` and no `uv.lock`,
 `poetry version` writes the version. If that command
 is missing or fails, the built-in update writes it.
+If the file then has a version that is not the version
+of the release, the built-in update writes the version:
+Poetry 2.3 and later writes `1.1.0rc0` for `1.1.0-rc.0`
+and `2027.1.0` for `2027.01.0`. The bump gives a warning
+for this. A file that has no version before and after
+the command stays as it is, without a warning. A Python project gets the version
+exactly as in the tag. Python tools read `1.1.0-rc.0`
+and `2027.01.0`, and normalize them in the packages that
+they build. They do not read every prerelease form:
+`1.1.0-next.0` is not a valid version for them.
+`git std tag` accepts only the exact text. If both
+`[project]` and `[tool.poetry]` have a version, the
+built-in update writes only the one in `[project]`: the
+one in `[tool.poetry]` can keep the form that Poetry
+wrote.
 
 If the bump cannot write the version of a Poetry
 project, for example because it is not a string, it

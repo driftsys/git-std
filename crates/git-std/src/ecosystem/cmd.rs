@@ -19,3 +19,16 @@ pub fn run_tool(root: &Path, tool: &str, args: &[&str]) -> std::io::Result<ExitS
         .stderr(std::process::Stdio::null())
         .status()
 }
+
+/// Run an external tool in `root`, and return its standard output.
+///
+/// Returns `Err` if the binary is not found on PATH (spawn failure). The exit
+/// code is not checked. stderr is suppressed.
+pub fn tool_output(root: &Path, tool: &str, args: &[&str]) -> std::io::Result<String> {
+    let output = Command::new(tool)
+        .args(args)
+        .current_dir(root)
+        .stderr(std::process::Stdio::null())
+        .output()?;
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use standard_version::{PyprojectVersionFile, VersionFile};
 
+use super::node::repository_path;
 use super::syntax::is_ignored;
 use super::{
     Ecosystem, SyncOutcome, VersionFileFailure, WriteOutcome, cmd, native_write, try_sync,
@@ -62,7 +63,7 @@ impl Ecosystem for Python {
                 root,
                 "poetry.lock",
                 "poetry",
-                &["lock", "--no-update"],
+                poetry_lock_args(root),
             )],
             Pm::Unknown => vec![SyncOutcome::NoLockFile],
         }
@@ -81,16 +82,58 @@ impl Ecosystem for Python {
     }
 }
 
+/// The version in the `pyproject.toml` in `dir`.
+fn version_in(dir: &Path) -> Option<String> {
+    let content = std::fs::read_to_string(dir.join("pyproject.toml")).ok()?;
+    PyprojectVersionFile.read_version(&content)
+}
+
+/// Write the version with `poetry version`. It can end without an error and not write
+/// `new_version`: Poetry 2.3 and later writes `1.1.0rc0` for `1.1.0-rc.0`. Then the
+/// built-in update writes it.
 fn try_poetry_version(root: &Path, new_version: &str) -> Result<WriteOutcome, VersionFileFailure> {
+    // Poetry can also manage only the dependencies of a project without a version.
+    let had_version = version_in(root).is_some();
     match cmd::run_tool(root, "poetry", &["version", new_version]) {
-        Ok(status) if status.success() => Ok(WriteOutcome::CliModified {
-            files: vec![root.join("pyproject.toml")],
-        }),
-        _ => {
-            ui::warning("poetry version not available \u{2014} using built-in version update");
-            native_write(root, &PyprojectVersionFile, new_version)
+        Ok(status) if status.success() => {
+            let written = version_in(root);
+            if written.as_deref() == Some(new_version) {
+                let files = vec![root.join("pyproject.toml")];
+                return Ok(WriteOutcome::CliModified { files });
+            }
+            if had_version || written.is_some() {
+                let path = repository_path(root, "pyproject.toml");
+                ui::warning(&format!(
+                    "{path}: poetry version did not write {new_version} \u{2014} using built-in version update"
+                ));
+            }
         }
+        _ => ui::warning("poetry version not available \u{2014} using built-in version update"),
     }
+    native_write(root, &PyprojectVersionFile, new_version)
+}
+
+/// The arguments that sync `poetry.lock` in `root` and do not update the dependencies.
+/// Poetry 2 has no option `--no-update`. Without it, Poetry 1 updates all of them. So
+/// only a version 2 or later that can be read is without the option. A `poetry` that
+/// cannot be started gets it too, for the hint of the warning.
+fn poetry_lock_args(root: &Path) -> &'static [&'static str] {
+    let output = cmd::tool_output(root, "poetry", &["--version"]).unwrap_or_default();
+    match poetry_major(&output) {
+        Some(major) if major >= 2 => &["lock"],
+        _ => &["lock", "--no-update"],
+    }
+}
+
+/// The major version in the output of `poetry --version`, which must start with
+/// `Poetry (version ` or with the older text `Poetry version `: `Poetry (version 2.5.3)`
+/// gives 2.
+fn poetry_major(output: &str) -> Option<u64> {
+    let version = output
+        .strip_prefix("Poetry (version ")
+        .or_else(|| output.strip_prefix("Poetry version "))?;
+    let end = version.find(|c: char| !c.is_ascii_digit());
+    version[..end.unwrap_or(version.len())].parse().ok()
 }
 
 /// Fail if the version of a Poetry project is not in `written`, the files that
@@ -126,4 +169,24 @@ pub(super) fn check_poetry_version(
         return Err(VersionFileFailure::other(path, cause));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::poetry_major;
+
+    #[test]
+    fn the_major_version_is_read_from_each_form_of_the_output() {
+        assert_eq!(poetry_major("Poetry (version 2.5.3)\n"), Some(2));
+        assert_eq!(poetry_major("Poetry (version 1.8.5)\n"), Some(1));
+        assert_eq!(poetry_major("Poetry version 1.1.13\n"), Some(1));
+        assert_eq!(poetry_major(""), None);
+        assert_eq!(poetry_major("Poetry (version 2.0.0.dev0)\n"), Some(2));
+        let other = "Python version 3.12 found\nPoetry (version 1.8.5)\n";
+        assert_eq!(poetry_major(other), None);
+        assert_eq!(
+            poetry_major("\u{1b}[36mPoetry\u{1b}[39m (version 2.5.3)\n"),
+            None
+        );
+    }
 }
