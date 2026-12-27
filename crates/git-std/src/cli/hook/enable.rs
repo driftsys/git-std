@@ -107,7 +107,10 @@ pub(crate) fn repair(path: &Path, hook_name: &str) -> std::io::Result<bool> {
     let repaired = repair_shim(&text, hook_name);
     let has_other_text = repaired != text;
     if has_other_text {
-        std::fs::write(path, repaired)?;
+        // Without truncation first: a write that fails must not leave an empty hook.
+        let mut file = std::fs::OpenOptions::new().write(true).open(path)?;
+        std::io::Write::write_all(&mut file, repaired.as_bytes())?;
+        file.set_len(repaired.len() as u64)?;
     }
     let lacks_permission = HookScript::read(path, hook_name).lacks_permission;
     #[cfg(unix)]

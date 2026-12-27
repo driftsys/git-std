@@ -130,6 +130,46 @@ mod unix {
         assert_eq!(changed(), before);
     }
 
+    /// In a shell that cannot make a file larger than 0 bytes, each write to a file fails.
+    const NO_FILE_CAN_GROW: &str = "trap '' XFSZ; ulimit -f 0; ";
+
+    /// An empty hook with an execute permission would pass every commit without a check.
+    #[test]
+    fn a_write_that_fails_leaves_the_old_text() {
+        let repo = healthy();
+        let root = repo.path();
+        let before = "#!/bin/sh\nexec git std hooks run pre-commit -- \"$@\"\n";
+        write_hook(root, "pre-commit", before);
+        let shell = |script: &str| {
+            let mut command = init_support::isolated("sh", root);
+            command.args(["-c", &format!("{NO_FILE_CAN_GROW}{script}")]);
+            command.arg(env!("CARGO_BIN_EXE_git-std")).output().unwrap()
+        };
+        // The test needs this property of the shell and of the system.
+        let probe = shell("echo text > probe");
+        assert!(!probe.status.success(), "{probe:?}");
+        assert_eq!(read(root, "probe"), "");
+
+        let output = shell("exec \"$0\" --color never hook enable pre-commit");
+
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{error}");
+        assert!(error.contains("cannot enable pre-commit"), "{error}");
+        let after = std::fs::read(root.join(".githooks/pre-commit")).unwrap();
+        assert_eq!(String::from_utf8_lossy(&after), before);
+    }
+
+    /// The repaired text is shorter. No byte of the old text stays behind it.
+    #[test]
+    fn a_shorter_text_replaces_the_whole_file() {
+        let repo = healthy();
+        let root = repo.path();
+        write_hook(root, "pre-commit", &EDITED.replace('\n', "\r\n"));
+        enable(root, "pre-commit");
+        let after = std::fs::read(root.join(".githooks/pre-commit")).unwrap();
+        assert_eq!(after, EDITED.as_bytes());
+    }
+
     #[test]
     fn the_repaired_shim_runs_the_commands() {
         let repo = healthy();
