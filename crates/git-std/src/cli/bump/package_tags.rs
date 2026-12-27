@@ -19,6 +19,13 @@ pub(crate) struct PackageTags {
     calver_format: String,
 }
 
+impl PackageTags {
+    /// Whether the tag `name` is on `commit` and counts as a release.
+    pub(super) fn has(&self, commit: &str, name: &str) -> bool {
+        self.tags.iter().any(|tag| tag.0 == commit && tag.1 == name)
+    }
+}
+
 /// The tags that can be releases of `packages`.
 pub(crate) fn package_release_tags(
     workdir: &Path,

@@ -72,7 +72,7 @@ fn a_deno_manifest_with_a_comment_keeps_its_vendor_setting() {
             "{\"name\": \"x\", \"version\": \"1.0.0\"}",
         ),
     ];
-    let repo = repository(&files);
+    let repo = repository_without_tag_of_a(&files);
     assert_eq!(planned_names(repo.path()), ["@s/a"]);
 }
 
@@ -95,7 +95,7 @@ fn a_package_json_can_start_with_a_byte_order_mark() {
             // npm can create these, if it is there.
             (".gitignore", "node_modules\npackage-lock.json\n"),
         ];
-        let repo = repository(&files);
+        let repo = repository_without_tag_of_a(&files);
         let path = repo.path();
         assert_eq!(planned_names(path), ["@s/a", "@s/n"]);
         for tag in ["@s/a@1.0.0", "@s/n@1.0.0"] {
@@ -171,7 +171,7 @@ fn a_manifest_that_is_not_valid_stops_the_bump() {
 /// `directory` that is not valid, such as a template.
 fn npm(entries: &str, directory: &str) -> tempfile::TempDir {
     let root = format!("{{\"workspaces\": {entries}}}");
-    repository(&[
+    repository_without_tag_of_a(&[
         MONOREPO,
         ("package.json", &root),
         (
@@ -345,7 +345,7 @@ fn a_manifest_that_a_pre_bump_hook_makes_invalid_stops_the_bump() {
         ),
         (".githooks/pre-bump.hooks", "! echo { > a/deno.json\n"),
     ];
-    let repo = repository(&files);
+    let repo = repository_without_tag_of_a(&files);
     let refs = git(repo.path(), &["for-each-ref"]);
     let output = std_command(repo.path(), &["bump"]);
     assert_eq!(output.status.code(), Some(2), "{output:?}");

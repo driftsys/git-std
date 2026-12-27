@@ -57,6 +57,18 @@ pub fn repository(files: &[(&str, &str)]) -> tempfile::TempDir {
     repo
 }
 
+/// Like [`repository`], for a package in a directory `a` that has another name. A tag with
+/// the name of the directory would stop the bump.
+#[allow(
+    dead_code,
+    reason = "not every test binary that includes this module uses it"
+)]
+pub fn repository_without_tag_of_a(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let repo = repository(files);
+    git(repo.path(), &["tag", "-d", "a@1.0.0"]);
+    repo
+}
+
 pub fn std_command(repo: &Path, args: &[&str]) -> std::process::Output {
     assert_cmd::Command::cargo_bin("git-std")
         .unwrap()

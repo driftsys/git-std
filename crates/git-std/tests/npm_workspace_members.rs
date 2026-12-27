@@ -23,7 +23,7 @@ fn workspace(entries: &str, directories: &[&str]) -> tempfile::TempDir {
         .iter()
         .map(|(name, text)| (&**name, &**text))
         .collect();
-    repository(&files)
+    repository_without_tag_of_a(&files)
 }
 
 fn root(entries: &str) -> String {
@@ -346,7 +346,7 @@ fn an_ignored_directory_can_have_the_name_of_a_member() {
         (r#"["packages/**"]"#, "packages/b/node_modules/@s/a"),
         (r#"["packages/*"]"#, "packages/.t"),
     ] {
-        let repo = repository(&[
+        let repo = repository_without_tag_of_a(&[
             MONOREPO,
             ("package.json", &root(entries)),
             ("packages/a/package.json", web),

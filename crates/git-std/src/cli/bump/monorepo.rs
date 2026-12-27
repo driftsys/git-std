@@ -31,6 +31,7 @@ use super::plan::parse_release_level;
 use super::push::{
     print_planned_push, push_release, push_target, refuse_submodule_only_push, release_push_command,
 };
+use super::renamed_packages::refuse_renamed_packages;
 use super::result::print_skipped;
 use super::shared_tags::{refuse_equal_tags, refuse_shared_tags};
 use super::version_files::DEPENDENCIES;
@@ -313,6 +314,10 @@ pub(super) fn plan_monorepo_bump(
             return git_failure(opts, format!("cannot read tags: {e}"));
         }
     };
+
+    if let Err(code) = refuse_renamed_packages(opts, &workdir, config, &all_packages) {
+        return code;
+    }
 
     // A level applies only to a package that has a release.
     let untagged = packages

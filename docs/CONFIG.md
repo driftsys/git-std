@@ -340,6 +340,26 @@ name:
   directory;
 - or list all packages here with different names.
 
+If a discovered package has a new name, its old tags do not
+count any more. The bump stops with exit code `2` if a
+release tag has the name of the directory of a package, such
+as `web@1.4.2` for `@s/web` in `packages/web`, the commit of
+this tag contains the directory, and one of these is true:
+
+- The package has no release tag with its own name.
+- The tag has a higher version than the release tags with
+  the name of the package, and the version files of the
+  package have this version. This does not apply to calver.
+
+Add a tag with the new name to the same commit and push it
+by its name, or list all packages here. The message shows
+the command if the version files have the version of the
+tag, for example:
+
+```bash
+git tag @s/web@1.4.2 d38e6d1dfe21c0f0ca1e235ddf6c79fe70eb8d89
+```
+
 If an entry is repeated with the same name and path, only
 the first one counts.
 

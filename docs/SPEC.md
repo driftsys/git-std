@@ -1111,6 +1111,44 @@ section. A package can have the name of the root, because the tags of the root
 do not have its name. Other commands do not stop. For two packages with the same
 name, `git std changelog --package` uses the first one.
 
+A discovered package can get another name, for example `@s/web` in its
+`package.json` in place of the name `web` of its directory. The bump then does
+not find the tags with the old name, and would release all commits of the
+package again. So it stops with exit code `2` before it changes any file, and
+names the package and the tag, if both of these are true for the latest release
+tag with the name of the directory:
+
+- The commit of the tag contains the directory of the package.
+- The package has no release tag with its own name. Or the version of the tag is
+  higher than the one of each release tag with the name of the package, and the
+  version files of the package have the version of the tag. This second case
+  does not apply to calver.
+
+The order in which the tags with the two names were made has no effect. The stop
+also holds with `--dry-run`, and with `--package` also for a package that is not
+selected. There is no stop:
+
+- if `[[packages]]` lists the packages;
+- if a package has the name of the directory;
+- with `--stable`, which does not use the tags of the packages;
+- in `git std version` and `git std changelog --package`.
+
+To continue from the last release, add a tag with the name of the package to the
+commit of the tag, and push this tag by its name. The message shows the command
+if the version files of the package have the version of the tag. It shows none
+if this is true for two of the named packages and the same tag, if the new tag
+exists, or if the new tag has a character other than ASCII letters, digits and
+`@/._+-`.
+
+The tag can also be from another package that has or had a directory with the
+same name. If that package has a tag with its own name and the same version on
+the same commit, the version files confirm nothing: a package with own release
+tags does not stop the bump, and there is no command for one without. A package
+that was in the repository at that time and has no release yet still stops the
+bump. List all packages in `[[packages]]` in this case. The bump does not find
+the old tags, and does not stop, if a renamed package is now in another
+directory.
+
 **Per-package bump algorithm:**
 
 1. Collect all tags once.

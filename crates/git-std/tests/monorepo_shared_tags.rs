@@ -139,7 +139,7 @@ fn two_packages_with_one_planned_tag_stop_the_bump() {
 fn a_pre_bump_hook_that_gives_two_packages_one_name_stops_the_bump() {
     let one = "{\"name\": \"one\", \"version\": \"1.0.0\"}";
     let two = "{\"name\": \"two\", \"version\": \"1.0.0\"}";
-    let repo = repository(&[
+    let repo = repository_without_tag_of_a(&[
         MONOREPO,
         ("deno.json", "{\"workspace\": [\"a\", \"n\"]}"),
         ("a/deno.json", one),

@@ -11,6 +11,7 @@ pub(crate) mod package_tags;
 mod plan;
 mod push;
 mod release_section;
+mod renamed_packages;
 mod result;
 mod shared_tags;
 mod stable;
