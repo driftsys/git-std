@@ -3,10 +3,15 @@ use std::path::Path;
 use serde::Serialize;
 
 mod cargo_workspace;
+#[cfg(test)]
+mod deno_pattern_tests;
+mod deno_workspace;
 pub(crate) mod deps;
 #[cfg(test)]
 mod glob_root_tests;
 mod load;
+mod manifest;
+mod npm_workspace;
 mod scope_hint;
 mod version_files;
 mod workspace;
@@ -16,6 +21,8 @@ pub use load::load;
 pub(crate) use load::load_with_raw;
 pub(crate) use load::parse_config;
 pub(crate) use load::read;
+pub(crate) use manifest::{InvalidManifest, parse_json, syntax_cause};
+pub(crate) use npm_workspace::split_entry;
 pub use scope_hint::{meta_scope_suggested, unmatched_scope_dir};
 pub(crate) use version_files::{
     check_version_file_patterns, expand_braces, find_custom_version_files, is_glob,
@@ -272,10 +279,9 @@ impl ProjectConfig {
             };
             let mut names: Vec<_> = pkgs.iter().map(|pkg| pkg.name.clone()).collect();
             names.extend(self.root_member(repo_root).map(|root| root.name));
-            if self.packages.is_empty() {
-                // Commits still happen in these crates.
-                names.extend(workspace::discover_excluded_names(repo_root));
-            }
+            // Commits still happen in these packages.
+            let excluded = self.excluded_packages(repo_root).into_iter();
+            names.extend(excluded.map(|package| package.name));
             for name in names {
                 if !scopes.contains(&name) {
                     scopes.push(name);
@@ -312,15 +318,52 @@ impl ProjectConfig {
     /// Resolve the effective package list.
     ///
     /// Returns explicit `[[packages]]` if non-empty, otherwise auto-discovers
-    /// from workspace manifests when `monorepo = true`.
+    /// from workspace manifests when `monorepo = true`. Of two entries with one name and
+    /// one directory, only the first counts.
     pub fn resolved_packages(&self, repo_root: &Path) -> Vec<PackageConfig> {
         if !self.packages.is_empty() {
-            return self.packages.clone();
+            let mut packages = self.packages.clone();
+            // One package can be listed twice.
+            let mut seen = std::collections::HashSet::new();
+            packages.retain(|package| {
+                let directory = cargo_workspace::without_dots(Path::new(&package.path));
+                seen.insert((package.name.clone(), directory))
+            });
+            return packages;
         }
         if self.monorepo {
             discover_packages(repo_root)
         } else {
             Vec::new()
+        }
+    }
+
+    /// The packages that the discovery finds but that the workspace excludes.
+    pub fn excluded_packages(&self, repo_root: &Path) -> Vec<PackageConfig> {
+        if self.monorepo && self.packages.is_empty() {
+            workspace::discover_excluded_packages(repo_root)
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The first manifest that is not valid and from which the discovery needs the
+    /// packages or a name. `None` if the configuration lists the packages.
+    pub fn invalid_manifest(&self, repo_root: &Path) -> Option<InvalidManifest> {
+        if self.monorepo && self.packages.is_empty() {
+            workspace::invalid_manifest(repo_root)
+        } else {
+            None
+        }
+    }
+
+    /// The npm or Deno manifest in the root, if its list has to give the packages and gives
+    /// none.
+    pub fn list_without_package(&self, repo_root: &Path) -> Option<&'static str> {
+        if self.monorepo && self.packages.is_empty() {
+            workspace::list_without_package(repo_root)
+        } else {
+            None
         }
     }
 

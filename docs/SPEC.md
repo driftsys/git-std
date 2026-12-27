@@ -121,7 +121,7 @@ version file detection and updates.
 | `inquire`       | Interactive terminal prompts (type/scope/description selection) |
 | `yansi`         | Terminal colours and `--color` flag support                     |
 | `toml`          | `.git-std.toml` reading and version updates in TOML files       |
-| `jsonc-parser`  | Versions in `deno.json`, `deno.jsonc` and `project.json`        |
+| `jsonc-parser`  | `deno.json`, `deno.jsonc` and `project.json`                    |
 | `semver`        | Semantic version parsing and bumping                            |
 
 **Binary size target:** ~5-8 MB statically linked
@@ -592,11 +592,12 @@ version files in a directory that cannot be read: the bump treats them as
 missing, and releases without them. A changelog that it must update in such a
 directory stops it. A version file that is not valid UTF-8 and has no version is
 skipped, except a `VERSION` file, the `Cargo.toml` of a workspace,
-`pyproject.toml` next to a `poetry.lock`, and a file that the next paragraph
-names. If a `pre-bump` or `post-version` hook makes the changelog unreadable,
-the bump stops before the release commit. A lock file that cannot be updated
-gives only a warning. Failures have the same exit codes and diagnostic codes in
-monorepo mode.
+`pyproject.toml` next to a `poetry.lock`, a manifest that decides the packages
+of a monorepo (section 2.3.3), and a file that the next paragraph names. If a
+`pre-bump` or `post-version` hook makes the changelog unreadable, the bump stops
+before the release commit. A lock file that cannot be updated gives only a
+warning. Failures have the same exit codes and diagnostic codes in monorepo
+mode.
 
 A `Cargo.toml`, `pyproject.toml` or `project.toml` that is not valid TOML, or a
 `package.json`, `deno.json`, `deno.jsonc` or `project.json` that is not valid
@@ -625,6 +626,10 @@ of a workspace member that is not a package, if the parser can still read its
 `publish = false`. The version in a file that is not valid is not known. If the
 last tag of a package is outside the history, as after a squash merge, the
 package can then count as changed, and its file stops the bump.
+
+The manifests that decide the packages of a monorepo have no such exceptions
+(section 2.3.3): one that is not valid also stops the bump if it has no version,
+if Git ignores it, or if its package is not released.
 
 **Push:** with `--push`, the remote gets the branch and the tags, or nothing. If
 the remote rejects one of them, or does not support atomic pushes, the bump ends
@@ -951,8 +956,8 @@ version bump.
    priority).
 2. Auto-discovery from workspace manifests:
    - `Cargo.toml` `[workspace] members`
-   - `package.json` `workspaces`
-   - `deno.json` `workspace`
+   - `package.json` `workspaces` (see below)
+   - `deno.json` or `deno.jsonc` `workspace` (see below)
 
    The root is not a package here, even if the workspace
    lists it as a member (`"."`): its version is the root
@@ -965,14 +970,227 @@ version bump.
    list replaces the discovery.
 3. Fallback: subdirectories containing version files.
 
-A member of an npm workspace whose `package.json` is not valid UTF-8 or not
-valid JSON is not discovered by step 2, and there is no message. Correct such a
-manifest. A Cargo member whose `Cargo.toml` is not valid TOML is not discovered
-either, but it stops a bump of the root, except if the parser can still read its
-`publish = false`. A Deno member whose manifest is not strict JSON is discovered
-under the name of its directory, also if it only has a comment, which the bump
-accepts. If the manifest of a Deno or Cargo member, or of a listed package, is
-not valid UTF-8 and has a version, the bump stops with an error.
+**Patterns in an npm workspace:** the members are the directories that both npm
+and yarn 4 list for `workspaces` in the `package.json` of the root, with the
+differences below. The list can also be in `workspaces.packages`. The rules were
+compared with npm 11.17.0 and yarn 4.19.0:
+
+- `*` and `?` match inside one directory name, `**` as a whole name matches any
+  number of levels, also none, and `[ab]`, `[!a]`, `[^a]` and `{a,b}` have their
+  usual meaning. Each entry is relative to the root, also with `/` or `./` at
+  its start. A `/` at the start has only one effect, on the start of the search
+  (see below).
+- A wildcard does not match a name that starts with `.`. Nothing below a
+  directory `node_modules` is a member, also if an entry names it.
+- An entry with `!` excludes the directories that it matches, also hidden ones.
+  Its position in the list has no effect: another entry does not include them
+  again. There is one exception, as in npm and yarn: an entry without a wildcard
+  and with `/` at its end includes its directory again after an exclusion that
+  does not end with `/`, `*` or `]`, as in `!apps/web`, `apps/web/`. Letter case
+  is ignored for ASCII letters in an exclusion on every system; npm ignores it
+  only on macOS and Windows.
+- An entry with a wildcard does not give a directory below an excluded one if
+  its search has to go through the excluded one, as in yarn: `apps/**`,
+  `!apps/web` does not give `apps/web/e2e`. This applies if the last name in the
+  exclusion has no wildcard and no `/` after it, and if the exclusion has no `.`
+  or `..` as a name, except in a `./` at its start. Letter case counts here, and
+  a wildcard in the exclusion does not match a hidden name.
+- The search starts at the part of the entry before its first name with a
+  wildcard: `apps/web/*`, `!apps/web` gives `apps/web/e2e`, and `libs/**`,
+  `!libs` gives `libs/core`. But if one entry of the list has a wildcard in its
+  first name, such as `*`, the search for all entries with a wildcard starts at
+  the root: `*`, `apps/web/*`, `!apps/web` does not give `apps/web/e2e`. An
+  entry with `/` at its start, such as `/*`, does not have this effect. An entry
+  without a wildcard, such as `apps/web/e2e`, needs no search.
+- An exclusion can also match the text of another entry and then removes this
+  entry, as in npm: `packages/**`, `!packages/*` gives nothing. It does not do
+  this if a later entry matches the exclusion.
+- In these cases, only npm lists the directory, and git-std releases it: `x/**`
+  gives `x` too, an entry can start with `/`, `!!x` is the same as `x`, `\` is
+  the same as `/`, an entry can end with `?/`, and `!x/*` does not exclude `x`
+  if the entry is `x/`.
+- In these cases, only yarn 4 lists the directory, and git-std releases it: an
+  entry with `.` as a name after the first one, such as `packages/./a`, and an
+  entry with a hidden name after `**`, such as `packages/**/.old`.
+- A member whose `package.json` has no `name` is not a package. npm uses the
+  name of its directory, but yarn 1 ignores it.
+- The bump stops with exit code `2` before it changes any file, and names the
+  entry, if git-std does not support its pattern: a group such as `@(a|b)`,
+  braces without a comma or in other braces, a class such as `[[:alpha:]]`, `..`
+  after a wildcard, an exclusion with `\` or with `/.` at its end, or a pattern
+  that is not valid. This also holds with `--dry-run` and `--stable`. List the
+  packages in `[[packages]]` then. The other commands do not use such an entry
+  and print no message.
+- `git std tag` refuses the release commit with "unsafe release source path" if
+  an entry that is not an exclusion has a `\` or the name `..`, such as
+  `packages\*` or `x/../packages/*`, although the bump accepts this entry.
+- If the list gives a package, step 3 is not used: a directory that no entry
+  matches, such as `libs/helper` with a `VERSION` file, is not released, and
+  there is no message. To release it, list all packages in `[[packages]]`.
+- If the list gives a package, the `workspace` list of a `deno.json` or
+  `deno.jsonc` in the root is not used either. Deno uses both lists. To release
+  the members of both, list all packages in `[[packages]]`. A member with one
+  name in its `package.json` and another one in its `deno.json` has the name in
+  the `package.json`.
+- If the list gives no package, a Deno workspace decides if it gives one. If
+  not, and the list matches packages that are all ignored or excluded by these
+  rules, as with `packages/*`, `!packages/a` and only `packages/a`, step 3 is
+  not used and the bump stops with "no packages found" and exit code `2`, also
+  with `--stable`. The message names `package.json`.
+- Otherwise, step 3 decides: if the list is empty, if it matches no directory
+  with a `package.json`, or if no member has a name. Step 3 does not give a
+  directory with a `package.json` that an exclusion of the list matches.
+- The name in the `package.json` of an ignored or excluded directory is still a
+  commit scope, and also the one of a directory below an excluded one that only
+  a search through it finds. A release commit of an older version of git-std can
+  contain these names: `git std tag` accepts this commit. If the `package.json`
+  has no name, `git std tag` refuses the name of the directory.
+
+**Patterns in a Deno workspace:** in the `workspace` list of the root
+`deno.json` or `deno.jsonc`, an entry with `*` or `?`, or with `!` at its start,
+is a pattern or an exclusion. Each other entry is a path, and it is a package
+also without a manifest. The rules were compared with Deno 2.9.8:
+
+- `*` and `?` match inside one directory name. `**` as a whole name matches any
+  number of levels, also none. Letter case is ignored for ASCII letters.
+- A pattern gives each matching directory with a `deno.json`, a `deno.jsonc` or
+  a `package.json`.
+- A wildcard does not match a name that starts with `.`. Below the part before
+  the first wildcard, links to directories and the directories `node_modules`
+  and `.git` are not searched. With `"vendor": true` in the root manifest,
+  `vendor` in the root is not searched either.
+- Write the part before the first wildcard exactly as Git tracks it. With
+  another letter case or through a link, git-std can find a package but not its
+  commits.
+- An exclusion removes only directories that patterns give, not a path entry.
+  Its position in the list has no effect. `!x` removes `x` and not the
+  directories below it; `!x/**` removes both. `!x` without a wildcard needs the
+  exact letter case.
+- An invalid pattern such as `a**`, a pattern with `[` or `]`, and a pattern
+  with `..` before the first wildcard give no package. There is no message.
+- The name of a package comes from its `deno.json` or `deno.jsonc`, or else from
+  its directory. The name in a `package.json` is not used.
+- If neither Cargo nor npm gives a member, and a list with entries gives no
+  package, step 3 is not used and the bump stops with "no packages found" and
+  exit code `2`, also with `--stable`. For an empty list, step 3 is used.
+
+A `deno.json` or `deno.jsonc` can have comments, trailing commas and the other
+extensions that Deno accepts. A `package.json` must be strict JSON. Each of them
+can start with a byte order mark. This applies to the list of the members, to
+their names and to their dependencies.
+
+Step 2 reads the manifests in the root in the given order, until one of them
+gives members. If one that it reads is not valid or cannot be read, the packages
+are not known. The name of a member is not known if this applies to the
+`package.json` of an npm member, or to the `deno.json` or `deno.jsonc` of a Deno
+member. In both cases the bump stops with exit code `2` before it changes any
+file, and names the manifest. This also holds with `--dry-run`, `--stable` and
+`--package`, and for a member that has no new commit. Without `--stable`, the
+bump reads the manifests again after a `pre-bump` hook. The other commands do
+not name the manifest: they use the directory name of such a Deno member, and
+leave out such an npm member. So `git std changelog --package` and `git std tag`
+refuse the name of this npm member as unknown.
+
+These manifests do not cause this stop:
+
+- any manifest, if `[[packages]]` lists the packages;
+- a manifest in the root that step 2 does not read;
+- the `package.json` of a Deno member, because it does not give the name. But a
+  bump that writes the version in it stops (section 2.3);
+- a `package.json` in a directory that is not a member of the npm workspace.
+
+A Cargo member whose `Cargo.toml` is not valid TOML is not discovered, but it
+stops a bump of the root, except if the parser can still read `publish = false`
+in it. If the manifest of a Cargo member, or of a listed package, is not valid
+UTF-8 and has a version, the bump stops with an error.
+
+**Names and tags of the packages:**
+
+Two packages cannot have the same name, whether they are discovered or listed in
+`[[packages]]`. The bump stops with exit code `2` before it changes any file,
+and names both directories. It also stops if two packages with different names
+would have the same tags, because `tag_template` has no `{name}`. Both stops
+also hold with `--dry-run`, `--stable`, `--package` and `--no-tag`, and if only
+one of the packages has new commits: the tags of one package would count as
+releases of the other one. Without `--stable`, the bump checks this again after
+a `pre-bump` hook. If two packages, or a package and the root, would get the
+same tag in one release for another reason, the bump stops too, except with
+`--no-tag` or `--no-commit`.
+
+Of two `[[packages]]` entries with the same name and the same directory, only
+the first counts. If the names are different, both packages are released: both
+releases write the same files, and each one gets its own tag and changelog
+section. A package can have the name of the root, because the tags of the root
+do not have its name.
+
+The other commands do not have these stops. For two packages with the same name,
+`git std changelog --package` uses the first one. `git std tag` refuses a
+release commit that contains the same name twice, or in which two packages would
+get the same tag.
+
+A discovered package can get another name, for example `@s/web` in its
+`package.json` in place of the name `web` of its directory. The bump then does
+not find the tags with the old name, and would release all commits of the
+package again. So it stops with exit code `2` before it changes any file, and
+names the package and the tag, if both of these are true for the latest release
+tag with the name of the directory:
+
+- The commit of the tag contains the directory of the package.
+- The package has no release tag with its own name. Or the version of the tag is
+  higher than the one of each release tag with the name of the package, and the
+  version files of the package have the version of the tag. This second case
+  does not apply to calver.
+
+The order in which the tags with the two names were made has no effect. The stop
+also holds with `--dry-run`, and with `--package` also for a package that is not
+selected, or if no package has the given name. There is no stop:
+
+- if `[[packages]]` lists the packages;
+- if a package has the name of the directory;
+- if `tag_template` with the name of the directory gives
+  `versioning.tag_prefix`, because these are the tags of the root;
+- with `--stable`, which does not use the tags of the packages;
+- in `git std version` and `git std changelog`. Until the tag is added,
+  `git std changelog --package` and `git std changelog --full` list the commits
+  of the package since its last tag with the new name as unreleased, or all its
+  commits if there is no such tag. `--full -w` writes them to its changelog.
+
+To continue from the last release, add a tag with the name of the package to the
+commit of the tag, and push this tag by its name. The message shows the command
+if the version files of the package have the version of the tag. It shows none
+if this is true for two of the named packages and the same tag, if the new tag
+exists, or if the new tag has a character other than ASCII letters, digits and
+`@/._+-`.
+
+If the last names of two directories are the same, the tags with this name are
+searched for each of the two packages. A tag outside the history counts for a
+package only if its version is not higher than the version in the files of this
+package (section 2.3).
+
+The tag can also be from another package that has or had a directory with the
+same name. If that package has a tag with its own name and the same version on
+the same commit, the version files confirm nothing: a package with own release
+tags does not stop the bump, and there is no command for one without. A package
+that was in the repository at that time and has no release yet still stops the
+bump. List all packages in `[[packages]]` in this case. The bump does not find
+the old tags, and does not stop, if a renamed package is now in another
+directory, or if the old name is not the name of its directory. An example is a
+package with the tags of the name in its `deno.json` that now has the name in
+its `package.json`. In these cases, add a tag with the new name to the commit of
+the last release before the bump.
+
+`git std tag` refuses a release commit of an older version of git-std that
+contains a name that no package has any more, such as `web` in this example,
+with "unknown release package", and creates no tag. Tag such a commit before the
+update, or create its tags with `git tag`. If the tag of the package has the new
+name, the next bump continues from it. If it has the old name, the next bump
+stops and shows the command for the missing tag.
+
+The old name is still a commit scope only if it is the name of a directory in
+`crates/`, `packages/` or `modules/`. For a package in another directory,
+`scopes = ["web"]` keeps the old scope. Such a list replaces the names of these
+directories, so add the ones that you use as scopes. The names of the packages
+stay scopes.
 
 **Per-package bump algorithm:**
 
@@ -1206,7 +1424,8 @@ In a bump of a single project, git-std computes the text of `CHANGELOG.md` befor
 - Commands run in the directory where the bump was started.
 - `--dry-run` skips all lifecycle hooks.
 - `pre-bump` runs before version files change. With `--stable`, the stable branch
-  and its configuration commit already exist, and they stay if the hook fails.
+  and its configuration commit already exist. They stay if the hook fails or if
+  the bump stops after it.
 - `post-changelog` is skipped when `--skip-changelog` is
   used.
 - `post-bump` runs after the release commit, and after the tag and the push when

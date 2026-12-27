@@ -9,6 +9,14 @@ pub const NO_USER_CONFIG: [(&str, &str); 2] = [
     ("GIT_CONFIG_NOSYSTEM", "1"),
 ];
 
+/// Make npm ignore the configuration of the user and stay offline.
+const NPM: [(&str, &str); 4] = [
+    ("NPM_CONFIG_USERCONFIG", "/dev/null"),
+    ("NPM_CONFIG_GLOBALCONFIG", "/dev/null/none"),
+    ("NPM_CONFIG_UPDATE_NOTIFIER", "false"),
+    ("NPM_CONFIG_OFFLINE", "true"),
+];
+
 pub const WORKSPACE: &str = "[workspace]\nmembers = [\"m\", \"n\"]\n\
     [workspace.package]\nversion = \"1.0.0\"\n";
 pub const INHERITED: &str = "[package]\nname = \"m\"\nversion.workspace = true\n";
@@ -57,6 +65,18 @@ pub fn repository(files: &[(&str, &str)]) -> tempfile::TempDir {
     repo
 }
 
+/// Like [`repository`], for a package in a directory `a` that has another name. A tag with
+/// the name of the directory would stop the bump.
+#[allow(
+    dead_code,
+    reason = "not every test binary that includes this module uses it"
+)]
+pub fn repository_without_tag_of_a(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let repo = repository(files);
+    git(repo.path(), &["tag", "-d", "a@1.0.0"]);
+    repo
+}
+
 pub fn std_command(repo: &Path, args: &[&str]) -> std::process::Output {
     assert_cmd::Command::cargo_bin("git-std")
         .unwrap()
@@ -64,6 +84,7 @@ pub fn std_command(repo: &Path, args: &[&str]) -> std::process::Output {
         .envs(NO_USER_CONFIG)
         .env("GIT_STD_NO_UPDATE_CHECK", "1")
         .env("CARGO_NET_OFFLINE", "true")
+        .envs(NPM)
         .current_dir(repo)
         .output()
         .unwrap()

@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use super::PackageConfig;
+use super::manifest::ManifestReader;
 
 /// A dependency graph mapping each package name to its runtime dependents.
 ///
@@ -132,9 +133,7 @@ fn collect_cargo_workspace_deps(
 
 /// Parse `"dependencies"` from `package.json`, excluding `"devDependencies"`.
 fn parse_node_deps(pkg_dir: &Path, workspace_names: &[&str]) -> Option<Vec<String>> {
-    let pkg_json = pkg_dir.join("package.json");
-    let content = std::fs::read_to_string(&pkg_json).ok()?;
-    let json: serde_json::Value = serde_json::from_str(&content).ok()?;
+    let json = ManifestReader::default().json(&pkg_dir.join("package.json"))?;
 
     let mut deps = Vec::new();
 
@@ -169,8 +168,7 @@ fn parse_deno_deps(pkg_dir: &Path, workspace_names: &[&str]) -> Option<Vec<Strin
         .map(|f| pkg_dir.join(f))
         .find(|p| p.exists())?;
 
-    let content = std::fs::read_to_string(&deno_path).ok()?;
-    let json: serde_json::Value = serde_json::from_str(&content).ok()?;
+    let json = ManifestReader::default().json(&deno_path)?;
 
     let mut deps = Vec::new();
 

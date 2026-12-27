@@ -435,6 +435,17 @@ fn an_invalid_file_is_named_before_a_tag_that_exists() {
     assert_stops_without_stable(path, "n/Cargo.toml");
 }
 
+/// The same order without `monorepo`.
+#[test]
+fn an_invalid_file_of_a_single_project_is_named_before_a_tag_that_exists() {
+    let repo = repository(&[("Cargo.toml", BROKEN)]);
+    let path = repo.path();
+    let tree = ["commit-tree", "-m", "chore: release", "HEAD^{tree}"];
+    let commit = git(path, &tree);
+    git(path, &["tag", "v1.1.0", commit.trim()]);
+    assert_stops_without_stable(path, "Cargo.toml");
+}
+
 /// The hook runs after the first check of the files.
 #[test]
 fn a_file_that_a_pre_bump_hook_makes_invalid_stops_the_bump() {

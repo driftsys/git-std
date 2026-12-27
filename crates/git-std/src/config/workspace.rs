@@ -11,13 +11,16 @@ use std::path::{Component, Path, PathBuf};
 
 use super::PackageConfig;
 use super::cargo_workspace::{self, remove_excluded_crates, without_dots};
+use super::deno_workspace;
+use super::manifest::{InvalidManifest, ManifestReader};
+use super::npm_workspace;
 
 /// Discover packages from workspace manifests.
 ///
 /// A workspace can list its own root as a member. This member is not a package
 /// here, because its version is the one of the root.
 pub fn discover_packages(root: &Path) -> Vec<PackageConfig> {
-    let mut packages = discover_members(root);
+    let mut packages = discover_members(root, &mut ManifestReader::default());
     // Two patterns can match one directory.
     let mut seen = std::collections::HashSet::new();
     packages
@@ -27,13 +30,28 @@ pub fn discover_packages(root: &Path) -> Vec<PackageConfig> {
 
 /// The package in the root, if the workspace lists it as a member.
 pub fn discover_root_member(root: &Path) -> Option<PackageConfig> {
-    discover_members(root).into_iter().find(is_root)
+    let packages = discover_members(root, &mut ManifestReader::default());
+    packages.into_iter().find(is_root)
 }
 
-/// The names of the crates that `members` matches and the Cargo workspace excludes.
-pub fn discover_excluded_names(root: &Path) -> Vec<String> {
-    let excluded = cargo_workspace::members(root, true).unwrap_or_default();
-    excluded.into_iter().map(|package| package.name).collect()
+/// The first manifest that is not valid and from which the discovery needs the members or
+/// a name. Without it, the packages can have other names, or be other ones.
+pub fn invalid_manifest(root: &Path) -> Option<InvalidManifest> {
+    let mut manifests = ManifestReader::default();
+    discover_members(root, &mut manifests);
+    manifests.invalid
+}
+
+/// The packages that a pattern of the Cargo workspace, or else of the npm workspace,
+/// matches, but that are not members.
+pub fn discover_excluded_packages(root: &Path) -> Vec<PackageConfig> {
+    let manifests = &mut ManifestReader::default();
+    let mut excluded = cargo_workspace::members(root, true, manifests).unwrap_or_default();
+    let members = cargo_workspace::members(root, false, manifests).unwrap_or_default();
+    if members.is_empty() {
+        excluded.extend(npm_workspace::ignored(root));
+    }
+    excluded
 }
 
 /// Whether the path is empty or has only `.` components.
@@ -43,95 +61,45 @@ fn is_root(package: &PackageConfig) -> bool {
         .all(|part| part == Component::CurDir)
 }
 
-/// Tries each ecosystem in priority order and returns the first non-empty
-/// result. Falls back to scanning subdirectories for version files.
-fn discover_members(root: &Path) -> Vec<PackageConfig> {
-    if let Some(pkgs) = cargo_workspace::members(root, false).filter(|p| !p.is_empty()) {
-        return pkgs;
-    }
-    if let Some(pkgs) = discover_node(root).filter(|p| !p.is_empty()) {
-        return pkgs;
-    }
-    if let Some(pkgs) = discover_deno(root).filter(|p| !p.is_empty()) {
-        return pkgs;
-    }
-    discover_plain(root)
+/// Tries each ecosystem in priority order. Falls back to scanning subdirectories for
+/// version files, except if Deno has a `workspace` list with entries, or if npm ignores
+/// all packages that its list matches.
+fn discover_members(root: &Path, manifests: &mut ManifestReader) -> Vec<PackageConfig> {
+    cargo_or_node(root, manifests)
+        .or_else(|| deno_workspace::members(root, manifests))
+        .or_else(|| is_all_ignored(root).then(Vec::new))
+        .unwrap_or_else(|| discover_plain(root))
 }
 
-/// Discover npm/yarn/pnpm workspace members from `package.json`.
-fn discover_node(root: &Path) -> Option<Vec<PackageConfig>> {
-    let pkg_path = root.join("package.json");
-    let content = std::fs::read_to_string(&pkg_path).ok()?;
-    let json: serde_json::Value = serde_json::from_str(&content).ok()?;
-
-    let workspaces = json.get("workspaces")?;
-    // npm/yarn: "workspaces": ["packages/*"]
-    // pnpm: "workspaces": ["packages/*"] (same format in package.json)
-    let patterns = workspaces.as_array()?;
-
-    let mut packages = Vec::new();
-    for pattern in patterns {
-        let glob = pattern.as_str()?;
-        for path in expand_glob(root, glob) {
-            let pkg_json = root.join(&path).join("package.json");
-            if let Some(name) = read_json_name(&pkg_json) {
-                packages.push(PackageConfig {
-                    name,
-                    path,
-                    ..Default::default()
-                });
-            }
-        }
-    }
-    Some(packages)
+/// Whether npm ignores packages that the `workspaces` list matches. The list gives no other
+/// package if this decides.
+fn is_all_ignored(root: &Path) -> bool {
+    !npm_workspace::ignored(root).is_empty()
 }
 
-/// Read `"name"` from a `package.json` or `deno.json`.
-fn read_json_name(path: &Path) -> Option<String> {
-    let content = std::fs::read_to_string(path).ok()?;
-    let json: serde_json::Value = serde_json::from_str(&content).ok()?;
-    json.get("name")?.as_str().map(String::from)
+/// The members of the Cargo workspace, or else of the npm workspace. `None` if neither
+/// has a member.
+fn cargo_or_node(root: &Path, manifests: &mut ManifestReader) -> Option<Vec<PackageConfig>> {
+    cargo_workspace::members(root, false, manifests)
+        .filter(|members| !members.is_empty())
+        .or_else(|| npm_workspace::members(root, manifests).filter(|m| !m.is_empty()))
 }
 
-/// Discover Deno workspace members from `deno.json` or `deno.jsonc`.
-fn discover_deno(root: &Path) -> Option<Vec<PackageConfig>> {
-    let deno_path = ["deno.json", "deno.jsonc"]
-        .iter()
-        .map(|f| root.join(f))
-        .find(|p| p.exists())?;
-
-    let content = std::fs::read_to_string(&deno_path).ok()?;
-    let json: serde_json::Value = serde_json::from_str(&content).ok()?;
-
-    let workspace = json.get("workspace")?;
-    let members = workspace.as_array().or_else(|| {
-        workspace
-            .as_object()
-            .and_then(|o| o.get("members"))
-            .and_then(|m| m.as_array())
-    })?;
-
-    let mut packages = Vec::new();
-    for member in members {
-        let path = member.as_str()?;
-        let deno_json = root.join(path).join("deno.json");
-        let deno_jsonc = root.join(path).join("deno.jsonc");
-        let name = read_json_name(&deno_json)
-            .or_else(|| read_json_name(&deno_jsonc))
-            .unwrap_or_else(|| {
-                Path::new(path)
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or(path)
-                    .to_string()
-            });
-        packages.push(PackageConfig {
-            name,
-            path: path.to_string(),
-            ..Default::default()
-        });
+/// The name of the npm or Deno manifest in `root`, if its list has entries and decides the
+/// packages, but gives none.
+pub fn list_without_package(root: &Path) -> Option<&'static str> {
+    let manifests = &mut ManifestReader::default();
+    if cargo_or_node(root, manifests).is_some() {
+        return None;
     }
-    Some(packages)
+    let deno = deno_workspace::members(root, manifests);
+    if deno.iter().flatten().any(|package| !is_root(package)) {
+        None
+    } else if is_all_ignored(root) {
+        Some("package.json")
+    } else {
+        deno.and_then(|_| deno_workspace::root_manifest(root))
+    }
 }
 
 /// Version files that indicate a package directory.
@@ -163,6 +131,7 @@ fn discover_plain(root: &Path) -> Vec<PackageConfig> {
     }
 
     remove_excluded_crates(root, &mut packages);
+    npm_workspace::remove_excluded(root, &mut packages);
     packages.sort_by(|a, b| a.name.cmp(&b.name));
     packages
 }

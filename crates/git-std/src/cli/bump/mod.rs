@@ -11,7 +11,9 @@ pub(crate) mod package_tags;
 mod plan;
 mod push;
 mod release_section;
+mod renamed_packages;
 mod result;
+mod shared_tags;
 mod stable;
 mod stable_config;
 mod version_facts;
@@ -199,11 +201,21 @@ pub fn run(config: &crate::config::ProjectConfig, opts: &BumpOptions) -> i32 {
     }
 
     // Before the plan of the bump, because the current version can come from these files.
-    if let Ok(workdir) = git::workdir(std::path::Path::new("."))
-        && let Err(failure) =
-            current_version::check_readable(&workdir, config, opts.stable.is_some())
-    {
-        return error::version_file_failure(opts, &workdir, &failure);
+    if let Ok(workdir) = git::workdir(std::path::Path::new(".")) {
+        let is_stable = opts.stable.is_some();
+        if let Err(failure) = current_version::check_readable(&workdir, config, is_stable) {
+            return error::version_file_failure(opts, &workdir, &failure);
+        }
+        if let Some(manifest) = config.list_without_package(&workdir) {
+            let message = format!(
+                "monorepo = true but no packages found: \
+                 the workspace list in {manifest} gives no package"
+            );
+            return error::machine_or_human_error(opts, "GITSTD-BUMP-PLAN", message, 2);
+        }
+        if let Err(code) = shared_tags::refuse_shared_tags(opts, &workdir, config) {
+            return code;
+        }
     }
 
     if opts.stable.is_some() {

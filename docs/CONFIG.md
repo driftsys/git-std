@@ -274,6 +274,38 @@ version. To give it a package version too, list it with
 `path = "."`, together with all other packages: this list
 replaces the discovery.
 
+From `workspaces` in a `package.json`, the packages are the
+members that both npm and yarn 4 list, with the differences
+that SPEC section 2.3.3 names: a directory that an entry
+such as `!packages/old` matches, a directory that
+`packages/**` finds only below it, a hidden directory that
+only a wildcard matches, and everything below `node_modules`
+are not released. To release such a directory, list all
+packages here. If an entry has a pattern that git-std does
+not support, such as `!packages/@(a|b)`, the bump stops with
+exit code `2` and names the entry. It also stops, with "no
+packages found", if none of the packages that the list
+matches is left and no Cargo or Deno workspace gives a
+package: the subdirectories are not searched for version
+files in this case.
+
+The `workspace` list of a `deno.json` is used if neither
+Cargo nor npm gives a member. In it, the patterns `*`, `?`
+and `**` and exclusions such as `!packages/old` select the
+packages. A directory with only a `package.json` is a
+package too, with the name of its directory. If a list with
+entries gives no package, the bump stops, also with
+`--stable`: the subdirectories are not searched for version
+files. SPEC section 2.3.3 has the exact rules.
+
+The bump stops with exit code `2` and names the file if a
+manifest that decides the packages is not valid. This is a
+workspace manifest in the root, the `package.json` of an npm
+member, or the `deno.json` or `deno.jsonc` of a Deno member.
+The `package.json` of a Deno member must be valid if the
+bump writes the version in it. SPEC section 2.3.3 has the
+exceptions.
+
 ```toml
 [[packages]]
 name = "core"
@@ -298,6 +330,58 @@ hidden = ["chore"]
 | `changelog`     | table  | Optional changelog config override         |
 
 Entries with missing `name` or `path` are silently skipped.
+
+Each package needs its own name, also if the packages are
+discovered. If two packages have the same name, or the same
+tags because `tag_template` has no `{name}`, the bump stops
+with exit code `2`. To give a discovered package another
+name:
+
+- for an npm or Cargo member, change `name` in its manifest;
+- for a Deno member, set `name` in its `deno.json`;
+- for a package that is found by its version file, rename its
+  directory;
+- or list all packages here with different names.
+
+If a discovered package has a new name, its old tags do not
+count any more. The bump stops with exit code `2` if a
+release tag has the name of the directory of a package, such
+as `web@1.4.2` for `@s/web` in `packages/web`, the commit of
+this tag contains the directory, and one of these is true:
+
+- The package has no release tag with its own name.
+- The tag has a higher version than the release tags with
+  the name of the package, and the version files of the
+  package have this version. This does not apply to calver.
+
+There is no stop if another package has the name of the
+directory, or with `--stable`. There is also none if the
+tags with the name of the directory are the tags of the
+root, as with `tag_prefix = "app@"` and `packages/app`.
+
+Add a tag with the new name to the same commit and push it
+by its name, or list all packages here. The message shows
+the command if the version files have the version of the
+tag, for example:
+
+```bash
+git tag @s/web@1.4.2 d38e6d1dfe21c0f0ca1e235ddf6c79fe70eb8d89
+```
+
+The name of the directory is then still a commit scope only
+if the directory is directly in `crates/`, `packages/` or
+`modules/`. For another directory, `scopes = ["web"]` keeps
+this scope. Such a list replaces the names of the
+directories in these three, so add the ones that you use as
+scopes. The names of the packages stay scopes.
+
+`git std changelog` does not stop: until the tag is added,
+`--package` and `--full` list the commits of the package
+since its last tag with the new name as unreleased, or all
+its commits if there is no such tag.
+
+If an entry is repeated with the same name and path, only
+the first one counts.
 
 ## Inferred settings
 

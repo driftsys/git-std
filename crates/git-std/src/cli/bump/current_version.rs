@@ -44,6 +44,7 @@ pub(super) fn check_readable(
     config: &ProjectConfig,
     is_stable: bool,
 ) -> Result<(), VersionFileFailure> {
+    check_discovery(root, config)?;
     let custom = find_custom_version_files(root, &config.version_files);
     if is_stable {
         // This bump writes one version into all files.
@@ -63,6 +64,14 @@ pub(super) fn check_readable(
     Ok(())
 }
 
+/// Check that the discovery can read the manifests that decide the packages and their
+/// names. Otherwise the bump would release other packages, or a package with another name.
+fn check_discovery(root: &Path, config: &ProjectConfig) -> Result<(), VersionFileFailure> {
+    config.invalid_manifest(root).map_or(Ok(()), |manifest| {
+        Err(VersionFileFailure::read(&manifest.path, manifest.cause))
+    })
+}
+
 /// Check that no version file of the packages with a new version, in `released`, or
 /// of the root, if it gets one, is a symbolic link or is behind one, and that no entry
 /// of them names a file with another case than Git. Also check that the TOML and JSON
@@ -73,6 +82,7 @@ pub(super) fn check_release_paths(
     released: &[&str],
     is_root_released: bool,
 ) -> Result<(), VersionFileFailure> {
+    check_discovery(root, config)?;
     let tracked = TrackedNames::new(root);
     let packages = written_packages(root, config);
     for package in &config.resolved_packages(root) {

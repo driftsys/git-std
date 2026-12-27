@@ -3,6 +3,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use super::PackageConfig;
+use super::manifest::ManifestReader;
 use super::workspace::expand_glob;
 
 /// Whether the `[workspace]` table of the manifest in `root` excludes the crate in `dir`.
@@ -25,9 +26,12 @@ pub fn is_excluded(root: &Path, workspace: &toml::Value, dir: &Path) -> bool {
 
 /// The crates that `members` in the `Cargo.toml` of `root` matches, without those that the
 /// workspace excludes, or only those.
-pub(super) fn members(root: &Path, excluded: bool) -> Option<Vec<PackageConfig>> {
-    let content = std::fs::read_to_string(root.join("Cargo.toml")).ok()?;
-    let table: toml::Table = content.parse().ok()?;
+pub(super) fn members(
+    root: &Path,
+    excluded: bool,
+    manifests: &mut ManifestReader,
+) -> Option<Vec<PackageConfig>> {
+    let table = manifests.toml(&root.join("Cargo.toml"))?;
     let workspace = table.get("workspace")?;
 
     let mut packages = Vec::new();

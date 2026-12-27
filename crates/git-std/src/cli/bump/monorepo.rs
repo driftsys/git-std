@@ -31,7 +31,9 @@ use super::plan::parse_release_level;
 use super::push::{
     print_planned_push, push_release, push_target, refuse_submodule_only_push, release_push_command,
 };
+use super::renamed_packages::refuse_renamed_packages;
 use super::result::print_skipped;
+use super::shared_tags::{refuse_equal_tags, refuse_shared_tags};
 use super::version_files::DEPENDENCIES;
 
 /// A per-package bump plan entry.
@@ -274,6 +276,27 @@ pub(super) fn plan_monorepo_bump(
         );
     }
 
+    let head_oid = match git::head_oid(dir) {
+        Ok(oid) => oid,
+        Err(e) => {
+            return git_failure(opts, format!("cannot resolve HEAD: {e}"));
+        }
+    };
+
+    let tag_template = &config.versioning.tag_template;
+
+    // Collect all tags once to avoid O(n) git subprocess calls.
+    let all_tags = match package_release_tags(&workdir, config, &all_packages) {
+        Ok(tags) => tags,
+        Err(e) => {
+            return git_failure(opts, format!("cannot read tags: {e}"));
+        }
+    };
+
+    if let Err(code) = refuse_renamed_packages(opts, &workdir, config, &all_packages) {
+        return code;
+    }
+
     let packages: Vec<&PackageConfig> = if packages_filter.is_empty() {
         all_packages.iter().collect()
     } else {
@@ -295,23 +318,6 @@ pub(super) fn plan_monorepo_bump(
     if let Some(reason) = refused_level(config, opts, &packages) {
         return machine_or_human_error(opts, "GITSTD-INVALID-ARGUMENT", reason, 2);
     }
-
-    let head_oid = match git::head_oid(dir) {
-        Ok(oid) => oid,
-        Err(e) => {
-            return git_failure(opts, format!("cannot resolve HEAD: {e}"));
-        }
-    };
-
-    let tag_template = &config.versioning.tag_template;
-
-    // Collect all tags once to avoid O(n) git subprocess calls.
-    let all_tags = match package_release_tags(&workdir, config, &all_packages) {
-        Ok(tags) => tags,
-        Err(e) => {
-            return git_failure(opts, format!("cannot read tags: {e}"));
-        }
-    };
 
     // A level applies only to a package that has a release.
     let untagged = packages
@@ -391,6 +397,9 @@ pub(super) fn plan_monorepo_bump(
         return version_file_failure(opts, &workdir, &failure);
     }
 
+    if let Err(code) = refuse_equal_tags(opts, root_plan.as_ref(), &package_plans) {
+        return code;
+    }
     let root_tag = root_plan.iter().map(|plan| plan.tag.as_str());
     let package_tags = package_plans.iter().map(|plan| plan.tag_name.as_str());
     if let Err(code) = refuse_existing_tag(dir, opts, root_tag.chain(package_tags)) {
@@ -612,6 +621,9 @@ fn finalize_monorepo_bump(
         .and_then(|()| crate::ecosystem::check_versions_kept(&files_before));
     if let Err(failure) = checked {
         return version_file_failure(opts, workdir, &failure);
+    }
+    if let Err(code) = refuse_shared_tags(opts, workdir, config) {
+        return code;
     }
 
     let (all_modified, all_synced_locks) =

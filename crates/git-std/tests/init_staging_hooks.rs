@@ -72,3 +72,18 @@ fn an_edit_of_the_tracked_commands_of_an_active_shim_is_not_staged() {
     let unstaged = git(root, &["diff", "--name-only"]);
     assert_eq!(unstaged, ".githooks/pre-commit.hooks\n");
 }
+
+/// A clone does not get the shim, so the hook does not run there.
+#[test]
+fn the_commands_of_an_ignored_shim_are_not_staged() {
+    let repo = repository(&[(".gitignore", ".githooks/pre-commit\n")]);
+    let root = repo.path();
+    write(root, ".githooks/pre-commit.hooks", "! true\n");
+
+    let (code, messages) = init(root, "pre-commit", &[]);
+
+    assert_eq!(code, 0, "{messages}");
+    assert!(root.join(".githooks/pre-commit").is_file());
+    let untracked = git(root, &["ls-files", "--others", "--exclude-standard"]);
+    assert_eq!(untracked, ".githooks/pre-commit.hooks\n", "{messages}");
+}
