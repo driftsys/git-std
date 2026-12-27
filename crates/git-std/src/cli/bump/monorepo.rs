@@ -32,6 +32,7 @@ use super::push::{
     print_planned_push, push_release, push_target, refuse_submodule_only_push, release_push_command,
 };
 use super::result::print_skipped;
+use super::shared_tags::{refuse_equal_tags, refuse_shared_tags};
 use super::version_files::DEPENDENCIES;
 
 /// A per-package bump plan entry.
@@ -391,6 +392,9 @@ pub(super) fn plan_monorepo_bump(
         return version_file_failure(opts, &workdir, &failure);
     }
 
+    if let Err(code) = refuse_equal_tags(opts, root_plan.as_ref(), &package_plans) {
+        return code;
+    }
     let root_tag = root_plan.iter().map(|plan| plan.tag.as_str());
     let package_tags = package_plans.iter().map(|plan| plan.tag_name.as_str());
     if let Err(code) = refuse_existing_tag(dir, opts, root_tag.chain(package_tags)) {
@@ -612,6 +616,9 @@ fn finalize_monorepo_bump(
         .and_then(|()| crate::ecosystem::check_versions_kept(&files_before));
     if let Err(failure) = checked {
         return version_file_failure(opts, workdir, &failure);
+    }
+    if let Err(code) = refuse_shared_tags(opts, workdir, config) {
+        return code;
     }
 
     let (all_modified, all_synced_locks) =

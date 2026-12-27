@@ -12,6 +12,7 @@ mod plan;
 mod push;
 mod release_section;
 mod result;
+mod shared_tags;
 mod stable;
 mod stable_config;
 mod version_facts;
@@ -210,6 +211,9 @@ pub fn run(config: &crate::config::ProjectConfig, opts: &BumpOptions) -> i32 {
                  the workspace list in {manifest} gives no package"
             );
             return error::machine_or_human_error(opts, "GITSTD-BUMP-PLAN", message, 2);
+        }
+        if let Err(code) = shared_tags::refuse_shared_tags(opts, &workdir, config) {
+            return code;
         }
     }
 

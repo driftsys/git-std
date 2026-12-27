@@ -318,10 +318,18 @@ impl ProjectConfig {
     /// Resolve the effective package list.
     ///
     /// Returns explicit `[[packages]]` if non-empty, otherwise auto-discovers
-    /// from workspace manifests when `monorepo = true`.
+    /// from workspace manifests when `monorepo = true`. Of two entries with one name and
+    /// one directory, only the first counts.
     pub fn resolved_packages(&self, repo_root: &Path) -> Vec<PackageConfig> {
         if !self.packages.is_empty() {
-            return self.packages.clone();
+            let mut packages = self.packages.clone();
+            // One package can be listed twice.
+            let mut seen = std::collections::HashSet::new();
+            packages.retain(|package| {
+                let directory = cargo_workspace::without_dots(Path::new(&package.path));
+                seen.insert((package.name.clone(), directory))
+            });
+            return packages;
         }
         if self.monorepo {
             discover_packages(repo_root)

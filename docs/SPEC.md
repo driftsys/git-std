@@ -1033,6 +1033,26 @@ stops a bump of the root, except if the parser can still read `publish = false`
 in it. If the manifest of a Cargo member, or of a listed package, is not valid
 UTF-8 and has a version, the bump stops with an error.
 
+**Names and tags of the packages:**
+
+Two packages cannot have the same name, whether they are discovered or listed in
+`[[packages]]`. The bump stops with exit code `2` before it changes any file,
+and names both directories. It also stops if two packages with different names
+would have the same tags, because `tag_template` has no `{name}`. Both stops
+also hold with `--dry-run`, `--stable`, `--package` and `--no-tag`, and if only
+one of the packages has new commits: the tags of one package would count as
+releases of the other one. Without `--stable`, the bump checks this again after
+a `pre-bump` hook. If two packages, or a package and the root, would get the
+same tag in one release for another reason, the bump stops too, except with
+`--no-tag` or `--no-commit`.
+
+Of two `[[packages]]` entries with the same name and the same directory, only
+the first counts. If the names are different, both packages are released: both
+releases write the same files, and each one gets its own tag and changelog
+section. A package can have the name of the root, because the tags of the root
+do not have its name. Other commands do not stop. For two packages with the same
+name, `git std changelog --package` uses the first one.
+
 **Per-package bump algorithm:**
 
 1. Collect all tags once.

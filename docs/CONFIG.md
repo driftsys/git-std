@@ -315,6 +315,21 @@ hidden = ["chore"]
 
 Entries with missing `name` or `path` are silently skipped.
 
+Each package needs its own name, also if the packages are
+discovered. If two packages have the same name, or the same
+tags because `tag_template` has no `{name}`, the bump stops
+with exit code `2`. To give a discovered package another
+name:
+
+- for an npm or Cargo member, change `name` in its manifest;
+- for a Deno member, set `name` in its `deno.json`;
+- for a package that is found by its version file, rename its
+  directory;
+- or list all packages here with different names.
+
+If an entry is repeated with the same name and path, only
+the first one counts.
+
 ## Inferred settings
 
 These are not configurable — git-std resolves them automatically:
