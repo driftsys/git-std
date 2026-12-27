@@ -3,6 +3,7 @@
 
 mod version_file_support;
 
+use std::path::Path;
 use version_file_support::*;
 
 const MONOREPO: (&str, &str) = (".git-std.toml", "monorepo = true\n");
@@ -16,6 +17,13 @@ fn listed(versioning: &str, packages: &[(&str, &str)]) -> String {
         "monorepo = true\n{versioning}{}",
         entries.collect::<String>()
     )
+}
+
+fn assert_other_forms_stop(repo: &Path, args: &[&str], message: &str) {
+    let output = std_command(repo, &[&["bump"], args].concat());
+    assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+    let error = with_slashes(&text(&output.stderr));
+    assert!(error.contains(message), "{args:?}: {error}");
 }
 
 /// In some of the cases, only one of the two packages has a new commit.
@@ -69,10 +77,9 @@ fn two_packages_with_one_name_stop_the_bump() {
         let result = std::panic::catch_unwind(|| {
             let repo = repository(&files);
             assert_stops_with(repo.path(), paths, CODE, &message);
-            let output = std_command(repo.path(), &["bump", "--package", "web"]);
-            assert_eq!(output.status.code(), Some(2), "{output:?}");
-            let error = with_slashes(&text(&output.stderr));
-            assert!(error.contains(&message), "{error}");
+            assert_other_forms_stop(repo.path(), &["--package", "web"], &message);
+            assert_other_forms_stop(repo.path(), &["--no-tag"], &message);
+            assert_other_forms_stop(repo.path(), &["--stable", "--no-tag"], &message);
         });
         if result.is_err() {
             failures.push(paths);
@@ -89,6 +96,8 @@ fn two_packages_with_one_tag_stop_the_bump() {
     let message = "the packages 'one' (a) and 'two' (n) would have the same tags: \
                    tag_template \"p{version}\" needs {name}";
     assert_stops_with(repo.path(), "tag_template", CODE, message);
+    assert_other_forms_stop(repo.path(), &["--no-tag"], message);
+    assert_other_forms_stop(repo.path(), &["--stable", "--no-tag"], message);
 }
 
 #[test]

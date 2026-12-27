@@ -292,11 +292,18 @@ fn another_manifest_that_is_not_valid_does_not_stop_the_bump() {
         "{\"name\": \"a\", \"version\": \"1.0.0\"}",
     );
     let listed = "monorepo = true\n[[packages]]\nname = \"a\"\npath = \"a\"\n";
+    let listed = (".git-std.toml", listed);
     let broken = ("n/deno.json", "{");
-    let npm = ("package.json", "{\"workspaces\": [\"a\"]}");
+    let npm = |workspaces| ("package.json", workspaces);
+    let deno = ("deno.json", "{\"workspace\": [\"a\", \"n\"]}");
+    let unsupported = "{\"workspaces\": [\"a\", \"!@(b|c)\"]}";
+    let excluded = "{\"workspaces\": [\"packages/*\", \"!packages/a\"]}";
+    let package = ("packages/a/package.json", member.1);
     for files in [
-        vec![(".git-std.toml", listed), member, broken],
-        vec![MONOREPO, npm, member, broken],
+        vec![listed, member, deno, broken],
+        vec![listed, member, npm(unsupported)],
+        vec![listed, member, npm(excluded), package],
+        vec![MONOREPO, npm("{\"workspaces\": [\"a\"]}"), member, broken],
     ] {
         let repo = repository(&files);
         succeeds(repo.path(), &["bump"]);
@@ -353,4 +360,25 @@ fn a_manifest_that_a_pre_bump_hook_makes_invalid_stops_the_bump() {
     let expected = "cannot read a/deno.json: it is not a valid JSON file";
     assert!(error.contains(expected), "{error}");
     assert_eq!(git(repo.path(), &["for-each-ref"]), refs);
+}
+
+/// Cargo comes before npm, and npm before Deno.
+#[test]
+fn the_first_manifest_with_members_decides() {
+    let cargo = ("Cargo.toml", "[workspace]\nmembers = [\"a\"]\n");
+    let crate_a = (
+        "a/Cargo.toml",
+        "[package]\nname = \"crate-a\"\nversion = \"1.0.0\"\n",
+    );
+    let npm = ("package.json", "{\"workspaces\": [\"m\"]}");
+    let member = ("m/package.json", "{\"name\": \"npm-m\"}");
+    let deno = ("deno.json", "{\"workspace\": [\"n\"]}");
+    let member_n = ("n/deno.json", "{\"name\": \"deno-n\"}");
+    let all = [cargo, crate_a, npm, member, deno, member_n];
+    for (first, expected) in [(0, "crate-a"), (2, "npm-m"), (4, "deno-n")] {
+        let repo = repository(&[&[MONOREPO], &all[first..]].concat());
+        // These tags have the names of the directories.
+        git(repo.path(), &["tag", "-d", "a@1.0.0", "m@1.0.0"]);
+        assert_eq!(planned_names(repo.path()), [expected]);
+    }
 }

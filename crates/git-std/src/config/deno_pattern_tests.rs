@@ -115,7 +115,19 @@ fn paths_and_an_empty_list_stay_as_they_are() {
         (r#"["mods/docs"]"#, &["docs mods/docs"]),
         (r#"["mods/web"]"#, &[WEB]),
         ("[]", &["scanned packages/scanned"]),
+        (r#"["mods/a", "./mods/a"]"#, &[A]),
+        // An entry that is not a string.
+        (r#"["mods/a", 1]"#, &["scanned packages/scanned"]),
     ]);
+}
+
+#[test]
+fn deno_json_decides_over_deno_jsonc() {
+    let project = project(r#"{"workspace": ["mods/a"]}"#);
+    let other = r#"{"name": "other", "workspace": ["mods/b"]}"#;
+    write(project.path(), "deno.jsonc", other);
+    write(project.path(), "mods/a/deno.jsonc", other);
+    assert_eq!(packages(project.path()), [A]);
 }
 
 #[test]
@@ -127,6 +139,10 @@ fn the_vendor_directory_of_deno_has_no_members() {
         let manifest = format!("{{\"vendor\": {vendor}, \"workspace\": [\"*/x\"]}}");
         assert_eq!(packages(project(&manifest).path()), expected, "{vendor}");
     }
+    // Only the one in the root.
+    let project = project(r#"{"vendor": true, "workspace": ["mods/v*"]}"#);
+    write(project.path(), "mods/vendor/deno.json", "{}");
+    assert_eq!(packages(project.path()), ["vendor mods/vendor"]);
 }
 
 #[cfg(unix)]

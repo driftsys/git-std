@@ -223,28 +223,30 @@ fn a_deno_pattern_releases_its_packages_without_the_excluded_ones() {
 /// The bump must not release packages that the workspace does not have.
 #[test]
 fn a_deno_list_without_a_package_stops_the_bump() {
-    let files = deno("[\"apps/*\"]");
-    let files = files.each_ref().map(|(name, text)| (*name, text.as_str()));
-    let repo = repository(&files, "feat: add", &["packages/a/change"]);
-    let path = repo.path();
-    let refs = git(path, &["for-each-ref"]);
+    for list in ["[\"apps/*\"]", "[\".\"]"] {
+        let files = deno(list);
+        let files = files.each_ref().map(|(name, text)| (*name, text.as_str()));
+        let repo = repository(&files, "feat: add", &["packages/a/change"]);
+        let path = repo.path();
+        let refs = git(path, &["for-each-ref"]);
 
-    for args in [&[][..], &["--dry-run"], &["--stable"]] {
-        let output = std::process::Command::new(env!("CARGO_BIN_EXE_git-std"))
-            .arg("bump")
-            .args(args)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_STD_NO_UPDATE_CHECK", "1")
-            .current_dir(path)
-            .output()
-            .unwrap();
+        for args in [&[][..], &["--dry-run"], &["--stable"]] {
+            let output = std::process::Command::new(env!("CARGO_BIN_EXE_git-std"))
+                .arg("bump")
+                .args(args)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_STD_NO_UPDATE_CHECK", "1")
+                .current_dir(path)
+                .output()
+                .unwrap();
 
-        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
-        let error = String::from_utf8_lossy(&output.stderr);
-        let cause = "no packages found: the workspace list in deno.json gives no package";
-        assert!(error.contains(cause), "{args:?}: {error}");
-        assert_eq!(git(path, &["for-each-ref"]), refs, "{args:?}");
-        assert_eq!(git(path, &["status", "--porcelain"]), "", "{args:?}");
+            assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+            let error = String::from_utf8_lossy(&output.stderr);
+            let cause = "no packages found: the workspace list in deno.json gives no package";
+            assert!(error.contains(cause), "{args:?}: {error}");
+            assert_eq!(git(path, &["for-each-ref"]), refs, "{args:?}");
+            assert_eq!(git(path, &["status", "--porcelain"]), "", "{args:?}");
+        }
     }
 }

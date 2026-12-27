@@ -265,12 +265,14 @@ fn workspace_members_outside_the_repository_are_refused() {
     for config in ["", "monorepo=true\n"] {
         let list = r#"["../outside"]"#;
         let object = r#"{"packages": ["a", "../outside"]}"#;
+        let deno_object = r#"{"members": ["../outside"]}"#;
         for (name, before, key, members) in [
             ("package.json", "", "workspaces", list),
             ("package.json", "\u{feff}", "workspaces", list),
             ("package.json", "", "workspaces", object),
             ("deno.json", "", "workspace", list),
             ("deno.json", "// c\n", "workspace", list),
+            ("deno.json", "", "workspace", deno_object),
         ] {
             let r = repo(config, "1.0.0", "chore: initial");
             let manifest = format!(r#"{before}{{"version": "1.0.0", "{key}": {members}}}"#);

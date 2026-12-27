@@ -94,7 +94,8 @@ fn a_package_in_another_directory_with_the_same_name_is_released() {
     }
 }
 
-/// The version files do not confirm a release with the old name.
+/// The version files have 1.4.2. They do not confirm the release with the old name, or it is
+/// not higher than the one with the new name.
 #[test]
 fn a_package_with_a_release_under_its_name_continues_from_it() {
     for (tags, later, expected) in [
@@ -103,6 +104,8 @@ fn a_package_with_a_release_under_its_name_continues_from_it() {
         (&["@s/web@2.0.0"], "web@1.1.0", "@s/web 2.0.1 (2)"),
         (&["@s/web@1.1.0"], "web@1.1.0", "@s/web 1.1.1 (2)"),
         (&["@s/web@1.0.0"], "web@1.1.0", "@s/web 1.0.1 (2)"),
+        (&["web@1.4.2"], "@s/web@1.4.2", "@s/web 1.4.3 (1)"),
+        (&["web@1.4.2"], "@s/web@2.0.0", "@s/web 2.0.1 (1)"),
     ] {
         let tags = [tags, &["@s/api@2.0.0"]].concat();
         let repo = workspace(MONOREPO, LIST, &tags);

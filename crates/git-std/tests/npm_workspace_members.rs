@@ -107,6 +107,7 @@ fn the_packages_are_the_ones_that_npm_and_yarn_list() {
         // The spelling of the entries.
         (r#"["/packages/?"]"#, "a b x"),
         (r#"["./packages/?/"]"#, "a b x"),
+        (r#"["packages\\?"]"#, "a b x"),
         (r#"["packages/{a,b}"]"#, "a b"),
         (r#"["packages/[^a]"]"#, "b x"),
         (r#"["packages/t**"]"#, "template"),
@@ -232,6 +233,8 @@ fn an_entry_that_git_std_cannot_read_stops_the_bump() {
         (r#"["packages/*", "!packages/{a..b}"]"#, "!packages/{a..b}"),
         (r#"["packages/*", "!packages/*/../a"]"#, "!packages/*/../a"),
         (r#"["packages/*", "!packages/a/."]"#, "!packages/a/."),
+        // The message is compared with `/` in place of `\`.
+        (r#"["packages/*", "!packages\\a"]"#, "!packages/a"),
         (
             r#"["packages/*", "!packages/[[:alpha:]]"]"#,
             "!packages/[[:alpha:]]",
@@ -270,6 +273,15 @@ fn an_excluded_directory_is_not_found_by_the_scan() {
         let error = planned(repo.path()).unwrap_err();
         assert!(error.contains("no packages found"), "{entries}: {error}");
     }
+}
+
+/// An exclusion applies to npm packages.
+#[test]
+fn an_excluded_directory_without_a_package_json_is_found_by_the_scan() {
+    let entries = r#"["nothing/*", "!packages/a"]"#;
+    let version = ("packages/a/VERSION", "1.0.0\n");
+    let repo = repository_without_tag_of_a(&[MONOREPO, ("package.json", &root(entries)), version]);
+    assert_eq!(planned(repo.path()), Ok(vec!["a".to_string()]));
 }
 
 /// If the rules of npm and yarn leave none of the directories that the list matches, the scan
