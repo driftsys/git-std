@@ -9,7 +9,7 @@ use std::path::Path;
 use crate::app::OutputFormat;
 use crate::cli::bump::latest_release;
 use crate::cli::project_config;
-use crate::config::{self, ProjectConfig, Scheme, ScopesConfig};
+use crate::config::{self, ProjectConfig, Scheme, ScopesConfig, UnknownKeys};
 use crate::git;
 use crate::git::workdir;
 use crate::ui;
@@ -413,7 +413,12 @@ pub fn run(cwd: &Path, format: OutputFormat) -> i32 {
         }
     };
 
-    let cfg = match project_config::load(&root, project_config::report_format(format), 2) {
+    let cfg = match project_config::load(
+        &root,
+        project_config::report_format(format),
+        2,
+        UnknownKeys::Report,
+    ) {
         Ok(cfg) => cfg,
         Err(code) => return code,
     };

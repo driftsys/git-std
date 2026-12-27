@@ -1,5 +1,4 @@
 mod cargo_workspace;
-mod configuration;
 mod identity;
 mod links;
 mod listed_manifests;

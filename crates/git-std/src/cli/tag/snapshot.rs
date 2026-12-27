@@ -1,10 +1,12 @@
 use super::{
-    configuration,
     links::{Target, Tree, is_regular},
     sources::{self, Refused},
     types::{refuse, require},
 };
-use crate::{config::ProjectConfig, git::release_refs as git};
+use crate::{
+    config::{self, ProjectConfig, UnknownKeys},
+    git::release_refs as git,
+};
 use anyhow::{Context, Result};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -100,7 +102,20 @@ pub(super) fn inspect(
         tree.entries.insert(path, (fields[0], fields[2]));
     }
     let config_source = read_config(&tree)?;
-    let config = configuration::parse(&config_source, diagnostics)?;
+    // The file is in the commit and cannot be corrected, so the key that older
+    // versions wrote does not stop the tags.
+    let unknown_keys = UnknownKeys::StopExceptSchemeOfVersioning;
+    let loaded = config::parse(&config_source, unknown_keys).map_err(|problems| {
+        refuse(format!(
+            "in the release commit, invalid .git-std.toml: {problems}"
+        ))
+    })?;
+    if let Some(keys) = loaded.unknown_keys {
+        diagnostics.push(format!("in the release commit, .git-std.toml: {keys}"));
+    }
+    let config = loaded.config;
+    config::check_version_file_patterns(&config)
+        .map_err(|message| refuse(format!("in the release commit, {message}")))?;
     let sources = sources::configured(&config)?;
     let mut writer = Writer {
         root,

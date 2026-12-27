@@ -3,6 +3,9 @@ use std::path::Path;
 use serde::Serialize;
 
 mod cargo_workspace;
+mod check;
+#[cfg(test)]
+mod check_tests;
 #[cfg(test)]
 mod deno_pattern_tests;
 mod deno_workspace;
@@ -17,10 +20,9 @@ mod version_files;
 mod workspace;
 
 pub(crate) use cargo_workspace::is_excluded;
-pub use load::load;
-pub(crate) use load::load_with_raw;
-pub(crate) use load::parse_config;
 pub(crate) use load::read;
+pub use load::{UnknownKeys, load};
+pub(crate) use load::{default_config, parse};
 pub(crate) use manifest::{InvalidManifest, parse_json, syntax_cause};
 pub(crate) use npm_workspace::split_entry;
 pub use scope_hint::{meta_scope_suggested, unmatched_scope_dir};

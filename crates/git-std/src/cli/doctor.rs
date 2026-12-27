@@ -3,6 +3,7 @@
 //! Three sections: **Status**, **Hooks**, **Configuration**.
 //! Problems surface as hints at the bottom. Absorbs the old `config` command.
 
+mod configuration;
 mod hook_scripts;
 
 use std::path::Path;
@@ -300,44 +301,19 @@ fn build_config_section(root: &Path) -> (Vec<ConfigRow>, Vec<Hint>) {
         }
     }
 
-    // Try to load config file to get both effective config and raw table.
-    // We need to detect parse errors to show as hints.
-    let content = config::read(root);
-    let has_file = !matches!(content, Ok(None));
-    if !has_file {
-        hints.push(Hint(".git-std.toml not found — using defaults".to_owned()));
-    }
+    let (cfg, raw, problems) = configuration::load(root);
+    hints.extend(problems.into_iter().map(Hint));
 
-    // Report a file that cannot be used as a hint, and show the defaults.
-    let problem = match content {
-        Ok(Some(content)) => content
-            .parse::<toml::Table>()
-            .err()
-            .map(|e| format!(".git-std.toml invalid: {e}")),
-        Ok(None) => None,
-        Err(message) => Some(message),
-    };
-    if let Some(problem) = problem {
-        hints.push(Hint(problem));
-    }
-
-    let (cfg, raw) = config::load_with_raw(root);
-    let raw = raw.unwrap_or_default();
-
-    let has_key = |key: &str| has_file && raw.contains_key(key);
+    let has_key = |key: &str| raw.contains_key(key);
     let has_versioning_key = |key: &str| {
-        has_file
-            && raw
-                .get("versioning")
-                .and_then(|v| v.as_table())
-                .is_some_and(|t| t.contains_key(key))
+        raw.get("versioning")
+            .and_then(|v| v.as_table())
+            .is_some_and(|t| t.contains_key(key))
     };
     let has_changelog_key = |key: &str| {
-        has_file
-            && raw
-                .get("changelog")
-                .and_then(|v| v.as_table())
-                .is_some_and(|t| t.contains_key(key))
+        raw.get("changelog")
+            .and_then(|v| v.as_table())
+            .is_some_and(|t| t.contains_key(key))
     };
 
     let default_cl = standard_changelog::ChangelogConfig::default();

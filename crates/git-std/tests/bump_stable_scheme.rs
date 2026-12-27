@@ -81,13 +81,36 @@ fn a_global_scheme_is_replaced_in_its_place() {
     assert_eq!(config, "strict = true\nscheme = \"patch\"\n");
 }
 
+/// Older versions wrote `scheme` to `[versioning]` and never used it. A bump
+/// stops for it, also the one that creates a stable branch.
+#[test]
+fn a_scheme_in_the_versioning_table_stops_the_bump() {
+    let config = "[versioning]  # tags\nscheme = \"semver\"\ntag_prefix = \"v\"\n";
+    let repo = repository(Some(config));
+    let dir = repo.path();
+
+    let output = bump(dir, &["--stable"]).code(2).get_output().stderr.clone();
+    let output = String::from_utf8(output).unwrap();
+    assert!(output.contains("versioning.scheme"), "{output}");
+    assert!(
+        output.contains("delete it, or set scheme at the top of the file"),
+        "{output}"
+    );
+    assert!(!output.contains("move "), "{output}");
+    assert_eq!(git(dir, &["branch", "--format=%(refname:short)"]), "main\n");
+    assert_eq!(git(dir, &["tag"]), "v1.0.0\n");
+    let on_disk = std::fs::read_to_string(dir.join(".git-std.toml")).unwrap();
+    assert_eq!(on_disk, config);
+}
+
 /// The layout of the examples in the documentation.
 #[test]
 fn only_the_schemes_change() {
     let config = |global: &str, scheme: &str| {
         format!(
             "#:schema https://example.com/schema.json\n{global}# Release settings\n\n\
-             [versioning]  # tags\nscheme = \"semver\"\ntag_prefix = \"v\"\n\n\
+             [versioning]  # tags\ntag_prefix = \"v\"\n\n\
+             [changelog.sections]\nscheme = \"semver\"\n\n\
              [[packages]]\nname = \"a\"\npath = \"a\"\n\
              scheme = {scheme}   # semver | calver | patch\n\n\
              [[packages]]\nscheme = \"calver\"  # override: date-based\n\

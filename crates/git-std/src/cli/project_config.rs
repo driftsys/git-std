@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use crate::app::{LintOutputFormat, OutputFormat};
-use crate::config::{self, ProjectConfig};
+use crate::config::{self, ProjectConfig, UnknownKeys};
 use crate::contract::{Diagnostic, print_json_error};
 use crate::ui;
 
@@ -11,8 +11,16 @@ use crate::ui;
 ///
 /// If `.git-std.toml` exists and cannot be used, report it in `format` and
 /// return the exit code: `text_exit` for a text report, else `2`.
-pub fn load(root: &Path, format: LintOutputFormat, text_exit: i32) -> Result<ProjectConfig, i32> {
-    config::load(root).map_err(|message| match format {
+///
+/// With `UnknownKeys::Report`, a key that git-std does not know gives a
+/// warning on stderr in every format, and the rest of the file applies.
+pub fn load(
+    root: &Path,
+    format: LintOutputFormat,
+    text_exit: i32,
+    unknown_keys: UnknownKeys,
+) -> Result<ProjectConfig, i32> {
+    let loaded = config::load(root, unknown_keys).map_err(|message| match format {
         LintOutputFormat::Text => {
             ui::error(&message);
             text_exit
@@ -21,7 +29,11 @@ pub fn load(root: &Path, format: LintOutputFormat, text_exit: i32) -> Result<Pro
             print_json_error(Diagnostic::operational("GITSTD-IO-READ", &message))
         }
         LintOutputFormat::Sarif => super::lint::run_read_error_sarif(&message),
-    })
+    })?;
+    if let Some(keys) = &loaded.unknown_keys {
+        ui::warning(&format!(".git-std.toml: {keys}"));
+    }
+    Ok(loaded.config)
 }
 
 /// The report format of a command that has no SARIF output.

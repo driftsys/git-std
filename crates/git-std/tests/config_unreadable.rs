@@ -1,6 +1,7 @@
-//! A `.git-std.toml` that exists and cannot be read or parsed stops `lint`,
-//! `commit`, `bump`, `changelog`, `version`, `registry` and `--context`. `doctor`
-//! goes on, see `config_unreadable_goes_on.rs`. For `git std tag`, which reads
+//! A `.git-std.toml` that exists and cannot be read or parsed, or that has a
+//! value that cannot be used, stops `lint`, `commit`, `bump`, `changelog`,
+//! `version`, `registry` and `--context`. `doctor` goes on, see
+//! `config_unreadable_goes_on.rs`. For an unknown key, see `config_unknown_key.rs`. For `git std tag`, which reads
 //! the file of the target commit, see `tag_config_unreadable.rs`.
 
 mod config_support;

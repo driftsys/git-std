@@ -1,6 +1,7 @@
 use std::io::ErrorKind;
 use std::path::Path;
 
+use super::check::{Problem, problems};
 use super::{
     ChangelogConfig, DEFAULT_META_SCOPE, PackageConfig, ProjectConfig, Scheme, ScopesConfig,
     VersionFileConfig, VersioningConfig,
@@ -18,15 +19,45 @@ pub(crate) fn default_types() -> Vec<String> {
     DEFAULT_TYPES.iter().map(|t| (*t).to_string()).collect()
 }
 
+/// What a command does with a key of the file that git-std does not know.
+#[derive(Clone, Copy, PartialEq)]
+pub enum UnknownKeys {
+    /// The command cannot use the file.
+    Stop,
+    /// As `Stop`, except for `scheme` in `[versioning]`, which older versions
+    /// wrote: the caller reports this key.
+    StopExceptSchemeOfVersioning,
+    /// The command uses the rest of the file, and the caller reports the keys.
+    Report,
+}
+
+/// The configuration of a file, with what the caller must report.
+pub struct Loaded {
+    /// The configuration.
+    pub config: ProjectConfig,
+    /// The keys of the file that have no effect, as one text, if there are
+    /// some and the command does not stop for them.
+    pub unknown_keys: Option<String>,
+    /// The content of the file.
+    pub(crate) table: toml::Table,
+}
+
 /// Load configuration from `.git-std.toml` in the given directory, or return
 /// the defaults if there is no file.
 ///
-/// Fails, with a message that names the file, if the file cannot be read or is
-/// not valid TOML.
-pub fn load(dir: &Path) -> Result<ProjectConfig, String> {
+/// Fails, with a message that names the file, if the file cannot be read, is
+/// not valid TOML, or has a value that git-std cannot use. Except with
+/// `UnknownKeys::Report`, it also fails for a key that git-std does not know.
+pub fn load(dir: &Path, unknown_keys: UnknownKeys) -> Result<Loaded, String> {
     match read(dir)? {
-        Some(content) => parse_config(&content).map_err(|e| format!("invalid {CONFIG_FILE}: {e}")),
-        None => Ok(default_config()),
+        Some(content) => {
+            parse(&content, unknown_keys).map_err(|e| format!("invalid {CONFIG_FILE}: {e}"))
+        }
+        None => Ok(Loaded {
+            config: default_config(),
+            unknown_keys: None,
+            table: toml::Table::new(),
+        }),
     }
 }
 
@@ -45,21 +76,31 @@ pub(crate) fn read(dir: &Path) -> Result<Option<String>, String> {
     }
 }
 
-/// Load configuration along with the raw TOML table for source-tracking.
-///
-/// Returns `(config, raw_table)` where `raw_table` is `Some` when a
-/// `.git-std.toml` file was read and parsed. Returns the defaults and no table
-/// for a file that cannot be used: `doctor` reports such a file itself.
-pub(crate) fn load_with_raw(dir: &Path) -> (ProjectConfig, Option<toml::Table>) {
-    let content = read(dir).ok().flatten();
-    match content.and_then(|c| c.parse::<toml::Table>().ok()) {
-        Some(table) => (build_config(&table), Some(table)),
-        None => (default_config(), None),
+/// The configuration of `content`. If a problem stops the command, the error
+/// is every problem of the content, without the name of the file.
+pub(crate) fn parse(content: &str, unknown_keys: UnknownKeys) -> Result<Loaded, String> {
+    let table: toml::Table = content
+        .parse()
+        .map_err(|e: toml::de::Error| e.to_string())?;
+    let problems = problems(&table);
+    let stops = |problem: &Problem| match problem {
+        Problem::Invalid(_) => true,
+        Problem::UnknownKey(_) => unknown_keys != UnknownKeys::Report,
+        Problem::SchemeOfVersioning(_) => unknown_keys == UnknownKeys::Stop,
+    };
+    if problems.iter().any(stops) {
+        return Err(joined(&problems));
     }
+    Ok(Loaded {
+        config: build_config(&table),
+        unknown_keys: (!problems.is_empty()).then(|| joined(&problems)),
+        table,
+    })
 }
 
-pub(crate) fn parse_config(content: &str) -> Result<ProjectConfig, toml::de::Error> {
-    Ok(build_config(&content.parse()?))
+fn joined(problems: &[Problem]) -> String {
+    let texts: Vec<String> = problems.iter().map(Problem::to_string).collect();
+    texts.join("; ")
 }
 
 /// The configuration of a project without `.git-std.toml`.
@@ -147,24 +188,6 @@ fn build_config(table: &toml::Table) -> ProjectConfig {
         .and_then(|v| v.as_str())
         .map(String::from)
         .unwrap_or_else(|| DEFAULT_META_SCOPE.to_string());
-
-    // Validate calver_format when scheme is calver.
-    let versioning = if scheme == Scheme::Calver {
-        if let Err(e) = standard_version::calver::validate_format(&versioning.calver_format) {
-            eprintln!(
-                "warning: invalid calver_format '{}': {e} — using default",
-                versioning.calver_format
-            );
-            VersioningConfig {
-                calver_format: standard_version::calver::DEFAULT_FORMAT.to_string(),
-                ..versioning
-            }
-        } else {
-            versioning
-        }
-    } else {
-        versioning
-    };
 
     ProjectConfig {
         types,

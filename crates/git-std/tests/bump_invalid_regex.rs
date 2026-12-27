@@ -86,9 +86,8 @@ fn the_entry_is_named_before_any_other_reason_to_stop() {
 }
 
 #[test]
-fn an_entry_without_a_match_or_with_a_missing_key_does_not_stop_the_bump() {
-    let config = entry("app.txt", "other (.*)")
-        + "[[version_files]]\npath = 'app.txt'\n[[version_files]]\nregex = 'app .*'\n";
+fn an_entry_without_a_match_does_not_stop_the_bump() {
+    let config = entry("app.txt", "other (.*)");
     let files = [
         (".git-std.toml", &*config),
         ("VERSION", "1.0.0\n"),

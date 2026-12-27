@@ -731,10 +731,10 @@ Common formats: `YYYY.MM.PATCH` (monthly),
 `YYYY.0M.PATCH` (zero-padded month), `YY.WW.DP`
 (weekly with day-of-week), `YYYY.MM.DD.PATCH` (daily).
 
-**Early validation:** when `scheme = "calver"`, the
-`calver_format` is validated at config parse time. If
-the format is invalid, a warning is printed and the
-default format (`YYYY.MM.PATCH`) is used instead.
+**Early validation:** when `scheme = "calver"` at the top
+level, the `calver_format` is validated at config parse
+time. A format that is not valid is an error
+(section 3.1).
 
 #### 2.3.1 Built-in Version Files
 
@@ -2272,9 +2272,10 @@ cannot read. It reports missing LFS tooling or a missing managed upload entry
 when LFS attributes are declared. It reports custom pre-push wrappers as
 unverified because their behavior cannot be established from the declarative
 hook file. `git std doctor` also reports a `.git-std.toml` or `.hooks` file that
-it cannot read. A missing `.hooks` file is reported if it is a broken link, or
-if the active file of the hook is a shim with the current command or a custom
-script with a call of git-std (section 2.5.3).
+it cannot read, and a `.git-std.toml` with a value that cannot be used or with
+an unknown key (section 3.1). A missing `.hooks` file is reported if it is a
+broken link, or if the active file of the hook is a shim with the current
+command or a custom script with a call of git-std (section 2.5.3).
 
 `git std doctor` reports these hook files too:
 
@@ -2500,6 +2501,8 @@ scopes = ["auth", "api", "ci", "deps"]         # "auto" | string[] | omit
 default_scope = "root"                         # meta-scope; falls back here when no git remote
 strict = true                                  # enforce types/scopes without --strict flag
 monorepo = false                               # per-package versioning
+release_branch = "main"                        # expected branch for bumps
+refs_required = ["feat", "fix"]                # types that require a footer ref
 
 # ── Versioning ────────────────────────────────────────────────────
 [versioning]
@@ -2553,10 +2556,61 @@ where they are relative to the package. A file path given to `--file` or
 
 **A file that cannot be used:** if `.git-std.toml` exists and cannot be read,
 for example because it is not valid UTF-8 or is in a directory without search
-permission, is a link whose target is missing, or is not valid TOML, `lint`,
-`commit`, `bump`, `changelog`, `version`, `registry` and `--context` stop before
-any change with an error that names the file and the cause. They do not use the
-defaults.
+permission, is a link whose target is missing, is not valid TOML, or has a
+value that cannot be used (see below), `lint`, `commit`, `bump`, `changelog`,
+`version`, `registry` and `--context` stop before any change with an error that
+names the file and the cause. They do not use the defaults.
+
+**Checks of the content:** one check serves all commands. The known keys are
+those of the Fields section of [CONFIG.md](CONFIG.md), and the top-level string
+`$schema`, which editors use and git-std does not read. A value that cannot be
+used is:
+
+- a known key with a value of another type;
+- a `scheme` (top level or package) other than `semver`, `calver` or `patch`,
+  or a `scopes` string other than `"auto"`;
+- an element of `types`, `scopes`, `refs_required` or `changelog.hidden`, or a
+  value of `changelog.sections`, that is not a string;
+- an entry of `version_files` or `packages` that is not a table, an entry of
+  `version_files` without `path` or `regex`, or an entry of `packages` without
+  `name` or `path`;
+- with `scheme = "calver"` at the top level, a `versioning.calver_format` that
+  is not valid. A format that only a package uses is checked when it is used.
+
+The error text starts with `invalid .git-std.toml:` and lists every problem of
+the file, also the unknown keys, separated by `;`. A key that is not a bare
+TOML key, and a string value, are in quotes with control characters escaped.
+The text names each key by its path from the
+top level, with the position of a list entry counted from 1
+(`packages[2].name`), and gives the expected and the found type.
+
+**Unknown keys:** a key that the check does not know, at any level except in
+`changelog.sections`, has no effect. `bump` (also with `--dry-run` and
+`--stable`) and `tag` treat it as a value that cannot be used, and stop before
+any change. `lint`, `commit`, `changelog`, `version`, `registry` and `--context`
+print one warning on stderr, in every output format, that names the file, each
+unknown key and the version of git-std. They use the rest of the file, and
+their standard output and exit code are the same as without the key. `doctor`
+reports the same text as a hint, shows the values of the file, and ends with
+exit code `1`.
+
+**`versioning.scheme`:** git-std 0.3.0 to 0.12.2 wrote `scheme = "patch"` to
+`[versioning]` with `bump --stable`, and no version read the key there, so such
+a stable branch used semver. The key has its own text, which says that older
+versions wrote the key and never used it, and what to do: with a `scheme` at the
+top level, delete the key, because the `scheme` at the top level applies;
+without one, move `scheme = "patch"` to the top of the file, or for another
+value delete the key or set `scheme` at the top of the file. `bump` (also with
+`--dry-run` and `--stable`) stops for it as for an unknown key. `tag` does not
+refuse a release commit for this one key: it reports the text as a warning
+(`GITSTD-TAG-NOTE` in JSON) and creates the tags. The other commands and
+`doctor` give their warning or hint with this text. This is the only exception
+to the rule that an unknown key stops `bump` and `tag`.
+
+The check does not cover an empty `types` or `scopes` list, the limits of the
+JSON schema such as a minimum length, and the placeholders of `tag_template`.
+For a `regex` that does not compile, see section 2.3.2.
+
 In a JSON format, the error document has the code `GITSTD-IO-READ` and the exit
 code is `2`; `lint --format sarif` writes the same code to SARIF. In a text
 format, the exit codes are:
@@ -2569,14 +2623,17 @@ format, the exit codes are:
 
 The default `commit-msg` hook runs `git std lint`, so it refuses each commit
 until the file is repaired; `git commit --no-verify` skips the hook. `doctor`
-reports the file as a hint and shows the defaults. `init` stops if it cannot
+reports the file as a hint, with the unknown keys too, and shows the defaults
+as defaults. `init` stops if it cannot
 read the file as UTF-8 text, except with `--force` (section 2.8). `hook`,
 `bootstrap`, `lfs install` and `--completions` do not use the file.
 
 `git std tag` reads the file of the target commit, not of the work tree. It
 refuses a commit in which the file is not a regular file (for example a link or
-a directory), is not valid UTF-8 or is not valid TOML. The error names the file,
-the exit code is `1` and the code in JSON is `GITSTD-TAG-REFUSED`.
+a directory), is not valid UTF-8, is not valid TOML, or has a value that cannot
+be used or an unknown key, except `versioning.scheme` (see above). The error
+names the file and says that it is the one of the release commit, the exit code
+is `1` and the code in JSON is `GITSTD-TAG-REFUSED`.
 
 Make `.git-std.toml` a regular file. In a clone with `core.symlinks=false`, Git
 writes a tracked link as a text file that holds the path of the target. That
@@ -2592,6 +2649,8 @@ text is not valid TOML, so the commands stop.
 | `default_scope`             | `"root"` (meta-scope suggested for root-only or cross-cutting commits when `scopes = "auto"`) |
 | `strict`                    | `false`                                                                                       |
 | `monorepo`                  | `false`                                                                                       |
+| `release_branch`            | None (`bump` accepts `main` and `master`)                                                     |
+| `refs_required`             | `[]` (no type requires a footer reference)                                                    |
 | `versioning.tag_prefix`     | `v`                                                                                           |
 | `versioning.prerelease_tag` | `rc`                                                                                          |
 | `versioning.calver_format`  | `YYYY.MM.PATCH`                                                                               |
@@ -2934,13 +2993,13 @@ hide another version. If it leads to no such file, it is skipped: it is dangling
 or circular, it leaves the tree, or its target is not UTF-8. A file that
 `version_files` lists and that is a link, or is behind a linked directory, is
 refused if the pattern of its entry finds a version, because a bump stops there.
-For a glob, a link inside a linked directory is not followed.
-A literal path behind a link that leaves the tree is also refused.
-A configured path can start with `./`, and the path of a package can be `.`.
-Snapshot inspection runs no hooks, filters, submodules or build tools. Malformed
-configuration is refused; unknown keys are warnings for compatibility with the
-existing configuration loader. These guarantees do not constrain side effects of
-the user's ordinary pre-push hook during publication.
+For a glob, a link inside a linked directory is not followed. A literal path
+behind a link that leaves the tree is also refused. A configured path can start
+with `./`, and the path of a package can be `.`. Snapshot inspection runs no
+hooks, filters, submodules or build tools. Malformed configuration is refused,
+and so is a configuration with an unknown key other than `versioning.scheme`, by
+the check of section 3.1. These guarantees do not constrain side effects of the
+user's ordinary pre-push hook during publication.
 
 ### Tag creation, publication and recovery
 
