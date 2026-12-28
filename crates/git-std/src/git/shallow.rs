@@ -3,7 +3,10 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use super::{GitError, cmd::git};
+use super::{
+    GitError,
+    cmd::{git, git_with_input},
+};
 
 /// Shallow boundaries shared by all ranges of a command.
 pub(crate) struct Shallow(HashSet<String>);
@@ -37,6 +40,29 @@ impl Shallow {
             return Ok(true);
         }
         let range = git(dir, &[&["rev-list", tip, "--not"][..], excluded].concat())?;
+        self.check_boundaries(dir, &range, excluded)
+    }
+
+    /// Check HEAD and all selected release commits without exclusions.
+    pub(crate) fn is_full_history_complete(
+        &self,
+        dir: &Path,
+        ids: &[&str],
+    ) -> Result<bool, GitError> {
+        if self.is_empty() {
+            return Ok(true);
+        }
+        // The release IDs can exceed the command line limit.
+        let range = git_with_input(dir, &["rev-list", "HEAD", "--stdin"], &ids.join("\n"))?;
+        self.check_boundaries(dir, &range, &[])
+    }
+
+    fn check_boundaries(
+        &self,
+        dir: &Path,
+        range: &str,
+        excluded: &[&str],
+    ) -> Result<bool, GitError> {
         for oid in range.lines().filter(|oid| self.0.contains(*oid)) {
             if excluded.is_empty() {
                 return Ok(false);

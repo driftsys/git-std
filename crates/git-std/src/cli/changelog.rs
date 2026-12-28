@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use standard_changelog::{ChangelogConfig, RepoHost};
 
 use crate::config::ProjectConfig;
-use crate::git;
+use crate::git::{self, shallow::Shallow};
 use crate::ui;
 
 /// Options for the changelog subcommand.
@@ -90,10 +90,19 @@ fn has_complete_history(
     excluded: &[&str],
     tag: impl FnOnce() -> Option<String>,
 ) -> bool {
-    use crate::cli::incomplete_history::{HINT, message};
-    use git::shallow::Shallow;
+    report_history(
+        Shallow::read(dir).and_then(|history| history.is_complete(dir, tip, excluded)),
+        tag,
+    )
+}
 
-    match Shallow::read(dir).and_then(|history| history.is_complete(dir, tip, excluded)) {
+fn report_history(
+    result: Result<bool, git::GitError>,
+    tag: impl FnOnce() -> Option<String>,
+) -> bool {
+    use crate::cli::incomplete_history::{HINT, message};
+
+    match result {
         Ok(true) => return true,
         Ok(false) => {
             ui::error(&message(tag().as_deref()));
@@ -111,11 +120,20 @@ fn run_full(
     host: &RepoHost,
     opts: &ChangelogOptions,
 ) -> i32 {
-    // Every package range is a subset of the full HEAD history.
-    if !has_complete_history(dir, "HEAD", &[], || None) {
+    let tags = match releases::release_tags(dir, &opts.tag_prefix) {
+        Ok(tags) => tags,
+        Err(error) => {
+            ui::error(&error.to_string());
+            return 1;
+        }
+    };
+    let ids: Vec<_> = tags.iter().map(|(id, _)| id.as_str()).collect();
+    let complete =
+        Shallow::read(dir).and_then(|history| history.is_full_history_complete(dir, &ids));
+    if !report_history(complete, || None) {
         return 1;
     }
-    let releases = match build_releases(dir, config, &opts.tag_prefix) {
+    let releases = match build_releases(dir, config, &tags, &ids) {
         Ok(r) => r,
         Err(e) => {
             ui::error(&e.to_string());

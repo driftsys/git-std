@@ -116,3 +116,80 @@ fn a_range_write_checks_the_unreleased_section_it_rebuilds() {
     );
     assert_eq!(std::fs::read_to_string(path).unwrap(), original);
 }
+
+fn with_side_branch() -> TempDir {
+    let source = origin("semver");
+    let dir = source.path();
+    git(dir, &["switch", "-c", "side", "HEAD~3"]);
+    commit(dir, "side", "feat: earlier change");
+    commit(dir, "side", "fix: later change");
+    git(dir, &["switch", "main"]);
+    source
+}
+
+#[test]
+fn full_needs_the_history_of_a_tag_outside_head() {
+    let source = with_side_branch();
+    git(source.path(), &["tag", "v0.9.0", "side"]);
+    changelog(&source, &["--full"])
+        .success()
+        .stdout(predicates::str::contains("earlier change"));
+    let repo = clone(&source, &["--single-branch"]);
+    fetch_tag_alone(&repo, "v0.9.0");
+    stops(&repo, &["--full"], "of this branch");
+    let path = repo.path().join("CHANGELOG.md");
+    std::fs::write(&path, "original").unwrap();
+    stops(&repo, &["--full", "--write"], "of this branch");
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "original");
+}
+
+#[test]
+fn full_ignores_a_boundary_on_an_untagged_branch() {
+    let source = with_side_branch();
+    let repo = clone(&source, &["--single-branch"]);
+    git(
+        repo.path(),
+        &["fetch", "--depth", "1", "origin", "side:side"],
+    );
+    assert_eq!(
+        git(repo.path(), &["rev-parse", "--is-shallow-repository"]),
+        "true"
+    );
+    matches_full(&clone(&source, &[]), &repo, &["--full"]);
+}
+
+#[test]
+fn full_preserves_all_monorepo_files_on_refusal() {
+    let repo = clone(&tagged_monorepo(), &["--depth", "3"]);
+    let paths = ["CHANGELOG.md", "core/CHANGELOG.md"].map(|name| repo.path().join(name));
+    for path in &paths {
+        std::fs::write(path, "original").unwrap();
+    }
+    let result = changelog(&repo, &["--full", "--write"]);
+    for path in paths {
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "original");
+    }
+    result.code(1).stdout("");
+}
+
+#[test]
+fn a_refused_range_names_the_custom_tag() {
+    let source = origin("semver");
+    git(source.path(), &["tag", "app-1.4.0", "HEAD~2"]);
+    let repo = clone(&source, &["--depth", "1"]);
+    std::fs::write(
+        repo.path().join(".git-std.toml"),
+        "[versioning]\ntag_prefix = \"app-\"\n",
+    )
+    .unwrap();
+    fetch_tag_alone(&repo, "app-1.4.0");
+    stops(&repo, &["--range", "app-1.4.0..HEAD"], "since app-1.4.0");
+}
+
+#[test]
+fn an_incomplete_calver_range_is_refused() {
+    let source = origin("calver");
+    let repo = clone(&source, &["--depth", "1"]);
+    fetch_tag_alone(&repo, "v2026.12.3");
+    stops(&repo, &["--range", "v2026.12.3..HEAD"], "since v2026.12.3");
+}

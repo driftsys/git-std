@@ -52,7 +52,10 @@ pub(crate) fn build_tagged_release_from_commits(
 ///
 /// The order is the one of the commits. The date of a tag does not count, so a tag that
 /// is added to a commit later does not move its release.
-fn release_tags(dir: &std::path::Path, tag_prefix: &str) -> Result<Vec<(String, String)>> {
+pub(super) fn release_tags(
+    dir: &std::path::Path,
+    tag_prefix: &str,
+) -> Result<Vec<(String, String)>> {
     let mut tags = one_tag_per_commit(git::collect_commit_tags(dir)?, tag_prefix);
     let positions = git::tagged_history(dir)?;
     tags.sort_by_key(|(oid, _)| positions.get(oid).copied());
@@ -95,15 +98,14 @@ pub(super) fn build_unreleased(
 pub(super) fn build_releases(
     dir: &std::path::Path,
     config: &ChangelogConfig,
-    tag_prefix: &str,
+    tags: &[(String, String)],
+    ids: &[&str],
 ) -> Result<Vec<VersionRelease>> {
-    let tags = release_tags(dir, tag_prefix)?;
-    let ids: Vec<&str> = tags.iter().map(|(id, _)| id.as_str()).collect();
-    let history = git::history(dir, &ids)?;
+    let history = git::history(dir, ids)?;
 
     let unreleased = unreleased(dir, None, &HashSet::new(), config)?;
     let mut releases: Vec<VersionRelease> = unreleased.into_iter().collect();
-    for ((_, tag), found) in tags.iter().zip(release_commits(&history, &ids)) {
+    for ((_, tag), found) in tags.iter().zip(release_commits(&history, ids)) {
         let compare = found.previous.map(|i| (tags[i].1.as_str(), tag.as_str()));
         let version = standard_changelog::without_v(tag);
         let mut release =

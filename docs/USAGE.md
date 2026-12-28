@@ -248,8 +248,11 @@ commit footer parsing is unchanged.
 Generate or update the changelog from git history.
 
 In a shallow clone, `git std changelog` stops with exit code `1` before
-writing if the requested history is incomplete (`--full` needs the whole
-history of `HEAD`).
+printing or writing if the requested history is incomplete. `--package`
+checks the range since the package tag. `--range` with `--write` also checks
+unreleased commits when it rebuilds a generated "Unreleased" section.
+`--full` needs the whole history of `HEAD` and of each version tag that
+gets a section.
 
 **Flags:**
 
