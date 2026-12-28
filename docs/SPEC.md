@@ -568,21 +568,21 @@ changelog, commit, and tag.
 
 **Flags:**
 
-| Flag                     | Description                                                                                                                                        |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--dry-run`              | Print the full plan without writing anything                                                                                                       |
-| `--prerelease [tag]`     | Bump as pre-release (e.g., `2.0.0-rc.1`). Default tag from `[versioning] prerelease_tag`.                                                          |
-| `--release-as <version>` | Force a specific version, skip calculation. Also accepts `patch`/`minor`/`major` to force that bump level (e.g. when no bump-worthy commits exist) |
-| `--first-release`        | Use current version for initial changelog. No bump.                                                                                                |
-| `--first-major-release`  | Confirm an intentional 0.x → 1.0 promotion (see below). Required whenever a bump would cross from major `0` to major `1+`; a no-op otherwise.      |
-| `--no-tag`               | Update files and commit, skip tag creation                                                                                                         |
-| `--no-commit`            | Update files only, no commit or tag                                                                                                                |
-| `--sign` / `-S`          | GPG-sign the release commit and annotated tag                                                                                                      |
-| `--skip-changelog`       | Bump version files without changelog generation                                                                                                    |
-| `--force`                | Allow breaking changes in patch-only scheme                                                                                                        |
-| `--stable [branch]`      | Create a stable branch for patch-only releases (optional custom branch name)                                                                       |
-| `--push [remote]`        | Push commit and tags atomically after release. Without a remote, pushes to `origin`                                                                |
-| `--minor`                | Use minor bump (instead of major) when advancing main after `--stable`                                                                             |
+| Flag                     | Description                                                                                                                                                                               |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--dry-run`              | Print the full plan without writing anything                                                                                                                                              |
+| `--prerelease [tag]`     | Bump as pre-release (e.g., `2.0.0-rc.1`). Default tag from `[versioning] prerelease_tag`. Not supported with `scheme = "calver"` or `scheme = "patch"`: the bump stops with exit code `2` |
+| `--release-as <version>` | Force a specific version, skip calculation. Also accepts `patch`/`minor`/`major` to force that bump level (e.g. when no bump-worthy commits exist)                                        |
+| `--first-release`        | Use current version for initial changelog. No bump.                                                                                                                                       |
+| `--first-major-release`  | Confirm an intentional 0.x → 1.0 promotion (see below). Required whenever a bump would cross from major `0` to major `1+`; a no-op otherwise.                                             |
+| `--no-tag`               | Update files and commit, skip tag creation                                                                                                                                                |
+| `--no-commit`            | Update files only, no commit or tag                                                                                                                                                       |
+| `--sign` / `-S`          | GPG-sign the release commit and annotated tag                                                                                                                                             |
+| `--skip-changelog`       | Bump version files without changelog generation                                                                                                                                           |
+| `--force`                | Allow breaking changes in patch-only scheme                                                                                                                                               |
+| `--stable [branch]`      | Create a stable branch for patch-only releases (optional custom branch name)                                                                                                              |
+| `--push [remote]`        | Push commit and tags atomically after release. Without a remote, pushes to `origin`                                                                                                       |
+| `--minor`                | Use minor bump (instead of major) when advancing main after `--stable`                                                                                                                    |
 
 **Exit codes:** `0` = success (or no bump needed), `1` = a check refused the
 bump, such as uncommitted changes, or a lifecycle hook failed, `2` = any other

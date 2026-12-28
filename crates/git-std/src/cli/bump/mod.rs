@@ -8,6 +8,7 @@ pub(crate) mod monorepo;
 mod monorepo_options;
 mod monorepo_root;
 pub(crate) mod package_tags;
+mod patch;
 mod plan;
 mod push;
 mod release_section;
@@ -22,7 +23,7 @@ mod version_files;
 pub(in crate::cli) use current_version::{
     latest_release, project_version, root_version, written_packages,
 };
-pub(in crate::cli) use plan::next_patch;
+pub(in crate::cli) use patch::next_patch;
 
 use std::io::IsTerminal;
 

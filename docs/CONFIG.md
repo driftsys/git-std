@@ -202,7 +202,7 @@ Default types: `feat`, `fix`, `docs`, `style`, `refactor`,
   used. Without a release tag, `--first-release` keeps the
   version in the version files. The first release of a package
   in a monorepo does not need `--force`. Intended for
-  maintenance/LTS branches.
+  maintenance/LTS branches. No `--prerelease`.
 
 **Scopes behavior:**
 
