@@ -2642,7 +2642,8 @@ the text as a warning (`GITSTD-TAG-NOTE` in JSON) and creates the tags. The
 other commands and `doctor` give their warning or hint with this text. This is
 the only exception to the rule that an unknown key stops `bump` and `tag`. A
 `scheme` at the top level that is not permitted is a problem of its own: it
-stops every command that reads the file, also `tag`, and `doctor` gives a hint.
+stops every command that reads the file except `doctor`, also `tag`, and `doctor`
+gives a hint.
 
 The check does not cover an empty `types` or `scopes` list, the limits of the
 JSON schema such as a minimum length, and the placeholders of `tag_template`.

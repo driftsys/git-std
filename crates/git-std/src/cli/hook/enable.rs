@@ -188,6 +188,10 @@ fn remove_remaining_name(
         }
     }
     if !is_same_file(active_path, off_path) {
+        // Another process removed the name after the first check: the hook is disabled.
+        if matches!(active_path.symlink_metadata(), Err(e) if e.kind() == NotFound) {
+            return Ok(());
+        }
         return Err(format!(
             "cannot disable {hook_name}: .githooks/{hook_name} still exists"
         ));
@@ -242,6 +246,21 @@ mod tests {
         assert!(!is_same_file(&name("symbolic"), &name("pre-commit")));
         assert!(!is_same_file(&name("pre-commit"), &name("missing")));
         assert!(!is_same_file(&name("missing"), &name("pre-commit")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_active_name_that_cannot_be_read_is_a_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("file"), "").unwrap();
+        // A name below a regular file gives an error that is not "not found".
+        let active = dir.path().join("file/pre-commit");
+        let result = remove_remaining_name(&active, &dir.path().join("off"), "pre-commit");
+        assert!(
+            result
+                .unwrap_err()
+                .starts_with("cannot disable pre-commit: cannot read .githooks/pre-commit: ")
+        );
     }
 
     #[test]

@@ -154,7 +154,7 @@ fn a_link_to_a_shim_gets_the_line_of_a_custom_script() {
     assert_eq!(block(root), expected);
 }
 
-/// Git does not start the commands of these files, so the missing file causes no failure.
+/// These files do not run the commands of the `.hooks` file, so its absence is not reported.
 #[test]
 fn a_hook_file_that_is_not_enabled_needs_no_hooks_file() {
     let windows = shim("pre-commit").replace('\n', "\r\n");
