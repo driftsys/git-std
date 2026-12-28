@@ -1002,7 +1002,10 @@ compared with npm 11.17.0 and yarn 4.19.0:
   its start. A `/` at the start has only one effect, on the start of the search
   (see below).
 - A wildcard does not match a name that starts with `.`. Nothing below a
-  directory `node_modules` is a member, also if an entry names it.
+  directory `node_modules` is a member or gives a commit scope, also if an entry
+  names it. Below the part of an entry before its first name with a wildcard,
+  the search does not enter a directory `node_modules`, and a link to a
+  directory is not searched and is not a member.
 - An entry with `!` excludes the directories that it matches, also hidden ones.
   Its position in the list has no effect: another entry does not include them
   again. There is one exception, as in npm and yarn: an entry without a wildcard
@@ -1022,7 +1025,10 @@ compared with npm 11.17.0 and yarn 4.19.0:
   first name, such as `*`, the search for all entries with a wildcard starts at
   the root: `*`, `apps/web/*`, `!apps/web` does not give `apps/web/e2e`. An
   entry with `/` at its start, such as `/*`, does not have this effect. An entry
-  without a wildcard, such as `apps/web/e2e`, needs no search.
+  without a wildcard, such as `apps/web/e2e`, needs no search. A name without
+  a wildcard that follows a name with a wildcard must have the exact letter
+  case of the directory, also on macOS and Windows: `apps/*/Sub/*` does not
+  give `apps/x/sub/y`.
 - An exclusion can also match the text of another entry and then removes this
   entry, as in npm: `packages/**`, `!packages/*` gives nothing. It does not do
   this if a later entry matches the exclusion.
@@ -1059,13 +1065,18 @@ compared with npm 11.17.0 and yarn 4.19.0:
   not used and the bump stops with "no packages found" and exit code `2`, also
   with `--stable`. The message names `package.json`.
 - Otherwise, step 3 decides: if the list is empty, if it matches no directory
-  with a `package.json`, or if no member has a name. Step 3 does not give a
-  directory with a `package.json` that an exclusion of the list matches.
+  with a `package.json`, if it matches only directories below `node_modules` or
+  links to directories that only a wildcard matches, or if no member has a name.
+  Step 3 does not give a directory with a `package.json` that an exclusion of
+  the list matches.
 - The name in the `package.json` of an ignored or excluded directory is still a
   commit scope, and also the one of a directory below an excluded one that only
-  a search through it finds. A release commit of an older version of git-std can
-  contain these names: `git std tag` accepts this commit. If the `package.json`
-  has no name, `git std tag` refuses the name of the directory.
+  a search through it finds. A release commit of an older version of git-std
+  can contain these names: `git std tag` accepts this commit. If the
+  `package.json` has no name, `git std tag` refuses the name of the directory.
+  Below `node_modules`, a name is no commit scope, and `git std tag` refuses a
+  release commit that names such a package, with "unknown release package" and
+  exit code `1`.
 
 **Patterns in a Deno workspace:** in the `workspace` list of the root
 `deno.json` or `deno.jsonc`, an entry with `*` or `?`, or with `!` at its start,

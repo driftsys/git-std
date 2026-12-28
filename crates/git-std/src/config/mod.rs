@@ -14,6 +14,7 @@ pub(crate) mod deps;
 mod glob_root_tests;
 mod load;
 mod manifest;
+mod npm_search;
 mod npm_workspace;
 mod scope_hint;
 mod version_files;

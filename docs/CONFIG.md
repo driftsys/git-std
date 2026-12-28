@@ -374,14 +374,19 @@ that SPEC section 2.3.3 names: a directory that an entry
 such as `!packages/old` matches, a directory that
 `packages/**` finds only below it, a hidden directory that
 only a wildcard matches, and everything below `node_modules`
-are not released. To release such a directory, list all
+are not released. A name below `node_modules` is also no
+commit scope, and a wildcard does not match a link to a
+directory. To release such a directory, list all
 packages here. If an entry has a pattern that git-std does
 not support, such as `!packages/@(a|b)`, the bump stops with
 exit code `2` and names the entry. It also stops, with "no
-packages found", if none of the packages that the list
-matches is left and no Cargo or Deno workspace gives a
-package: the subdirectories are not searched for version
-files in this case.
+packages found", if an entry with `!` or the rule for hidden
+directories removes all packages that the list matches, and
+no Cargo or Deno workspace gives a package: the
+subdirectories are not searched for version files in this
+case. They are searched if the list matches only directories
+below `node_modules` or links to directories that only a
+wildcard matches.
 
 The `workspace` list of a `deno.json` is used if neither
 Cargo nor npm gives a member. In it, the patterns `*`, `?`
