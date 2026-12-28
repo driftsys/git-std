@@ -20,6 +20,7 @@ mod version_facts;
 mod version_files;
 
 pub(in crate::cli) use current_version::{latest_release, written_packages};
+pub(in crate::cli) use plan::next_patch;
 
 use std::io::IsTerminal;
 

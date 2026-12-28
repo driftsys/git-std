@@ -24,6 +24,15 @@ pub(super) fn parse_release_level(s: &str) -> Option<standard_version::BumpLevel
     }
 }
 
+/// Compute the next release for the patch-only scheme.
+pub(in crate::cli) fn next_patch(current: &semver::Version) -> Result<semver::Version, String> {
+    let patch = current
+        .patch
+        .checked_add(1)
+        .ok_or_else(|| format!("cannot increase the patch number of {current}"))?;
+    Ok(semver::Version::new(current.major, current.minor, patch))
+}
+
 /// Run the bump subcommand in patch-only mode.
 pub(super) fn run_patch(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
     let dir = std::path::Path::new(".");
@@ -92,8 +101,10 @@ pub(super) fn run_patch(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
     let (new_version, reason) = if is_first_release {
         (cur_ver.clone(), "first release")
     } else {
-        let next = semver::Version::new(cur_ver.major, cur_ver.minor, cur_ver.patch + 1);
-        (next, "patch")
+        match next_patch(&cur_ver) {
+            Ok(next) => (next, "patch"),
+            Err(e) => return machine_or_human_error(opts, "GITSTD-BUMP-POLICY", e, 1),
+        }
     };
 
     if opts.format != OutputFormat::Json {

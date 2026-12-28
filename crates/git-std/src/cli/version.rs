@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use crate::app::OutputFormat;
-use crate::cli::bump::latest_release;
+use crate::cli::bump::{latest_release, next_patch};
 use crate::config::{ProjectConfig, Scheme, check_version_file_patterns};
 use crate::contract::{ContractMetadata, Diagnostic, print_json_error};
 use crate::git;
@@ -262,7 +262,7 @@ fn compute_next_semver(
         return Ok(if config.monorepo && raw_commits.is_empty() {
             (cur_ver.to_string(), "none".to_string())
         } else {
-            let next = semver::Version::new(cur_ver.major, cur_ver.minor, cur_ver.patch + 1);
+            let next = next_patch(cur_ver)?;
             (next.to_string(), "patch".to_string())
         });
     }
