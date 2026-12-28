@@ -25,3 +25,8 @@ fn a_final_recursive_wildcard_is_refused() {
 fn a_trailing_slash_after_a_wildcard_is_refused() {
     assert_missing_source("docs/*/");
 }
+
+#[test]
+fn a_literal_path_with_a_trailing_slash_is_refused() {
+    assert_missing_source("docs/");
+}

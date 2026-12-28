@@ -100,7 +100,10 @@ fn add(prefix: &str, configs: &[VersionFileConfig], sources: &mut Vec<Source>) -
             let pattern = glob::Pattern::new(&join(&escaped, &expanded))
                 .map_err(|e| refuse(format!("invalid version source glob: {e}")))?;
             // A final ** or separator selects no files. configured_path removes separators at the end.
-            if raw.ends_with(std::path::is_separator) || expanded.rsplit('/').next() == Some("**") {
+            if is_glob(&config.path)
+                && (raw.ends_with(std::path::is_separator)
+                    || expanded.rsplit('/').next() == Some("**"))
+            {
                 continue;
             }
             let literal = (!is_glob(&config.path)).then(|| join(prefix, &expanded));
