@@ -307,7 +307,15 @@ pub fn write_versions(
                 true
             }
             WriteOutcome::Fallback { mut results } => {
-                // A tool can write the version and then fail.
+                // A tool can write the version in another form, or write it and then fail.
+                // The built-in update then finds a version that is not the one from before.
+                let by_tool = results.iter().filter(|result| {
+                    let is_same = |(path, version): &(PathBuf, String)| {
+                        *path == result.path && *version == result.old_version
+                    };
+                    !before.iter().any(is_same)
+                });
+                tool_written.extend(by_tool.map(|result| result.path.clone()));
                 tool_results::keep_old_versions(&before, &mut results);
                 for r in &results {
                     modified_paths.push(r.path.clone());

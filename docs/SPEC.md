@@ -482,9 +482,9 @@ changelog, commit, and tag.
    `uv.lock` is synced. The plan of a dry run can also
    name a lock file that the bump does not sync, when
    the manifest next to it gets no version: for example
-   a `pyproject.toml` or a `deno.json` without a
-   version, or a Cargo workspace without members, next
-   to a `VERSION` file.
+   a `pyproject.toml` next to a `uv.lock`, or a
+   `deno.json`, without a version, or a Cargo workspace
+   without members, next to a `VERSION` file.
 
    | Version file     | Lock file           | Sync command                                                            |
    | ---------------- | ------------------- | ----------------------------------------------------------------------- |
@@ -496,7 +496,8 @@ changelog, commit, and tag.
    | `pyproject.toml` | `uv.lock`           | `uv lock`                                                               |
    | `pyproject.toml` | `poetry.lock`       | `poetry lock` (Poetry 2 or later), `poetry lock --no-update` (Poetry 1) |
 
-   The bump asks `poetry --version` for the version of
+   The bump asks `poetry --version --no-ansi`, with
+   `NO_COLOR=1` in the environment, for the version of
    Poetry. If the answer does not start with
    `Poetry (version N` or `Poetry version N`, where `N`
    is a number, or `poetry` cannot be started, the bump
@@ -845,9 +846,11 @@ If the file then has a version that is not the version
 of the release, the built-in update writes the version:
 Poetry 2.3 and later writes `1.1.0rc0` for `1.1.0-rc.0`
 and `2027.1.0` for `2027.01.0`. The bump gives a warning
-for this. A file that has no version before and after
-the command stays as it is, without a warning. A Python project gets the version
-exactly as in the tag. Python tools read `1.1.0-rc.0`
+for this. For a file without a version, the bump does
+not run `poetry version`, because Poetry 1 adds a version
+to such a file. The file stays as it is, there is no
+warning, and `poetry.lock` is synced. A Python project
+gets the version exactly as in the tag. Python tools read `1.1.0-rc.0`
 and `2027.01.0`, and normalize them in the packages that
 they build. They do not read every prerelease form:
 `1.1.0-next.0` is not a valid version for them.
@@ -858,8 +861,9 @@ one in `[tool.poetry]` can keep the form that Poetry
 wrote.
 
 If the bump cannot write the version of a Poetry
-project, for example because it is not a string, it
-stops before the release commit with exit code `2`. The
+project, for example because it is not a string, or
+because the file has no version after `poetry version`,
+it stops before the release commit with exit code `2`. The
 same holds if there is a `poetry.lock` and
 `pyproject.toml` cannot be read. A project uses Poetry
 if it has a `poetry.lock` or a `tool.poetry` table. If
@@ -1004,8 +1008,11 @@ compared with npm 11.17.0 and yarn 4.19.0:
 - A wildcard does not match a name that starts with `.`. Nothing below a
   directory `node_modules` is a member or gives a commit scope, also if an entry
   names it. Below the part of an entry before its first name with a wildcard,
-  the search does not enter a directory `node_modules`, and a link to a
-  directory is not searched and is not a member.
+  the search does not enter a directory `node_modules`. Below this part, a link
+  to a directory is not searched and is not a member, also if a name without a
+  wildcard names it; it is ignored, like a hidden directory that only a wildcard
+  matches. So a directory behind such a link is not found: `apps/*/current/*`
+  gives nothing if `current` is a link.
 - An entry with `!` excludes the directories that it matches, also hidden ones.
   Its position in the list has no effect: another entry does not include them
   again. There is one exception, as in npm and yarn: an entry without a wildcard
@@ -1026,9 +1033,12 @@ compared with npm 11.17.0 and yarn 4.19.0:
   the root: `*`, `apps/web/*`, `!apps/web` does not give `apps/web/e2e`. An
   entry with `/` at its start, such as `/*`, does not have this effect. An entry
   without a wildcard, such as `apps/web/e2e`, needs no search. A name without
-  a wildcard that follows a name with a wildcard must have the exact letter
-  case of the directory, also on macOS and Windows: `apps/*/Sub/*` does not
-  give `apps/x/sub/y`.
+  a wildcard before the first `**`, such as `Sub` in `apps/*/Sub/*`, is not
+  compared with the names in the directory: the operating system looks it up, as
+  for an entry without a wildcard. Write it exactly as Git tracks it: with
+  another letter case on macOS or Windows, git-std finds the package but not its
+  commits. After `**`, a name must have the exact letter case of the directory
+  on every system.
 - An exclusion can also match the text of another entry and then removes this
   entry, as in npm: `packages/**`, `!packages/*` gives nothing. It does not do
   this if a later entry matches the exclusion.
@@ -1060,20 +1070,25 @@ compared with npm 11.17.0 and yarn 4.19.0:
   name in its `package.json` and another one in its `deno.json` has the name in
   the `package.json`.
 - If the list gives no package, a Deno workspace decides if it gives one. If
-  not, and the list matches packages that are all ignored or excluded by these
-  rules, as with `packages/*`, `!packages/a` and only `packages/a`, step 3 is
-  not used and the bump stops with "no packages found" and exit code `2`, also
-  with `--stable`. The message names `package.json`.
+  not, and the list matches packages that are all ignored by the rule for
+  hidden names or the rule for links, or excluded by an entry with `!`, as with
+  `packages/*`, `!packages/a` and only `packages/a`, or with `apps/*` and only a
+  link `apps/web`, or if the list has an entry that is not an exclusion and that
+  has the name `node_modules`, step 3 is not used and the bump stops with "no
+  packages found" and exit code `2`, also with `--stable`. The message names
+  `package.json`. For an entry with the name `node_modules`, this does not
+  depend on the directories that exist.
 - Otherwise, step 3 decides: if the list is empty, if it matches no directory
-  with a `package.json`, if it matches only directories below `node_modules` or
-  links to directories that only a wildcard matches, or if no member has a name.
-  Step 3 does not give a directory with a `package.json` that an exclusion of
-  the list matches.
+  with a `package.json`, or if no matched `package.json` has a name. Step 3 does
+  not give a directory with a `package.json` that an exclusion of the list
+  matches.
 - The name in the `package.json` of an ignored or excluded directory is still a
   commit scope, and also the one of a directory below an excluded one that only
   a search through it finds. A release commit of an older version of git-std
   can contain these names: `git std tag` accepts this commit. If the
   `package.json` has no name, `git std tag` refuses the name of the directory.
+  The name behind a link to a directory that an entry with a wildcard finds is
+  a commit scope too, but `git std tag` refuses a release commit that names it.
   Below `node_modules`, a name is no commit scope, and `git std tag` refuses a
   release commit that names such a package, with "unknown release package" and
   exit code `1`.
@@ -1301,8 +1316,10 @@ with the tag of the package as heading. The output names each file once.
 the root are written. A lock file in the repository root is synced if a package
 with a new version uses its ecosystem, also when the root gets no new version.
 A lock file in a package directory is synced when that package gets a new
-version, except next to a `package.json` without `"version"` that the bump does
-not change. If the bump changes a `package.json`, the nearest Node lock file in
+version, except next to a manifest without a version that the bump does not
+change: a `package.json`, a `deno.json`, or a `pyproject.toml` with a
+`uv.lock`. A `poetry.lock` is synced also next to a `pyproject.toml` without a
+version. If the bump changes a `package.json`, the nearest Node lock file in
 its directory or above it, up to the root of the repository, is synced too. So
 a workspace in a subdirectory gets its lock file synced. A Node lock file is
 synced only if a `package.json` is in the same directory; a pnpm workspace root

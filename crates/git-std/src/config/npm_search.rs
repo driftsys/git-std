@@ -20,10 +20,15 @@ const NAME: MatchOptions = MatchOptions {
 /// into the directories that this name matches. From a name `**` on, it goes into every
 /// directory, to any depth. The result is sorted and has `/` between the names.
 ///
-/// Below the start, the search does not enter and does not give a directory
-/// `node_modules`, a link, or a name that is not UTF-8. So it ends, and it gives no
-/// directory two times. The start itself can be a link. The search enters hidden
-/// directories. Unlike the `glob` crate, it does not give `.` or `..` for a wildcard.
+/// A name without a wildcard before the first `**` is not compared with the names in the
+/// directory: the operating system looks it up, and the result has the name as the pattern
+/// writes it.
+///
+/// Below the start, the search does not enter a directory `node_modules` or a link, and
+/// does not give a directory `node_modules` or a name that is not UTF-8. It gives a link to
+/// a directory as a result, also one that such a name gives. So it ends, and it gives no
+/// path two times. The start itself can be a link. The search enters hidden directories.
+/// Unlike the `glob` crate, it does not give `.` or `..` for a wildcard.
 pub(super) fn directories(root: &Path, pattern: &str) -> Vec<String> {
     let mut found = Vec::new();
     search(root, pattern, &mut found);
@@ -58,6 +63,9 @@ fn walk(root: &Path, directory: &str, names: &[&str], found: &mut Vec<String>) -
     let Some((name, rest)) = names.split_first() else {
         return 0;
     };
+    if *name != "**" && !name.contains(WILDCARDS) {
+        return fixed(root, &format!("{prefix}{name}"), name, rest, found);
+    }
     // From `**` on, each directory can match, at any depth.
     let (name, rest) = match *name {
         "**" => (None, names),
@@ -67,26 +75,53 @@ fn walk(root: &Path, directory: &str, names: &[&str], found: &mut Vec<String>) -
         },
     };
     let children = std::fs::read_dir(root.join(directory));
-    let is_searched = |child: &std::fs::DirEntry| {
+    // The path of a child that the name matches, and whether the child is a link.
+    let matched = |child: &std::fs::DirEntry| {
         let child_name = child.file_name();
         let child_name = child_name.to_str()?;
         let is_matched = name
             .as_ref()
             .is_none_or(|name| name.matches_with(child_name, NAME));
         // This type is the one of a link itself.
-        let is_directory = child.file_type().is_ok_and(|kind| kind.is_dir());
-        (child_name != "node_modules" && is_matched && is_directory)
-            .then(|| format!("{prefix}{child_name}"))
+        let kind = child.file_type().ok()?;
+        let is_link = kind.is_symlink() && child.path().is_dir();
+        (child_name != "node_modules" && is_matched && (kind.is_dir() || is_link))
+            .then(|| (format!("{prefix}{child_name}"), is_link))
     };
     // The directory is closed before the search goes down.
-    let children: Vec<String> = children
+    let children: Vec<(String, bool)> = children
         .into_iter()
         .flatten()
         .flatten()
-        .filter_map(|child| is_searched(&child))
+        .filter_map(|child| matched(&child))
         .collect();
-    let below = children.iter().map(|child| walk(root, child, rest, found));
-    1 + below.sum::<usize>()
+    let mut read = 1;
+    for (child, is_link) in children {
+        if is_link {
+            // A link is a result, but the search does not go into it.
+            found.push(child);
+        } else {
+            read += walk(root, &child, rest, found);
+        }
+    }
+    read
+}
+
+/// The search for `path`, whose last name `name` has no wildcard. The operating system
+/// looks the name up, so the directory that contains it is not read.
+fn fixed(root: &Path, path: &str, name: &str, rest: &[&str], found: &mut Vec<String>) -> usize {
+    if name == "node_modules" {
+        return 0;
+    }
+    let target = root.join(path);
+    match target.symlink_metadata() {
+        Ok(kind) if kind.is_dir() => walk(root, path, rest, found),
+        Ok(kind) if kind.is_symlink() && target.is_dir() => {
+            found.push(path.to_string());
+            0
+        }
+        _ => 0,
+    }
 }
 
 #[cfg(test)]
@@ -108,9 +143,9 @@ mod tests {
             std::fs::create_dir_all(root.path().join(directory)).unwrap();
         }
 
-        // The root, `x`, `y`, `x/b1`, `y/b2`, `x/b1/c` and `y/b2/c`.
+        // The root, `x` and `y`. The names `c` and `d` need no directory to be read.
         let mut found = Vec::new();
-        assert_eq!(search(root.path(), "*/b*/c/d", &mut found), 7);
+        assert_eq!(search(root.path(), "*/b*/c/d", &mut found), 3);
         found.sort();
         let expected = ["x", "x/b1", "x/b1/c", "x/b1/c/d", "y", "y/b2", "y/b2/c"];
         assert_eq!(found, expected);
@@ -167,8 +202,72 @@ mod tests {
         assert!(found.contains(&".tools/z".to_string()), "{found:?}");
         let names = found.iter().flat_map(|path| path.split('/'));
         let outside: Vec<_> = names
-            .filter(|name| [".", "..", ".x"].contains(name))
+            .filter(|name| [".", "..", ".x", "visible"].contains(name))
             .collect();
         assert!(outside.is_empty(), "{found:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_directory_is_a_result_and_is_not_searched() {
+        use std::os::unix::fs::symlink;
+        let root = tempfile::tempdir().unwrap();
+        for directory in ["packages/a/sub", "shared/l/inner"] {
+            std::fs::create_dir_all(root.path().join(directory)).unwrap();
+        }
+        symlink("../shared/l", root.path().join("packages/l")).unwrap();
+        symlink("../shared/none", root.path().join("packages/broken")).unwrap();
+
+        let found = directories(root.path(), "packages/*");
+        assert_eq!(found, ["packages", "packages/a", "packages/l"]);
+        let found = directories(root.path(), "packages/**");
+        let expected = ["packages", "packages/a", "packages/a/sub", "packages/l"];
+        assert_eq!(found, expected);
+    }
+
+    /// The operating system looks the name `pkg` up, so `apps/x` is not read.
+    #[cfg(unix)]
+    #[test]
+    fn a_fixed_name_is_found_in_a_directory_that_cannot_be_listed() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let unlisted = root.path().join("apps/x");
+        std::fs::create_dir_all(unlisted.join("pkg")).unwrap();
+        std::fs::set_permissions(&unlisted, std::fs::Permissions::from_mode(0o311)).unwrap();
+        // A root user can list the directory anyway.
+        let is_listed = std::fs::read_dir(&unlisted).is_ok();
+
+        let found = directories(root.path(), "apps/*/pkg");
+
+        std::fs::set_permissions(&unlisted, std::fs::Permissions::from_mode(0o755)).unwrap();
+        if !is_listed {
+            assert_eq!(found, ["apps", "apps/x", "apps/x/pkg"]);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fixed_name_that_is_a_link_is_a_result_and_is_not_searched() {
+        use std::os::unix::fs::symlink;
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("ext/in/p")).unwrap();
+        std::fs::create_dir_all(root.path().join("apps/x")).unwrap();
+        std::fs::create_dir_all(root.path().join("apps/y")).unwrap();
+        symlink("../../ext/in", root.path().join("apps/x/lk")).unwrap();
+        symlink("../../ext/none", root.path().join("apps/y/lk")).unwrap();
+
+        let expected = ["apps", "apps/x", "apps/x/lk", "apps/y"];
+        assert_eq!(directories(root.path(), "apps/*/lk"), expected);
+        assert_eq!(directories(root.path(), "apps/*/lk/*"), expected);
+    }
+
+    #[test]
+    fn a_fixed_name_node_modules_gives_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("apps/x/node_modules/m")).unwrap();
+
+        let found = directories(root.path(), "apps/*/node_modules/*");
+
+        assert_eq!(found, ["apps", "apps/x"]);
     }
 }

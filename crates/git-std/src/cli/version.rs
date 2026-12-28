@@ -244,34 +244,26 @@ fn build_describe(dir: &Path, tag_oid: &str, version: &str) -> Result<String, St
 
 /// The next version and the bump label, as `git std bump` plans them.
 ///
-/// With the patch scheme, these are the next patch version and `patch`, and
-/// the commits are not read. In monorepo mode, the root gets a new version only
-/// if there is a commit since its last tag: without a commit, these are the
-/// current version and `none`.
+/// With the patch scheme, these are the next patch version and `patch`: the
+/// label does not depend on the kind of the commits. In monorepo mode, the root
+/// gets a new version only if there is a commit since its last tag: without a
+/// commit, these are the current version and `none`.
 fn compute_next_semver(
     dir: &Path,
     config: &ProjectConfig,
     cur_ver: &semver::Version,
     tag_oid: &str,
 ) -> Result<(String, String), String> {
-    let is_patch = config.scheme == Scheme::Patch;
-    let next_patch = || {
-        let next = semver::Version::new(cur_ver.major, cur_ver.minor, cur_ver.patch + 1);
-        (next.to_string(), "patch".to_string())
-    };
-    if is_patch && !config.monorepo {
-        return Ok(next_patch());
-    }
-
     let head_oid = git::head_oid(dir).map_err(|e| e.to_string())?;
     let raw_commits =
         git::walk_commits(dir, &head_oid, Some(tag_oid)).map_err(|e| e.to_string())?;
 
-    if is_patch {
-        return Ok(if raw_commits.is_empty() {
+    if config.scheme == Scheme::Patch {
+        return Ok(if config.monorepo && raw_commits.is_empty() {
             (cur_ver.to_string(), "none".to_string())
         } else {
-            next_patch()
+            let next = semver::Version::new(cur_ver.major, cur_ver.minor, cur_ver.patch + 1);
+            (next.to_string(), "patch".to_string())
         });
     }
 

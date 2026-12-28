@@ -42,10 +42,22 @@ pub(super) const WILDCARDS: [char; 3] = ['*', '?', '['];
 struct Workspace {
     members: Vec<String>,
     /// The directories that an entry matches here, but that are not members: only a wildcard
-    /// matches a hidden name, or an exclusion matches them. Another entry can give the same
-    /// directory as a member. A directory below `node_modules` is not here.
+    /// matches a hidden name, an exclusion matches them, or they are links that an entry
+    /// with a wildcard finds. Another entry can give the same directory as a member. A
+    /// directory below `node_modules` is not here.
     ignored: Vec<String>,
     exclusions: Vec<Entry>,
+    /// Whether an entry that is not an exclusion has the name `node_modules`.
+    names_node_modules: bool,
+}
+
+/// Whether the list in `root` matches packages that are not members, or has an entry with
+/// the name `node_modules`. If it gives no member, the bump stops.
+pub(super) fn has_unused_entry(root: &Path) -> bool {
+    let manifests = &mut ManifestReader::default();
+    let workspace = Workspace::read(root, manifests);
+    workspace
+        .is_some_and(|w| w.names_node_modules || !packages(root, w.ignored, manifests).is_empty())
 }
 
 /// The members of the workspace in `root`. One whose `package.json` has no name gives no
@@ -143,6 +155,11 @@ impl Workspace {
             members: Vec::new(),
             ignored: Vec::new(),
             exclusions,
+            // The file system is not read: the result must not depend on `npm install`.
+            names_node_modules: included.iter().any(|entry| {
+                let mut names = entry.directories.iter().flat_map(|p| p.split('/'));
+                names.any(|name| name == "node_modules")
+            }),
         };
         for entry in &included {
             let mut exclusions = workspace.exclusions.iter();
@@ -175,7 +192,15 @@ impl Workspace {
                 {
                     continue;
                 }
+                // A link that an entry with a wildcard finds is no member, but its name is a
+                // commit scope.
+                let is_link = pattern.contains(WILDCARDS)
+                    && root
+                        .join(&path)
+                        .symlink_metadata()
+                        .is_ok_and(|kind| kind.is_symlink());
                 let is_member = !is_removed
+                    && !is_link
                     && is_match(pattern, &path, MEMBER)
                     && !self.exclusions.iter().any(|e| {
                         e.excludes(&path, has_slash && e.is_canceled)

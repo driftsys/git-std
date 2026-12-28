@@ -166,3 +166,34 @@ fn a_monorepo_with_a_commit_gives_the_root_version_of_the_plan() {
         assert_eq!(stdout(dir, &["version", "--label"]), "patch\n");
     }
 }
+
+/// The bump plans nothing on a branch without a commit, so there is no next version.
+#[test]
+fn next_and_label_fail_on_a_branch_without_a_commit() {
+    let repo = repository("patch", &[]);
+    git(repo.path(), &["checkout", "--quiet", "--orphan", "new"]);
+    let run = |args: &[&str]| {
+        let mut command = Command::cargo_bin("git-std").unwrap();
+        command.envs(NO_USER_CONFIG).current_dir(repo.path());
+        command.arg("version").args(args).output().unwrap()
+    };
+
+    for flag in ["--next", "--label"] {
+        let output = run(&[flag]);
+        assert_eq!(output.status.code(), Some(1), "{flag}: {output:?}");
+        assert_eq!(output.stdout, b"", "{flag}");
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(error.starts_with("error: fatal:"), "{flag}: {error}");
+        assert!(error.contains("HEAD"), "{flag}: {error}");
+
+        let output = run(&[flag, "--format", "json"]);
+        assert_eq!(output.status.code(), Some(2), "{flag}: {output:?}");
+        let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(document["exit_code"], 2, "{flag}: {document}");
+        let code = &document["diagnostics"][0]["code"];
+        assert_eq!(code, "GITSTD-GIT-OPERATION", "{flag}: {document}");
+    }
+    let output = run(&[]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(output.stdout, b"1.0.0\n");
+}

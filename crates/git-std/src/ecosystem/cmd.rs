@@ -23,11 +23,13 @@ pub fn run_tool(root: &Path, tool: &str, args: &[&str]) -> std::io::Result<ExitS
 /// Run an external tool in `root`, and return its standard output.
 ///
 /// Returns `Err` if the binary is not found on PATH (spawn failure). The exit
-/// code is not checked. stderr is suppressed.
+/// code is not checked. stderr is suppressed. The tool gets `NO_COLOR=1`, so
+/// that its answer has no colour codes.
 pub fn tool_output(root: &Path, tool: &str, args: &[&str]) -> std::io::Result<String> {
     let output = Command::new(tool)
         .args(args)
         .current_dir(root)
+        .env("NO_COLOR", "1")
         .stderr(std::process::Stdio::null())
         .output()?;
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
