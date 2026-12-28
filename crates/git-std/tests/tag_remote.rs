@@ -55,12 +55,9 @@ fn unmerged_target_and_distinct_push_endpoint_refuse_before_creation() {
     );
     assert_eq!(git(r.path(), &["tag", "-l"]), "");
 }
-#[test]
-fn remote_only_annotated_object_is_adopted_exactly() {
-    let r = repo("", "1.2.3", "chore(release): 1.2.3");
-    let bare = remote(r.path());
+fn tag_remote_main(bare: &std::path::Path) {
     git(
-        bare.path(),
+        bare,
         &[
             "-c",
             "user.name=Remote",
@@ -74,6 +71,13 @@ fn remote_only_annotated_object_is_adopted_exactly() {
             "1.2.3",
         ],
     );
+}
+
+#[test]
+fn remote_only_annotated_object_is_adopted_exactly() {
+    let r = repo("", "1.2.3", "chore(release): 1.2.3");
+    let bare = remote(r.path());
+    tag_remote_main(bare.path());
     let oid = git(bare.path(), &["rev-parse", "v1.2.3"]);
     ok(tag(r.path(), &["HEAD", "--push", "publication"]));
     assert_eq!(git(r.path(), &["rev-parse", "v1.2.3"]), oid);
@@ -103,4 +107,33 @@ fn dry_run_reports_existing_tag_and_publication() {
         format!("v1.2.3 already exists at {oid}; would ensure it is published")
     );
     assert!(!line.contains("Would none"));
+}
+
+#[test]
+fn dry_run_reports_tag_creation_and_publication() {
+    let r = repo("", "1.2.3", "chore(release): 1.2.3");
+    let _bare = remote(r.path());
+    let oid = git(r.path(), &["rev-parse", "HEAD"]);
+    let output = tag(r.path(), &["HEAD", "--dry-run", "--push", "publication"]);
+    assert!(output.status.success(), "{output:?}");
+    let line = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(
+        line.trim(),
+        format!("Would create v1.2.3 at {oid} and ensure it is published")
+    );
+}
+
+#[test]
+fn dry_run_reports_remote_tag_adoption_and_publication() {
+    let r = repo("", "1.2.3", "chore(release): 1.2.3");
+    let bare = remote(r.path());
+    tag_remote_main(bare.path());
+    let oid = git(r.path(), &["rev-parse", "HEAD"]);
+    let output = tag(r.path(), &["HEAD", "--dry-run", "--push", "publication"]);
+    assert!(output.status.success(), "{output:?}");
+    let line = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(
+        line.trim(),
+        format!("Would adopt v1.2.3 at {oid} and ensure it is published")
+    );
 }

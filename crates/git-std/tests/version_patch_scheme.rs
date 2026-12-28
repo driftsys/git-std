@@ -198,19 +198,23 @@ fn next_and_label_fail_on_a_branch_without_a_commit() {
     assert_eq!(output.stdout, b"1.0.0\n");
 }
 
-fn assert_patch_overflow(args: &[&str]) {
+fn patch_overflow_output(args: &[&str]) -> std::process::Output {
     let repo = tagged_repository(
         "scheme = \"patch\"\n",
         &["v1.0.18446744073709551615"],
         &["fix: repair"],
     );
-    let output = Command::cargo_bin("git-std")
+    Command::cargo_bin("git-std")
         .unwrap()
         .envs(NO_USER_CONFIG)
         .current_dir(repo.path())
         .args(args)
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+fn assert_patch_overflow(args: &[&str]) {
+    let output = patch_overflow_output(args);
     let error = String::from_utf8(output.stderr).unwrap();
     assert_eq!(output.status.code(), Some(1), "{args:?}: {error}");
     assert!(
@@ -233,4 +237,32 @@ fn label_reports_patch_overflow() {
 #[test]
 fn bump_plan_reports_patch_overflow() {
     assert_patch_overflow(&["bump", "--dry-run"]);
+}
+
+#[test]
+fn next_and_bump_keep_the_minor_number() {
+    let repo = tagged_repository("scheme = \"patch\"\n", &["v1.4.2"], &["fix: repair"]);
+    let dir = repo.path();
+    assert_eq!(stdout(dir, &["version", "--next"]), "1.4.3\n");
+    let plan = json(dir, &["bump", "--dry-run", "--format", "json"]);
+    assert_eq!(plan["version"], "1.4.3");
+}
+
+#[test]
+fn next_accepts_the_largest_patch_as_the_result() {
+    let repo = tagged_repository(
+        "scheme = \"patch\"\n",
+        &["v1.0.18446744073709551614"],
+        &["fix: repair"],
+    );
+    let next = stdout(repo.path(), &["version", "--next"]);
+    assert_eq!(next, "1.0.18446744073709551615\n");
+}
+
+#[test]
+fn bump_reports_patch_overflow_as_a_policy_error_in_json() {
+    let output = patch_overflow_output(&["bump", "--dry-run", "--format", "json"]);
+    assert_eq!(output.status.code(), Some(1));
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(document["diagnostics"][0]["code"], "GITSTD-BUMP-POLICY");
 }
