@@ -29,7 +29,8 @@ impl Shallow {
         self.0.is_empty()
     }
 
-    /// Whether every boundary parent in the range is covered by the exclusions.
+    /// A range is complete if every real parent of each shallow boundary in
+    /// the range is in the range or in the history of an excluded revision.
     pub(crate) fn is_complete(
         &self,
         dir: &Path,
@@ -39,7 +40,10 @@ impl Shallow {
         if self.is_empty() {
             return Ok(true);
         }
-        let range = git(dir, &[&["rev-list", tip, "--not"][..], excluded].concat())?;
+        let range = git(
+            dir,
+            &[&["rev-list", tip, "--not"][..], excluded, &["--"]].concat(),
+        )?;
         self.check_boundaries(dir, &range, excluded)
     }
 
@@ -53,7 +57,7 @@ impl Shallow {
             return Ok(true);
         }
         // The release IDs can exceed the command line limit.
-        let range = git_with_input(dir, &["rev-list", "HEAD", "--stdin"], &ids.join("\n"))?;
+        let range = git_with_input(dir, &["rev-list", "HEAD", "--stdin", "--"], &ids.join("\n"))?;
         self.check_boundaries(dir, &range, &[])
     }
 
@@ -63,16 +67,18 @@ impl Shallow {
         range: &str,
         excluded: &[&str],
     ) -> Result<bool, GitError> {
-        for oid in range.lines().filter(|oid| self.0.contains(*oid)) {
-            if excluded.is_empty() {
-                return Ok(false);
-            }
+        let commits: HashSet<_> = range.lines().collect();
+        for oid in self.0.iter().filter(|oid| commits.contains(oid.as_str())) {
             // A walk hides the parents of a shallow commit, but its object retains them.
             let commit = git(dir, &["cat-file", "-p", oid])?;
             for parent in parents(&commit) {
+                if commits.contains(parent) {
+                    continue;
+                }
                 let args = [
                     &["rev-list", "--max-count=1", parent, "--not"][..],
                     excluded,
+                    &["--"],
                 ]
                 .concat();
                 if !git(dir, &args).is_ok_and(|output| output.is_empty()) {

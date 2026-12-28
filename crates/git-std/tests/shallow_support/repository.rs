@@ -130,3 +130,22 @@ pub fn tagged_monorepo() -> TempDir {
     commit(dir, "f", "chore: last");
     source
 }
+
+pub fn run(dir: &Path, args: &[&str]) -> assert_cmd::assert::Assert {
+    assert_cmd::Command::new(assert_cmd::cargo::cargo_bin!("git-std"))
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_STD_NO_UPDATE_CHECK", "1")
+        .env("NO_COLOR", "1")
+        .args(args)
+        .assert()
+}
+
+pub fn compare(source: &TempDir, repo: &TempDir, args: &[&str]) {
+    let full = run(source.path(), args).success();
+    let expected = full.get_output();
+    run(repo.path(), args)
+        .success()
+        .stdout(expected.stdout.clone())
+        .stderr(expected.stderr.clone());
+}

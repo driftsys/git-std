@@ -110,6 +110,10 @@ that cannot be used, `2` = usage error.
 In a shallow clone, the bump stops with exit code `1` and
 `GITSTD-HISTORY-INCOMPLETE` before any change, also with `--dry-run`, if the
 commits since the release tag (all commits without a tag) are not complete.
+In a monorepo, the bump checks the root and every selected package,
+including packages with nothing to release.
+If the tag commit is a shallow boundary, the bump can stop even when
+all commits after the tag are present.
 
 A mutating bump requires a clean working tree and index, including no untracked
 non-ignored files. Commit or remove pending changes first. This also applies to
@@ -251,8 +255,10 @@ In a shallow clone, `git std changelog` stops with exit code `1` before
 printing or writing if the requested history is incomplete. `--package`
 checks the range since the package tag. `--range` with `--write` also checks
 unreleased commits when it rebuilds a generated "Unreleased" section.
-`--full` needs the whole history of `HEAD` and of each version tag that
-gets a section.
+If a tag commit is a shallow boundary, the check can fail even when all
+commits after that tag are present.
+`--full` needs the whole history of `HEAD` and of each tag that gets a
+section.
 
 **Flags:**
 
@@ -587,6 +593,8 @@ If the history since the version tag is incomplete in a shallow clone,
 `--next`, `--label` and `--describe` stop with exit code `1` in text mode.
 JSON output gives `null` for all three fields and includes the
 `GITSTD-HISTORY-INCOMPLETE` warning.
+If the tag commit is a shallow boundary, this check can fail even when
+all commits after the tag are present.
 
 Before the first release, use `--next`, `--label` or both in text mode on a
 branch with commits. Semver and patch start from the project version (the root

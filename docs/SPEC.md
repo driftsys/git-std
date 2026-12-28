@@ -567,13 +567,19 @@ changelog, commit, and tag.
 12. Create annotated tag: `<tag_prefix><version>`.
 
 **Shallow clone:** the bump reads the commits since the release tag, or all
-commits without a tag. In a shallow clone, if a parent of one of these
-commits is missing and is not in the history of the tag, the bump stops
-with exit code `1` and `GITSTD-HISTORY-INCOMPLETE` before any change, also
-with `--dry-run`. In monorepo mode, this holds for the root and for each
-planned package. The bump accepts the range if the clone can show that
-each missing parent is in the history of the tag. If the tag commit is a
-shallow boundary, the bump can stop even with all commits after the tag.
+commits without a tag. The range is complete if every parent of every
+shallow boundary commit in the range is either in the range or in the
+history of the release tag. A root commit has no parents and passes this
+check. Having a parent object in the clone alone does not suffice.
+
+If the range is incomplete, the bump stops with exit code `1` and
+`GITSTD-HISTORY-INCOMPLETE` before any change, also with `--dry-run`.
+In a monorepo, the bump checks the root and every selected package.
+It must read each package's commits to know whether it has a release.
+
+If the tag commit is a shallow boundary, Git can hide its ancestors.
+The bump can then stop even with all commits after the tag if it cannot
+show that a parent outside the range is in the history of the tag.
 Fetch more history to include the missing parents.
 The bump cannot find a tag that the clone lacks when the
 commits are complete: fetch the tags.
@@ -1591,8 +1597,10 @@ In a shallow clone, `git std changelog` stops with exit code `1` before
 printing or writing if the requested history is incomplete. `--package`
 checks the range since the package tag. `--range` with `--write` also checks
 unreleased commits when it rebuilds a generated "Unreleased" section.
-`--full` needs the whole history of `HEAD` and of each version tag that
-gets a section.
+If a tag commit is a shallow boundary, the check can fail even when all
+commits after that tag are present.
+`--full` needs the whole history of `HEAD` and of each tag that gets a
+section.
 
 **Behaviour:**
 
@@ -2489,6 +2497,8 @@ If the history since the version tag is incomplete in a shallow clone,
 `--next`, `--label` and `--describe` stop with exit code `1` in text mode.
 JSON output gives `null` for all three fields and includes the
 `GITSTD-HISTORY-INCOMPLETE` warning.
+If the tag commit is a shallow boundary, this check can fail even when
+all commits after the tag are present.
 
 #### Without a version tag
 
