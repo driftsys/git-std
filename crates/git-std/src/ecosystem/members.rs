@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 
 use standard_version::{CargoVersionFile, CustomVersionFile, RegexVersionFile, VersionFile};
 
-use crate::config::is_excluded;
+use crate::config::{Kind, is_excluded, search};
 use crate::git;
 
 use super::packages::canonical;
@@ -27,12 +27,10 @@ pub(crate) fn member_manifests(root: &Path) -> Vec<PathBuf> {
         .into_iter()
         .flatten()
         .filter_map(toml::Value::as_str);
-    // A `[` in the path of the repository is not a part of the pattern.
-    let escaped = PathBuf::from(glob::Pattern::escape(&root.to_string_lossy()));
-    let patterns = members.map(|member| escaped.join(member).join("Cargo.toml"));
-    patterns
-        .filter_map(|pattern| glob::glob(&pattern.to_string_lossy()).ok())
-        .flat_map(|paths| paths.flatten())
+    members
+        .filter_map(|member| search(root, &format!("{member}/Cargo.toml"), Kind::Files).ok())
+        .flatten()
+        .map(|manifest| root.join(manifest))
         .filter(|path| !is_excluded(root, workspace, path.parent().unwrap_or(root)))
         .collect()
 }

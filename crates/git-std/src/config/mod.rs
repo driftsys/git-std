@@ -16,6 +16,9 @@ mod load;
 mod manifest;
 mod npm_search;
 mod npm_workspace;
+mod path_search;
+#[cfg(test)]
+mod path_search_tests;
 mod scope_hint;
 mod version_files;
 mod workspace;
@@ -26,6 +29,7 @@ pub use load::{UnknownKeys, load};
 pub(crate) use load::{default_config, parse};
 pub(crate) use manifest::{InvalidManifest, parse_json, syntax_cause};
 pub(crate) use npm_workspace::split_entry;
+pub(crate) use path_search::{Kind, search};
 pub use scope_hint::{meta_scope_suggested, unmatched_scope_dir};
 pub(crate) use version_files::{
     check_version_file_patterns, expand_braces, find_custom_version_files, is_glob,

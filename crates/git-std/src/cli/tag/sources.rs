@@ -25,6 +25,24 @@ impl Source {
         };
         self.pattern.matches_with(path, options)
     }
+
+    fn goes_through(&self, link: &str, name: &str) -> bool {
+        let options = glob::MatchOptions {
+            require_literal_separator: true,
+            ..Default::default()
+        };
+        let matches = |pattern: &str, path: &str| {
+            glob::Pattern::new(pattern).is_ok_and(|part| part.matches_with(path, options))
+        };
+        // Split where the pattern crosses the link. A ** cannot cross it by itself.
+        let pattern = self.pattern.as_str();
+        pattern.match_indices('/').any(|(index, _)| {
+            let prefix = &pattern[..index];
+            prefix.rsplit('/').next() != Some("**")
+                && matches(prefix, link)
+                && matches(&pattern[index + 1..], name)
+        })
+    }
 }
 
 /// Why a release cannot take its version from a configured path.
@@ -128,7 +146,7 @@ pub(super) fn indirect<'a>(tree: &Tree<'a>, sources: &[Source]) -> Result<Vec<In
             }
         }
     }
-    // A glob of the bump also finds the files behind a link to a directory.
+    // Only a non-recursive name can take the search through a directory link.
     let globs: Vec<_> = sources.iter().filter(|s| s.literal.is_none()).collect();
     // Each link costs a Git process.
     if globs.is_empty() {
@@ -143,7 +161,7 @@ pub(super) fn indirect<'a>(tree: &Tree<'a>, sources: &[Source]) -> Result<Vec<In
         };
         for (name, mode, blob) in tree.below(&directory) {
             let path = format!("{link}/{name}");
-            if is_regular(mode) && globs.iter().any(|s| s.matches(&path)) {
+            if is_regular(mode) && globs.iter().any(|s| s.goes_through(link, name)) {
                 let refused = Refused::link(&path);
                 found.push((path, Some((mode, blob)), refused));
             }

@@ -182,3 +182,33 @@ fn a_glob_through_a_linked_directory_is_refused_if_it_finds_a_version() {
         "{error}"
     );
 }
+
+#[test]
+fn a_recursive_glob_does_not_go_through_a_linked_directory() {
+    let config = "version_files=[{path='docs/**/app.txt', regex='app (.*)'}]\n";
+    let repo = project(config, &[("docs/v2/app.txt", "app 1.0.0\n")]);
+    link(repo.path(), "v2", "docs/latest");
+    commit_all(repo.path(), "chore: add a link");
+    assert_bump_is_accepted(repo.path(), &[]);
+    assert_eq!(
+        git(repo.path(), &["show", "HEAD:docs/v2/app.txt"]),
+        "app 1.1.0"
+    );
+}
+
+#[test]
+fn a_name_after_a_recursive_one_goes_through_a_linked_directory() {
+    for pattern in ["packages/**/web/app.txt", "**/w*/app.txt"] {
+        let config = format!("version_files=[{{path='{pattern}', regex='app (.*)'}}]\n");
+        let repo = linked(
+            &config,
+            &[("web-src/app.txt", "app 1.0.0\n")],
+            &[("packages/web", "../web-src")],
+        );
+        let error = refusal(repo.path());
+        assert!(
+            error.contains("not a regular file: packages/web/app.txt"),
+            "{pattern}: {error}"
+        );
+    }
+}

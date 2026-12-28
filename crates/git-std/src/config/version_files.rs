@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{ProjectConfig, VersionFileConfig};
+use super::{Kind, ProjectConfig, VersionFileConfig, search};
 use crate::ui;
 
 /// Characters that mark a `path` string as a glob pattern rather than a
@@ -24,8 +24,7 @@ pub(crate) fn is_glob(path: &str) -> bool {
 /// in the same pattern via a cartesian product. Returns `pattern` unchanged
 /// (as the sole element) if it contains no brace group.
 ///
-/// The `glob` crate does not implement brace alternation itself, so this
-/// expansion happens before patterns are handed to [`glob::glob`].
+/// Expand braces before passing each pattern to [`search`].
 pub(crate) fn expand_braces(pattern: &str) -> Vec<String> {
     let Some(open) = pattern.find('{') else {
         return vec![pattern.to_string()];
@@ -52,30 +51,14 @@ pub(crate) fn expand_braces(pattern: &str) -> Vec<String> {
 /// relative to `root` (sorted), plus whether any sub-pattern was invalid
 /// glob syntax.
 ///
-/// Handles brace alternation (`{a,b}`) via [`expand_braces`] before
-/// delegating to [`glob::glob`], since that crate doesn't support it
-/// natively. Invalid glob syntax is passed to `warn` rather than being
-/// treated as a silent zero-match; the `bool` return lets the caller avoid
-/// piling a redundant "no files matched" warning on top of it.
+/// [`search`] skips directory links and `node_modules` during recursive descent.
+/// Report invalid patterns once so the caller can omit the warning for no matches.
 fn expand_file_glob(root: &Path, pattern: &str, warn: fn(&str)) -> (Vec<PathBuf>, bool) {
     let mut results = Vec::new();
     let mut had_error = false;
-    // A `[` in the path of the repository is not a part of the pattern.
-    let escaped = PathBuf::from(glob::Pattern::escape(&root.to_string_lossy()));
     for sub_pattern in expand_braces(pattern) {
-        let full_pattern = escaped.join(&sub_pattern);
-        let pattern_str = full_pattern.to_string_lossy();
-
-        match glob::glob(&pattern_str) {
-            Ok(entries) => {
-                for entry in entries.flatten() {
-                    if entry.is_file()
-                        && let Ok(rel) = entry.strip_prefix(root)
-                    {
-                        results.push(rel.to_path_buf());
-                    }
-                }
-            }
+        match search(root, &sub_pattern, Kind::Files) {
+            Ok(files) => results.extend(files),
             Err(e) => {
                 had_error = true;
                 warn(&format!(
