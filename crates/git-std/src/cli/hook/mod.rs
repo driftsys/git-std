@@ -217,3 +217,13 @@ pub(super) fn read_and_parse_hooks_for(
         }
     }
 }
+
+/// Warn when the runner cannot read the commands of an active shim.
+pub(crate) fn warn_if_unreadable(hooks_dir: &Path, hook_name: &str) {
+    let name = format!("{hook_name}.hooks");
+    if let Err(e) = std::fs::read_to_string(hooks_dir.join(&name)) {
+        ui::warning(&format!(
+            "cannot read .githooks/{name}: {e}: the {hook_name} hook fails until this file can be read"
+        ));
+    }
+}

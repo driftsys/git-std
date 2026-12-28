@@ -84,6 +84,19 @@ fn doctor_reports_the_file_and_shows_the_defaults() {
     assert!(without_file.is_some());
     for &state in STATES {
         let dir = repository();
+        let root = dir.path();
+        fs::create_dir(root.join(".githooks")).unwrap();
+        git(root, &["config", "core.hooksPath", ".githooks"]);
+        fs::write(root.join(".git-blame-ignore-revs"), "").unwrap();
+        git(
+            root,
+            &["config", "blame.ignoreRevsFile", ".git-blame-ignore-revs"],
+        );
+        let file = root.join(".git-std.toml");
+        fs::write(&file, "").unwrap();
+        let valid = git_std(root, &["doctor"]);
+        assert_eq!(valid.status.code(), Some(0), "{}", text(&valid.stderr));
+        fs::remove_file(file).unwrap();
         let Some(cause) = break_config(dir.path(), state) else {
             continue;
         };

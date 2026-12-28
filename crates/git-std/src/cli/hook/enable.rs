@@ -85,19 +85,15 @@ pub fn enable(hook_name: &str) -> i32 {
         repair(&active_path, hook_name)
     };
     match result {
-        Ok(true) => {
-            ui::info(&format!("{}  {hook_name} enabled", ui::pass()));
-            0
-        }
-        Ok(false) => {
-            ui::info(&format!("{} {hook_name} is already enabled", ui::warn()));
-            0
-        }
+        Ok(true) => ui::info(&format!("{}  {hook_name} enabled", ui::pass())),
+        Ok(false) => ui::info(&format!("{} {hook_name} is already enabled", ui::warn())),
         Err(e) => {
             ui::error(&format!("cannot enable {hook_name}: {e}"));
-            1
+            return 1;
         }
     }
+    super::warn_if_unreadable(&hooks_dir, hook_name);
+    0
 }
 
 /// Correct the command, the line ends and the execute permission of the shim `path`. Returns
@@ -145,18 +141,33 @@ pub fn disable(hook_name: &str) -> i32 {
             ui::error(&format!("{hook_name} not found — run 'git std init' first"));
             return 1;
         }
-        ui::info(&format!("{} {hook_name} is already disabled", ui::warn()));
-        return 0;
+        return already_disabled(hook_name);
     }
     if off.is_custom() {
         return refuse("disable", hook_name, &off_name);
     }
 
-    if let Err(e) = std::fs::rename(&active_path, &off_path) {
+    rename_to_off(&active_path, &off_path, hook_name)
+}
+
+fn already_disabled(hook_name: &str) -> i32 {
+    ui::info(&format!("{} {hook_name} is already disabled", ui::warn()));
+    0
+}
+
+fn rename_to_off(active_path: &Path, off_path: &Path, hook_name: &str) -> i32 {
+    if let Err(e) = std::fs::rename(active_path, off_path) {
+        use std::io::ErrorKind::NotFound;
+        if e.kind() == NotFound
+            && matches!(active_path.symlink_metadata(), Err(error) if error.kind() == NotFound)
+            && off_path.symlink_metadata().is_ok()
+        {
+            return already_disabled(hook_name);
+        }
         ui::error(&format!("cannot disable {hook_name}: {e}"));
         return 1;
     }
-    if let Err(message) = remove_remaining_name(&active_path, &off_path, hook_name) {
+    if let Err(message) = remove_remaining_name(active_path, off_path, hook_name) {
         ui::error(&message);
         return 1;
     }
@@ -225,6 +236,17 @@ fn is_same_file(_first: &Path, _second: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::remove_remaining_name;
+
+    #[test]
+    fn concurrent_disable_requires_the_disabled_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let active = dir.path().join("pre-commit");
+        let off = dir.path().join("pre-commit.off");
+        assert_eq!(super::rename_to_off(&active, &off, "pre-commit"), 1);
+        std::fs::write(&off, "shim").unwrap();
+        assert_eq!(super::rename_to_off(&active, &off, "pre-commit"), 0);
+        assert_eq!(std::fs::read_to_string(off).unwrap(), "shim");
+    }
 
     const STILL_EXISTS: &str = "cannot disable pre-commit: .githooks/pre-commit still exists";
 

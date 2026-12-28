@@ -183,7 +183,7 @@ fn an_unknown_key_is_named_by_its_path_with_the_version() {
 }
 
 const NO_EFFECT: &str = "versioning.scheme has no effect, because git-std reads scheme only at \
-                         the top of the file (older versions of git-std wrote this key with \
+                         the top of the file and in [[packages]] (older versions of git-std wrote this key with \
                          bump --stable): ";
 
 #[test]

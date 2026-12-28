@@ -58,7 +58,7 @@ effect. What a command does with it depends on the command:
 `scheme = "patch"` to that table with `git std bump --stable`, and no version
 read the key there. So such a stable branch used semver, not patch-only bumps.
 The message for this key says that git-std reads `scheme` only at the top of the
-file, and what to do. If the top level has no `scheme` and the value is
+file and in `[[packages]]`. If the top level has no `scheme` and the value is
 `"patch"`, move `scheme = "patch"` to the top of the file: deleting the line is
 not enough, because without `scheme` at the top level the branch stays on
 semver. If the top level has a `scheme` with a permitted value, that one

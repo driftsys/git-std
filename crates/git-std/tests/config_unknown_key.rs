@@ -137,6 +137,7 @@ fn the_scheme_key_of_versioning_has_its_own_message() {
     let has_advice = |text: &str| {
         text.contains(".git-std.toml")
             && text.contains("versioning.scheme")
+            && text.contains("only at the top of the file and in [[packages]]")
             && text.contains("move scheme = \"patch\" to the top of the file")
     };
     for args in [

@@ -157,14 +157,10 @@ fn a_link_to_a_shim_gets_the_line_of_a_custom_script() {
 /// These files do not run the commands of the `.hooks` file, so its absence is not reported.
 #[test]
 fn a_hook_file_that_is_not_enabled_needs_no_hooks_file() {
-    let windows = shim("pre-commit").replace('\n', "\r\n");
-    let mut states = vec![
+    let states = [
         (SCRIPT.to_owned(), "custom script, no git-std call"),
         (outdated_shim("pre-commit"), "outdated shim"),
     ];
-    if cfg!(unix) {
-        states.push((windows, "Windows line ends"));
-    }
     for (text, label) in states {
         let repo = healthy();
         let root = repo.path();
@@ -190,4 +186,20 @@ fn a_directory_with_the_name_of_the_hooks_file_is_not_reported_as_missing() {
     assert_eq!(lines[1], "  pre-commit (collect mode) [enabled]:");
     assert_eq!(lines[2], "    (no commands)");
     assert!(!output.contains("is missing"), "{output}");
+}
+
+#[cfg(unix)]
+#[test]
+fn windows_line_ends_do_not_hide_a_missing_file() {
+    for text in [
+        shim("pre-commit").trim_end().to_owned() + "\r\n",
+        shim("pre-commit").replace('\n', "\r\n"),
+    ] {
+        let repo = healthy();
+        write_hook(repo.path(), "pre-commit", &text);
+        assert_eq!(
+            block(repo.path()),
+            ["  pre-commit (collect mode) [Windows line ends]:", MISSING]
+        );
+    }
 }

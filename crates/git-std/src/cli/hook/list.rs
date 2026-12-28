@@ -101,7 +101,9 @@ pub fn list(format: OutputFormat) -> i32 {
             template_path.symlink_metadata(),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound
         );
-        if active.is_enabled() && is_missing {
+        let needs_file =
+            active.is_enabled() || (active.kind == ScriptKind::Shim && !active.lacks_permission);
+        if needs_file && is_missing {
             let file = format!(".githooks/{hook_name}.hooks");
             ui::detail(&if active.kind == ScriptKind::Shim {
                 format!(
@@ -117,22 +119,17 @@ pub fn list(format: OutputFormat) -> i32 {
             let max_cmd_width = commands
                 .iter()
                 .filter(|c| c.glob.is_some())
-                .map(|c| command_display(c).len())
+                .map(|c| command_display(c).chars().count())
                 .max()
                 .unwrap_or(0);
             // Minimum column width of 48, with at least 4 chars padding.
-            let col_width = max_cmd_width.max(48);
+            let col_width = (max_cmd_width + 4).max(48);
 
             for cmd in &commands {
                 let command = command_display(cmd);
 
                 let display = if let Some(ref glob) = cmd.glob {
-                    let padding = if command.len() < col_width {
-                        col_width - command.len()
-                    } else {
-                        4
-                    };
-                    format!("{command}{:width$}{glob}", "", width = padding)
+                    format!("{command:<col_width$}{glob}")
                 } else {
                     command
                 };

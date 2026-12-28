@@ -422,3 +422,32 @@ fn hooks_install_from_subdirectory() {
     assert!(dir.path().join(".githooks").exists());
     assert!(!subdir.join(".githooks").exists());
 }
+
+#[test]
+fn hooks_list_aligns_patterns_by_character_count() {
+    let dir = tempfile::tempdir().unwrap();
+    init_hooks_repo(dir.path());
+    let hooks = dir.path().join(".githooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    let long = format!("echo café{}", "a".repeat(45));
+    std::fs::write(
+        hooks.join("pre-commit.hooks"),
+        format!("! {long} *.rs\n? echo ok *.kt\n"),
+    )
+    .unwrap();
+    let result = Command::cargo_bin("git-std")
+        .unwrap()
+        .args(["hook", "list"])
+        .current_dir(dir.path())
+        .assert()
+        .success();
+    let output = String::from_utf8_lossy(&result.get_output().stderr);
+    let column = format!("    ! {long}    ").chars().count();
+    for pattern in ["*.rs", "*.kt"] {
+        let prefix = output
+            .lines()
+            .find_map(|line| line.strip_suffix(pattern))
+            .unwrap();
+        assert_eq!(prefix.chars().count(), column, "{prefix:?}");
+    }
+}
