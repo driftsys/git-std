@@ -578,8 +578,8 @@ version in a monorepo) or `0.0.0` if absent. Calver starts with the first
 version of the current period. The bare command, `--describe`, `--code` and
 JSON output still require a version tag.
 Without a version tag, `--next` and `--label` fail in a shallow clone,
-without a commit, with a version file that `git std bump` refuses, and when
-the tag of the next version already exists.
+without a commit, with a version file that `git std bump` refuses (semver
+and patch only), and when the tag of the next version already exists.
 
 **Exit codes:** `0` = success, `1` = error, `2` = usage error, or an error with
 `--format json`.
