@@ -47,10 +47,10 @@ pub(super) struct Search {
 
 impl Search {
     /// Add the link `path`, which the search does not enter. `rest` has the names of the
-    /// pattern for the directories below it.
+    /// pattern after the one that matched the link.
     fn add_link(&mut self, path: String, rest: &[&str]) {
         self.directories.push(path);
-        self.stops_at_link |= !matches!(rest, [] | ["**"]);
+        self.stops_at_link |= !rest.is_empty();
     }
 }
 
@@ -84,8 +84,8 @@ fn walk(root: &Path, directory: &str, names: &[&str], found: &mut Search) -> usi
     if *name != "**" && !name.contains(WILDCARDS) {
         return fixed(root, &format!("{prefix}{name}"), name, rest, found);
     }
-    // From `**` on, each directory can match, at any depth.
-    let (name, rest) = match *name {
+    // Keep `**` for recursion. For a link, only the names after it count.
+    let (name, next_names) = match *name {
         "**" => (None, names),
         name => match Pattern::new(name) {
             Ok(name) => (Some(name), rest),
@@ -119,7 +119,7 @@ fn walk(root: &Path, directory: &str, names: &[&str], found: &mut Search) -> usi
             // A link is a result, but the search does not go into it.
             found.add_link(child, rest);
         } else {
-            read += walk(root, &child, rest, found);
+            read += walk(root, &child, next_names, found);
         }
     }
     read
@@ -291,6 +291,7 @@ mod tests {
             ("apps/*/lk", false),
             ("apps/*/*", false),
             ("apps/**", false),
+            ("apps/*/lk/**", true),
             ("apps/*/lk/*", true),
             ("apps/*/l*/p", true),
             ("apps/**/p", true),

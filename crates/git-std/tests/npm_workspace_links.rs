@@ -205,7 +205,7 @@ fn assert_list_gives_no_package(repo: &Path, args: &[&str]) {
     assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
     let printed = [&output.stdout[..], &output.stderr[..]].concat();
     let printed = String::from_utf8(printed).unwrap();
-    let message = "the workspace list in package.json gives no package";
+    let message = "no packages found: the workspace list in package.json gives no package";
     assert!(printed.contains(message), "{args:?}: {printed}");
     assert!(!printed.contains("legacy"), "{args:?}: {printed}");
     assert!(
@@ -294,6 +294,40 @@ fn a_list_that_stops_at_a_link_before_its_last_name_stops_the_bump() {
 
         assert_list_gives_no_package(repo.path(), &DRY_RUN);
         assert_eq!(strict_lint(repo.path(), "web"), Some(1), "{entries}");
+    }
+}
+
+fn assert_link_before_globstar_stops_bump(entries: &str) {
+    for target in ["../../ext/web", "../../ext"] {
+        let repo = workspace_beside_legacy(entries);
+        symlink(target, repo.path().join("apps/x/current")).unwrap();
+
+        assert_list_gives_no_package(repo.path(), &DRY_RUN);
+    }
+}
+
+#[test]
+fn a_fixed_name_before_a_trailing_globstar_stops_the_bump_at_a_link() {
+    assert_link_before_globstar_stops_bump(r#"["apps/*/current/**"]"#);
+}
+
+#[test]
+fn a_wildcard_before_a_trailing_globstar_stops_the_bump_at_a_link() {
+    assert_link_before_globstar_stops_bump(r#"["apps/*/*/**"]"#);
+}
+
+#[test]
+fn a_list_with_a_link_before_a_trailing_globstar_gives_the_real_member() {
+    for pattern in ["apps/*/current/**", "apps/*/*/**"] {
+        let repo = workspace_beside_legacy(&format!(r#"["{pattern}", "packages/a"]"#));
+        let root = repo.path();
+        std::fs::create_dir(root.join("packages/a")).unwrap();
+        std::fs::write(root.join("packages/a/package.json"), manifest("a")).unwrap();
+        git(root, &["add", "packages/a"]);
+        git(root, &["commit", "--quiet", "-m", "fix: add a"]);
+        symlink("../../ext", root.join("apps/x/current")).unwrap();
+
+        assert_eq!(planned(root), ["a packages/a"], "{pattern}");
     }
 }
 
