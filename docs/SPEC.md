@@ -784,12 +784,7 @@ only if it is a package, or if a `path` in another
 crate names it. In monorepo mode, its name is still a
 commit scope. As in Cargo, `exclude` has paths and not
 patterns, and a crate that `members` names without a
-pattern is a member. Patterns in `members` follow the same rules as globs in
-`version_files`. A wildcard does not match `node_modules`, and `**` does not
-enter `node_modules` or follow a directory link. Cargo searches both. A crate
-that Cargo finds only this way does not receive the release version. Git-std
-does not treat it as a package, and `git std tag` does not check it.
-With `publish.workspace = true`,
+pattern is a member. With `publish.workspace = true`,
 `publish` comes from `[workspace.package]`.
 
 In a Cargo workspace, a `VERSION` file next to the
@@ -945,16 +940,20 @@ Rules:
 - In a glob, `*`, `?` and `[...]` match within one name, including a name that
   starts with `.`. As a whole name, `**` matches zero or more directories,
   including hidden directories. A path ending in `**` matches no files.
+- The search ignores empty names and `.` in a glob pattern, even after `**`.
 - A wildcard does not match `node_modules`, and `**` does not enter
   `node_modules` or follow a directory link. This prevents cycles and leaves
-  files reached only this way unchanged. A fixed name can select the directory
-  or link, as in `packages/*/node_modules/dep/VERSION` or
+  files reached only this way unchanged. A name without a wildcard can select
+  the directory or link, as in `packages/*/node_modules/dep/VERSION` or
   `docs/**/latest/VERSION` for a link named `latest`. Any name except `**` can
   follow a directory link. A link to a file also matches. In either case,
   the rule for symbolic links stops the bump if it would update the file.
-- The operating system looks up fixed names. A fixed name immediately after
-  `**` must match the exact case of the listed name. Wildcards never match
-  `.` or `..`, so `.*/VERSION` finds files only in hidden directories.
+- The operating system looks up a name without a wildcard. Directly after
+  `**`, such a name must match the exact case of the listed name. Wildcards
+  never match `.` or `..`, so `.*/VERSION` finds files only in hidden
+  directories.
+- For an absolute path with a wildcard, the bump keeps only matches whose
+  paths start with the repository root.
 - `regex` uses RE2 syntax (Rust `regex` crate —
   linear time, no backtracking).
 - First capture group = version string to replace.
@@ -3069,8 +3068,11 @@ the commit only in case, if the pattern finds a version in that file, or if that
 path is a submodule or a link that leaves the tree or leads to a directory. It
 also refuses a configured file that starts with a UTF-16 mark, or that is not
 UTF-8 but in which the pattern matches. A glob `path` that matches no file, a
-malformed manifest, a wrong version type or a mismatch refuses the plan. A
-changelog is not required because bump supports `--skip-changelog`.
+malformed manifest, a wrong version type or a mismatch refuses the plan. If a
+glob matches only tracked files that the bump skips below `node_modules` or
+behind a directory link that `**` does not follow, `git std tag` accepts the
+entry without checking those versions. A changelog is not required because
+bump supports `--skip-changelog`.
 
 In monorepo mode, `git std bump` without `--stable` does not write the version
 of a package into all files that the package uses:
@@ -3122,10 +3124,11 @@ hide another version. If it leads to no such file, it is skipped: it is dangling
 or circular, it leaves the tree, or its target is not UTF-8. A file that
 `version_files` lists and that is a link, or is behind a linked directory, is
 refused if the pattern of its entry finds a version, because a bump stops there.
-For a glob, this applies to a linked directory only when a name other than
-`**` matches the link. A bump does not follow directory links through `**`.
-For example, if `docs/latest` is a link, `docs/**/app.txt` does not select
-`docs/latest/app.txt` as a release source. For a glob, a link inside a linked
+For a file behind a directory link, `git std tag` checks each glob separately.
+The bump follows the link only when a name other than `**` matches it.
+If `docs/latest` is a link, `docs/*/app.txt` selects `docs/latest/app.txt` and
+`docs/**/app.txt` does not. The file causes a refusal only if the regex of an
+entry that selects it finds a version. For a glob, a link inside a linked
 directory is not followed. A literal path
 behind a link that leaves the tree is also refused. A configured path can start
 with `./`, and the path of a package can be `.`. Snapshot inspection runs no

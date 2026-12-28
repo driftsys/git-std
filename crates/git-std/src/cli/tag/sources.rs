@@ -16,8 +16,7 @@ pub(super) struct Source {
 }
 
 impl Source {
-    /// Whether the pattern finds `path`, as the bump does: `*` stays in one
-    /// directory.
+    /// Compare the pattern with the path as text. A single `*` stays within one name.
     pub fn matches(&self, path: &str) -> bool {
         let options = glob::MatchOptions {
             require_literal_separator: true,
@@ -26,7 +25,8 @@ impl Source {
         self.pattern.matches_with(path, options)
     }
 
-    fn goes_through(&self, link: &str, name: &str) -> bool {
+    /// Whether a name other than `**` matches the link on the way to `name`.
+    pub(super) fn goes_through(&self, link: &str, name: &str) -> bool {
         let options = glob::MatchOptions {
             require_literal_separator: true,
             ..Default::default()
@@ -51,6 +51,8 @@ pub(super) enum Refused {
     Always(String),
     /// The bump stops only if the pattern of the entry finds a version.
     WithVersion(String),
+    /// A file behind a directory link that only some entries follow.
+    BehindLink { link: String, name: String },
     /// Like `WithVersion`, for a file that the tree has only with another case, and
     /// its content.
     OtherCase(String, Vec<u8>),
@@ -74,6 +76,13 @@ pub(super) fn configured(config: &ProjectConfig) -> Result<Vec<Source>> {
             &mut sources,
         )?;
     }
+    Ok(sources)
+}
+
+/// The patterns of one version file entry relative to the tree root.
+pub(super) fn of_entry(prefix: &str, config: &VersionFileConfig) -> Result<Vec<Source>> {
+    let mut sources = Vec::new();
+    add(prefix, std::slice::from_ref(config), &mut sources)?;
     Ok(sources)
 }
 
@@ -146,7 +155,7 @@ pub(super) fn indirect<'a>(tree: &Tree<'a>, sources: &[Source]) -> Result<Vec<In
             }
         }
     }
-    // Only a non-recursive name can take the search through a directory link.
+    // Keep all matching paths. Each entry decides whether it follows the link.
     let globs: Vec<_> = sources.iter().filter(|s| s.literal.is_none()).collect();
     // Each link costs a Git process.
     if globs.is_empty() {
@@ -161,8 +170,11 @@ pub(super) fn indirect<'a>(tree: &Tree<'a>, sources: &[Source]) -> Result<Vec<In
         };
         for (name, mode, blob) in tree.below(&directory) {
             let path = format!("{link}/{name}");
-            if is_regular(mode) && globs.iter().any(|s| s.goes_through(link, name)) {
-                let refused = Refused::link(&path);
+            if is_regular(mode) && globs.iter().any(|s| s.matches(&path)) {
+                let refused = Refused::BehindLink {
+                    link: link.to_owned(),
+                    name: name.to_owned(),
+                };
                 found.push((path, Some((mode, blob)), refused));
             }
         }

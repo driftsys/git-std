@@ -3,7 +3,7 @@ use super::{
     types::{refuse, require},
     versions,
 };
-use crate::config::{Kind, VersionFileConfig, find_custom_version_files, is_excluded, search};
+use crate::config::{VersionFileConfig, find_custom_version_files, is_excluded};
 use crate::ecosystem::{is_private, member_manifests};
 use anyhow::Result;
 use std::path::Path;
@@ -37,11 +37,11 @@ pub(super) fn check(
             .as_str()
             .ok_or_else(|| refuse("Cargo workspace member must be a path"))?;
         package_path(pattern)?;
-        let matches = search(root, &format!("{pattern}/Cargo.toml"), Kind::Files)
-            .map_err(|e| refuse(e.to_string()))?;
+        let pattern = root.join(pattern).join("Cargo.toml");
+        let matches = glob::glob(&pattern.to_string_lossy()).map_err(|e| refuse(e.to_string()))?;
         let mut found = false;
         for path in matches {
-            let path = root.join(path);
+            let path = path.map_err(|e| refuse(e.to_string()))?;
             found = true;
             if is_excluded(root, workspace, path.parent().unwrap_or(root)) {
                 continue;

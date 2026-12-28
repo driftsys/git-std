@@ -1,14 +1,8 @@
-use glob::{MatchOptions, Pattern, PatternError};
-use std::path::{Path, PathBuf};
+//! Find files by path pattern. Unlike `glob`, wildcards neither match nor enter
+//! `node_modules`, never match `.` or `..`, and `**` skips directory links.
 
-/// The requested type of the final path, after resolving links.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Kind {
-    /// Regular files.
-    Files,
-    /// Directories.
-    Directories,
-}
+use glob::{MatchOptions, Pattern, PatternError};
+use std::path::{Component, Path, PathBuf};
 
 enum Name<'a> {
     Fixed(&'a str),
@@ -37,8 +31,6 @@ impl Name<'_> {
 }
 
 fn parse(pattern: &str) -> Result<Vec<Name<'_>>, PatternError> {
-    // Report syntax errors at their position in the complete pattern.
-    Pattern::new(pattern)?;
     let mut names = Vec::new();
     for part in pattern.split(std::path::is_separator) {
         match part {
@@ -53,21 +45,44 @@ fn parse(pattern: &str) -> Result<Vec<Name<'_>>, PatternError> {
 }
 
 /// Return sorted, unique paths relative to the search root.
-/// Only fixed names match `node_modules`. Only `**` skips directory links.
-pub(crate) fn search(root: &Path, pattern: &str, kind: Kind) -> Result<Vec<PathBuf>, PatternError> {
-    let names = parse(pattern)?;
-    if kind == Kind::Files && pattern.ends_with(std::path::is_separator) {
+/// Only a name without a wildcard matches `node_modules`. Only `**` skips directory links.
+pub(crate) fn search(root: &Path, pattern: &str) -> Result<Vec<PathBuf>, PatternError> {
+    // Report syntax errors at their position in the complete pattern.
+    Pattern::new(pattern)?;
+    let path = Path::new(pattern);
+    let anchor: PathBuf = path
+        .components()
+        .take_while(|part| matches!(part, Component::Prefix(_) | Component::RootDir))
+        .collect();
+    let names = parse(path.strip_prefix(&anchor).unwrap().to_str().unwrap())?;
+    if pattern.ends_with(std::path::is_separator) || matches!(names.last(), Some(Name::Recursive)) {
         return Ok(Vec::new());
     }
     let mut walk = Walk {
-        root,
-        kind,
+        root: if anchor.as_os_str().is_empty() {
+            root
+        } else {
+            &anchor
+        },
         pending: Vec::new(),
         found: Vec::new(),
     };
     walk.accept(PathBuf::new(), &names);
     while let Some((directory, remaining)) = walk.pending.pop() {
         walk.visit(&directory, remaining);
+    }
+    if !anchor.as_os_str().is_empty() {
+        walk.found = walk
+            .found
+            .into_iter()
+            .filter_map(|file| {
+                anchor
+                    .join(file)
+                    .strip_prefix(root)
+                    .ok()
+                    .map(Path::to_owned)
+            })
+            .collect();
     }
     walk.found.sort();
     walk.found.dedup();
@@ -76,7 +91,6 @@ pub(crate) fn search(root: &Path, pattern: &str, kind: Kind) -> Result<Vec<PathB
 
 struct Walk<'a> {
     root: &'a Path,
-    kind: Kind,
     pending: Vec<(PathBuf, &'a [Name<'a>])>,
     found: Vec<PathBuf>,
 }
@@ -85,11 +99,7 @@ impl<'a> Walk<'a> {
     fn accept(&mut self, path: PathBuf, remaining: &'a [Name<'a>]) {
         let target = self.root.join(&path);
         if remaining.is_empty() {
-            let is_match = match self.kind {
-                Kind::Files => target.is_file(),
-                Kind::Directories => target.is_dir(),
-            };
-            if is_match {
+            if target.is_file() {
                 self.found.push(path);
             }
         } else if target.is_dir() {
@@ -116,17 +126,14 @@ impl<'a> Walk<'a> {
                 continue;
             };
             let path = directory.join(&name);
-            // The entry type excludes links. A final ** can still return a directory link.
-            if is_recursive && name != "node_modules" {
-                if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                    self.pending.push((path.clone(), names));
-                }
-                if current.is_empty() && self.kind == Kind::Directories {
-                    self.accept(path, &[]);
-                    continue;
-                }
+            // The entry type excludes links to directories.
+            if is_recursive
+                && name != "node_modules"
+                && entry.file_type().is_ok_and(|kind| kind.is_dir())
+            {
+                self.pending.push((path.clone(), names));
             }
-            // Even a fixed name immediately after ** must match the listed spelling.
+            // A name without a wildcard directly after ** must match the listed spelling.
             if let Some((next, rest)) = current.split_first()
                 && next.matches_entry(&name)
             {

@@ -7,7 +7,8 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{Kind, ProjectConfig, VersionFileConfig, search};
+use super::path_search::search;
+use super::{ProjectConfig, VersionFileConfig};
 use crate::ui;
 
 /// Characters that mark a `path` string as a glob pattern rather than a
@@ -52,12 +53,13 @@ pub(crate) fn expand_braces(pattern: &str) -> Vec<String> {
 /// glob syntax.
 ///
 /// [`search`] skips directory links and `node_modules` during recursive descent.
-/// Report invalid patterns once so the caller can omit the warning for no matches.
+/// Warn for each invalid pattern after brace expansion. The caller can then
+/// omit the warning for no matches.
 fn expand_file_glob(root: &Path, pattern: &str, warn: fn(&str)) -> (Vec<PathBuf>, bool) {
     let mut results = Vec::new();
     let mut had_error = false;
     for sub_pattern in expand_braces(pattern) {
-        match search(root, &sub_pattern, Kind::Files) {
+        match search(root, &sub_pattern) {
             Ok(files) => results.extend(files),
             Err(e) => {
                 had_error = true;

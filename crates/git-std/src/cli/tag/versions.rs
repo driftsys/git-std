@@ -1,6 +1,6 @@
 use super::{
     snapshot::{Snapshot, configured_path},
-    sources::Refused,
+    sources::{self, Refused},
     types::{refuse, require},
 };
 use crate::config::{ProjectConfig, Scheme, VersionFileConfig};
@@ -57,17 +57,24 @@ fn check_custom(
     root_version: Option<&RootVersion>,
 ) -> Result<Vec<CustomVersionFile>> {
     let mut custom = Vec::new();
+    let prefix = root
+        .strip_prefix(snapshot.path())?
+        .to_string_lossy()
+        .replace(std::path::MAIN_SEPARATOR, "/");
     for config in configs {
-        configured_path(&config.path)?;
-        for expanded in crate::config::expand_braces(&config.path) {
-            configured_path(&expanded)?;
-        }
+        let entry = sources::of_entry(&prefix, config)?;
         let resolved =
             crate::config::resolve_custom_version_files(root, std::slice::from_ref(config));
-        require(
-            !resolved.is_empty(),
-            format!("missing version source: {}", config.path),
-        )?;
+        if resolved.is_empty() {
+            // A tracked file can match the pattern even when the bump skips it.
+            require(
+                snapshot
+                    .paths()
+                    .any(|path| entry.iter().any(|source| source.matches(path))),
+                format!("missing version source: {}", config.path),
+            )?;
+            continue;
+        }
         for source in resolved {
             configured_path(
                 source
@@ -79,6 +86,11 @@ fn check_custom(
             let name = path.strip_prefix(snapshot.path()).unwrap_or(&path);
             let name = name.to_string_lossy();
             let refused = snapshot.refused(&configured_path(&name)?);
+            if let Some(Refused::BehindLink { link, name }) = refused
+                && !entry.iter().any(|pattern| pattern.goes_through(link, name))
+            {
+                continue;
+            }
             if let Some(Refused::Always(message)) = refused {
                 return Err(refuse(message.clone()));
             }
@@ -102,6 +114,11 @@ fn check_custom(
             let Some(value) = engine.read_version(&content) else {
                 continue;
             };
+            if let Some(Refused::BehindLink { link, name }) = refused {
+                return Err(refuse(format!(
+                    "release source is not a regular file: {link}/{name}"
+                )));
+            }
             if let Some(Refused::WithVersion(message) | Refused::OtherCase(message, _)) = refused {
                 return Err(refuse(message.clone()));
             }

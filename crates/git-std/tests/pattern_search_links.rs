@@ -1,4 +1,4 @@
-//! Version file and Cargo member searches in repositories with symbolic links.
+//! Version file searches in repositories with symbolic links.
 #![cfg(unix)]
 
 mod version_file_support;
@@ -41,51 +41,6 @@ fn a_version_files_path_with_links_below_node_modules_ends() {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     for path in paths {
         assert_eq!(released(repo.path(), &path), "version 1.1.0\n", "{path}");
-    }
-}
-
-fn manifest(package: &str) -> String {
-    format!("[package]\nname = '{package}'\nversion = '1.0.0'\nedition = '2021'\n")
-}
-
-fn cargo_workspace(config: &str) -> tempfile::TempDir {
-    let root = format!(
-        "[workspace]\nmembers = ['crates/**/core', 'crates/**/lint', 'crates/**/test']\n{}",
-        manifest("root")
-    );
-    let members = PACKAGES.map(|name| (format!("crates/{name}/Cargo.toml"), manifest(name)));
-    let mut files = vec![IGNORE, (".git-std.toml", config), ("Cargo.toml", &root)];
-    files.extend(
-        members
-            .iter()
-            .map(|(path, content)| (path.as_str(), content.as_str())),
-    );
-    let repo = repository(&files);
-    link_packages(&repo.path().join("crates"));
-    repo
-}
-
-#[test]
-fn the_members_of_a_cargo_workspace_with_links_below_node_modules_get_the_version() {
-    let repo = cargo_workspace("");
-    let output = ends(repo.path(), &["bump", "--dry-run"]);
-    let report = text(&output.stderr);
-    assert_eq!(output.status.code(), Some(0), "{report}");
-    for package in PACKAGES {
-        assert!(
-            report.contains(&format!("crates/{package}/Cargo.toml 1.0.0 → 1.1.0")),
-            "{report}"
-        );
-    }
-    assert!(!report.contains("node_modules"), "{report}");
-}
-
-#[test]
-fn the_packages_of_a_cargo_workspace_with_links_below_node_modules_are_found() {
-    let repo = cargo_workspace("monorepo = true\n");
-    for (message, code) in [("fix(lint): x", 0), ("fix(none): x", 1)] {
-        let output = ends(repo.path(), &["lint", "--strict", message]);
-        assert_eq!(output.status.code(), Some(code), "{output:?}");
     }
 }
 

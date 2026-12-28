@@ -7,13 +7,13 @@
 //! 3. Deno (`"workspace"` in `deno.json` / `deno.jsonc`)
 //! 4. Plain scan (any subdirectory containing a version file)
 
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
+use super::PackageConfig;
 use super::cargo_workspace::{self, remove_excluded_crates, without_dots};
 use super::deno_workspace;
 use super::manifest::{InvalidManifest, ManifestReader};
 use super::npm_workspace;
-use super::{Kind, PackageConfig, search};
 
 /// Discover packages from workspace manifests.
 ///
@@ -181,11 +181,21 @@ fn scan_subdirs(
 /// Expand a glob pattern relative to root, returning matching directory paths
 /// as strings relative to root.
 pub(super) fn expand_glob(root: &Path, pattern: &str) -> Vec<String> {
-    let mut results: Vec<_> = search(root, pattern, Kind::Directories)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|path| path.to_string_lossy().into_owned())
-        .collect();
+    // A `[` in the path of the repository is not a part of the pattern.
+    let escaped = PathBuf::from(glob::Pattern::escape(&root.to_string_lossy()));
+    let full_pattern = escaped.join(pattern);
+    let pattern_str = full_pattern.to_string_lossy();
+
+    let mut results = Vec::new();
+    if let Ok(entries) = glob::glob(&pattern_str) {
+        for entry in entries.flatten() {
+            if entry.is_dir()
+                && let Ok(rel) = entry.strip_prefix(root)
+            {
+                results.push(rel.to_string_lossy().to_string());
+            }
+        }
+    }
     results.sort();
     results
 }
