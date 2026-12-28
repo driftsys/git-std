@@ -20,10 +20,11 @@ pub struct VersionOptions {
     /// Print cargo-style describe string (distance + hash + dirty flag).
     pub describe: bool,
     /// Compute and print the next version from conventional commits, or the
-    /// next patch version with `scheme = "patch"`. Text mode needs no tag.
+    /// next patch version with `scheme = "patch"`.
+    /// In text mode, a tag is optional unless you add `--describe` or `--code`.
     pub next: bool,
     /// Print the bump label (major/minor/patch/calver/none).
-    /// Text mode needs no tag.
+    /// In text mode, a tag is optional unless you add `--describe` or `--code`.
     pub label: bool,
     /// Print the version code integer.
     pub code: bool,
@@ -41,31 +42,6 @@ pub fn run(config: &ProjectConfig, opts: &VersionOptions) -> i32 {
     }
 }
 
-fn without_tag(dir: &Path, config: &ProjectConfig, opts: &VersionOptions, message: &str) -> i32 {
-    if opts.format == OutputFormat::Json || opts.describe || opts.code || !(opts.next || opts.label)
-    {
-        return print_error(opts, "GITSTD-VERSION-NO-TAG", message);
-    }
-    let head = match git::head_oid(dir) {
-        Ok(head) => head,
-        Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string()),
-    };
-
-    let (version, label) = if config.scheme == Scheme::Calver {
-        match next::calver(config, None) {
-            Ok(version) => (version, "calver".to_string()),
-            Err(e) => return print_error(opts, "GITSTD-INVALID-ARGUMENT", e),
-        }
-    } else {
-        let base = next::base_version(dir, config);
-        match next::from_commits(dir, config, &base, &head, None) {
-            Ok(plan) => plan,
-            Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e),
-        }
-    };
-    print_text(opts, "", None, Some(&version), Some(&label), None)
-}
-
 // ---------------------------------------------------------------------------
 // Semver path
 // ---------------------------------------------------------------------------
@@ -78,7 +54,9 @@ fn run_semver(config: &ProjectConfig, opts: &VersionOptions, dir: &Path) -> i32 
 
     let current = match latest_release(dir, config) {
         Ok(Some((oid, ver))) => (oid, ver),
-        Ok(None) => return without_tag(dir, config, opts, "no version tag found for this branch"),
+        Ok(None) => {
+            return next::without_tag(dir, config, opts, "no version tag found for this branch");
+        }
         Err(e) => {
             return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string());
         }
@@ -150,7 +128,7 @@ fn run_calver(config: &ProjectConfig, opts: &VersionOptions, dir: &Path) -> i32 
 
     let current = match git::find_latest_calver_tag(dir, tag_prefix) {
         Ok(Some((oid, ver))) => (oid, ver),
-        Ok(None) => return without_tag(dir, config, opts, "no version tag found"),
+        Ok(None) => return next::without_tag(dir, config, opts, "no version tag found"),
         Err(e) => {
             return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string());
         }
@@ -169,7 +147,8 @@ fn run_calver(config: &ProjectConfig, opts: &VersionOptions, dir: &Path) -> i32 
         None
     };
 
-    let has_release = if opts.next || opts.label || opts.format == OutputFormat::Json {
+    let needs_plan = opts.next || opts.label || opts.format == OutputFormat::Json;
+    let has_release = if needs_plan {
         match next::has_calver_release(dir, config, tag_oid) {
             Ok(has_release) => has_release,
             Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string()),
@@ -177,7 +156,7 @@ fn run_calver(config: &ProjectConfig, opts: &VersionOptions, dir: &Path) -> i32 
     } else {
         false
     };
-    let bump_label = Some(if has_release { "calver" } else { "none" });
+    let bump_label = needs_plan.then_some(if has_release { "calver" } else { "none" });
     let next_str = if opts.next || opts.format == OutputFormat::Json {
         if !has_release {
             Some(cur_ver.clone())

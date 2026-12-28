@@ -53,6 +53,7 @@ fn the_patch_scheme_refuses_a_prerelease() {
     let repo = repository();
     for args in [
         &["--prerelease", "--dry-run"][..],
+        &["--release-as", "minor", "--prerelease", "--dry-run"],
         &["--prerelease=beta", "--dry-run"],
         &["--prerelease", "--first-release", "--dry-run"],
     ] {
@@ -70,7 +71,8 @@ fn the_refusal_is_a_json_error() {
         repo.path(),
         &["--prerelease", "--dry-run", "--format", "json"],
     )
-    .code(2);
+    .code(2)
+    .stderr("");
     let error: serde_json::Value = serde_json::from_slice(&result.get_output().stdout).unwrap();
     assert_eq!(error["status"], "error");
     assert_eq!(error["exit_code"], 2);
@@ -89,7 +91,9 @@ fn a_refused_prerelease_changes_nothing() {
     let repo = repository();
     let dir = repo.path();
     let head = git(dir, &["rev-parse", "HEAD"]);
-    bump(dir, &["--prerelease", "--yes"]).code(2);
+    bump(dir, &["--prerelease", "--yes"])
+        .code(2)
+        .stderr(format!("error: {MESSAGE}\n"));
     assert_eq!(git(dir, &["status", "--porcelain"]), "");
     assert_eq!(git(dir, &["tag"]), "v1.0.0\n");
     assert_eq!(git(dir, &["rev-parse", "HEAD"]), head);
@@ -101,4 +105,22 @@ fn the_patch_scheme_without_the_flag_is_unchanged() {
     let result = bump(repo.path(), &["--dry-run", "--format", "json"]).success();
     let plan: serde_json::Value = serde_json::from_slice(&result.get_output().stdout).unwrap();
     assert_eq!(plan["version"], "1.0.1");
+}
+
+#[test]
+fn prerelease_is_refused_before_a_breaking_change() {
+    let repo = repository();
+    git(
+        repo.path(),
+        &["commit", "--allow-empty", "-m", "feat!: big"],
+    );
+    bump(repo.path(), &["--prerelease", "--dry-run"])
+        .code(2)
+        .stderr(format!("error: {MESSAGE}\n"));
+}
+
+#[test]
+fn stable_ignores_prerelease_on_a_patch_branch() {
+    let repo = repository();
+    bump(repo.path(), &["--stable", "--prerelease", "--dry-run"]).success();
 }

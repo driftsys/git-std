@@ -93,7 +93,14 @@ fn next_and_label_print_one_line_each() {
 #[test]
 fn the_current_version_still_needs_a_tag() {
     let repo = repository("patch", false, Some("1.0.0"), "fix: one");
-    for args in [&[][..], &["--describe"], &["--code"], &["--next", "--code"]] {
+    for args in [
+        &[][..],
+        &["--describe"],
+        &["--code"],
+        &["--next", "--code"],
+        &["--next", "--describe"],
+        &["--label", "--describe"],
+    ] {
         command(repo.path())
             .arg("version")
             .args(args)
@@ -136,17 +143,97 @@ fn json_without_a_commit_reports_a_missing_tag() {
 }
 
 #[test]
-fn text_without_a_commit_reports_a_git_error() {
+fn text_without_a_commit_reports_a_missing_tag() {
     let repo = tempfile::tempdir().unwrap();
     version_plan::git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
-    for query in ["--next", "--label"] {
-        let result = command(repo.path())
-            .args(["version", query])
-            .assert()
-            .code(1)
-            .stdout("");
-        let error = String::from_utf8_lossy(&result.get_output().stderr);
-        assert!(error.starts_with("error: fatal:"), "{query}: {error}");
-        assert!(error.contains("HEAD"), "{query}: {error}");
+    for (scheme, message) in [
+        ("semver", "no version tag found for this branch"),
+        ("calver", "no version tag found"),
+    ] {
+        std::fs::write(
+            repo.path().join(".git-std.toml"),
+            format!("scheme = \"{scheme}\"\n"),
+        )
+        .unwrap();
+        for query in ["--next", "--label"] {
+            command(repo.path())
+                .args(["version", query])
+                .assert()
+                .code(1)
+                .stdout("")
+                .stderr(format!("error: {message}\n"));
+        }
     }
+}
+
+#[test]
+fn patch_ignores_the_feature_level_without_a_tag() {
+    for monorepo in [false, true] {
+        let repo = repository("patch", monorepo, Some("1.0.0"), "feat: one");
+        assert_eq!(
+            stdout(repo.path(), &["version", "--next", "--label"]),
+            "1.0.1\npatch\n"
+        );
+    }
+}
+
+#[test]
+fn semver_includes_commits_before_head() {
+    let repo = repository("semver", false, Some("1.0.0"), "feat: one");
+    version_plan::git(
+        repo.path(),
+        &["commit", "--allow-empty", "-m", "chore: two"],
+    );
+    assert_eq!(
+        stdout(repo.path(), &["version", "--next", "--label"]),
+        "1.1.0\nminor\n"
+    );
+}
+
+#[test]
+fn a_member_inheriting_the_workspace_version_keeps_the_root_version_separate() {
+    let repo = repository("patch", true, None, "chore: init");
+    let dir = repo.path();
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        r#"[package]
+name = "root"
+version = "1.0.0"
+
+[workspace]
+members = ["crates/core"]
+
+[workspace.package]
+version = "2.0.0"
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("crates/core/Cargo.toml"),
+        "[package]\nname = \"core\"\nversion.workspace = true\n",
+    )
+    .unwrap();
+    version_plan::git(dir, &["add", "."]);
+    version_plan::git(dir, &["commit", "-m", "fix: one"]);
+    let plan = json(dir, PLAN);
+    assert_eq!(plan["root_version"], "1.0.1");
+    assert_eq!(
+        stdout(dir, &["version", "--next"]).trim_end(),
+        plan["root_version"]
+    );
+}
+
+#[test]
+fn calver_ignores_a_version_file_from_the_current_period() {
+    let repo = repository("calver", false, None, "fix: one");
+    let dir = repo.path();
+    let first = json(dir, PLAN);
+    std::fs::write(dir.join("VERSION"), first["version"].as_str().unwrap()).unwrap();
+    version_plan::git(dir, &["add", "VERSION"]);
+    version_plan::git(dir, &["commit", "-m", "fix: two"]);
+    let plan = json(dir, PLAN);
+    assert_eq!(
+        stdout(dir, &["version", "--next"]).trim_end(),
+        plan["version"]
+    );
 }

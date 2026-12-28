@@ -343,11 +343,12 @@ pub enum Command {
         #[arg(long)]
         describe: bool,
         /// Compute and print the next version from conventional commits, or the
-        /// next patch version with `scheme = "patch"`. Text mode needs no tag.
+        /// next patch version with `scheme = "patch"`.
+        /// In text mode, a tag is optional unless you add `--describe` or `--code`.
         #[arg(long)]
         next: bool,
         /// Print the bump label (major/minor/patch/calver/none).
-        /// Text mode needs no tag.
+        /// In text mode, a tag is optional unless you add `--describe` or `--code`.
         #[arg(long)]
         label: bool,
         /// Print the version code integer.

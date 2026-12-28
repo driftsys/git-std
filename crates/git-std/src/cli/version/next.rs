@@ -1,12 +1,74 @@
 //! Next version and label for the project or monorepo root.
 
-use crate::cli::bump::{next_patch, project_version, root_version};
+use super::{VersionOptions, print_error, print_text};
+use crate::app::OutputFormat;
+use crate::cli::bump::{
+    check_base_files, existing_tag_error, next_patch, project_version, root_version,
+};
 use crate::config::{ProjectConfig, Scheme};
 use crate::git;
+use crate::ui;
 use std::path::Path;
 
+/// Answer text queries before the first release, or report the missing tag.
+pub(super) fn without_tag(
+    dir: &Path,
+    config: &ProjectConfig,
+    opts: &VersionOptions,
+    message: &str,
+) -> i32 {
+    if opts.format == OutputFormat::Json || opts.describe || opts.code || !(opts.next || opts.label)
+    {
+        return print_error(opts, "GITSTD-VERSION-NO-TAG", message);
+    }
+    let head = match git::head_oid(dir) {
+        Ok(head) => head,
+        Err(_) => return print_error(opts, "GITSTD-VERSION-NO-TAG", message),
+    };
+    match git::cmd::git(dir, &["rev-parse", "--is-shallow-repository"]) {
+        Ok(value) if value == "true" => {
+            ui::error(message);
+            ui::hint(
+                "this clone is shallow, so tags and commits can be missing: fetch them with git fetch --unshallow --tags",
+            );
+            return 1;
+        }
+        Ok(_) => {}
+        Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string()),
+    };
+
+    let (version, label) = if config.scheme == Scheme::Calver {
+        match calver(config, None) {
+            Ok(version) => (version, "calver".to_string()),
+            Err(e) => return print_error(opts, "GITSTD-INVALID-ARGUMENT", e),
+        }
+    } else {
+        let workdir = match git::workdir(dir) {
+            Ok(root) => root,
+            Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string()),
+        };
+        if let Err(failure) = check_base_files(&workdir, config) {
+            return print_error(opts, "GITSTD-IO-READ", failure.message(&workdir));
+        }
+        let base = base_version(dir, config);
+        match from_commits(dir, config, &base, &head, None) {
+            Ok(plan) => plan,
+            Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e),
+        }
+    };
+    if label != "none" {
+        let tag = format!("{}{version}", config.versioning.tag_prefix);
+        match existing_tag_error(dir, [tag.as_str()], false) {
+            Ok(Some(error)) => return print_error(opts, "GITSTD-BUMP-PLAN", error),
+            Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string()),
+            Ok(None) => {}
+        }
+    }
+    print_text(opts, "", None, Some(&version), Some(&label), None)
+}
+
 /// Use the same files as the bump before the first release.
-pub(super) fn base_version(dir: &Path, config: &ProjectConfig) -> semver::Version {
+fn base_version(dir: &Path, config: &ProjectConfig) -> semver::Version {
     if config.monorepo {
         root_version(dir, config)
     } else {
