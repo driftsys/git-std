@@ -119,8 +119,8 @@ impl fmt::Display for Problem {
                 write!(
                     f,
                     "versioning.scheme has no effect, because git-std reads scheme only at \
-                     the top of the file (older versions of git-std wrote this key with \
-                     bump --stable): {advice}"
+                     the top of the file and in [[packages]] (older versions of \
+                     git-std wrote this key with bump --stable): {advice}"
                 )
             }
         }

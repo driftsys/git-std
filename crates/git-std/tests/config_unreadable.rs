@@ -8,6 +8,15 @@ mod config_support;
 
 use config_support::*;
 
+/// Only the diagnostic line can establish why the configuration failed.
+fn assert_cause(output: &str, state: Broken, cause: &str) {
+    let reason = output
+        .lines()
+        .find_map(|line| line.split_once(".git-std.toml: "));
+    let (_, reason) = reason.unwrap_or_else(|| panic!("{state:?}: {output}"));
+    assert!(reason.contains(cause), "{state:?}: {cause}: {reason}");
+}
+
 /// `args` stops with `code`, and reports the file once.
 fn assert_stops(args: &[&str], code: i32) {
     for &state in STATES {
@@ -27,10 +36,7 @@ fn assert_stops(args: &[&str], code: i32) {
             1,
             "{state:?} {args:?}: {stderr}"
         );
-        assert!(
-            stderr.contains(".git-std.toml") && stderr.contains(&cause),
-            "{state:?} {args:?}: {cause}: {stderr}"
-        );
+        assert_cause(&stderr, state, &cause);
         assert!(!stderr.contains("warning:"), "{state:?} {args:?}: {stderr}");
         assert_eq!(text(&output.stdout), "", "{state:?} {args:?}");
     }
@@ -50,10 +56,7 @@ fn assert_stops_in_json(args: &[&str]) {
         let diagnostic = &json["diagnostics"][0];
         assert_eq!(diagnostic["code"], "GITSTD-IO-READ", "{state:?} {args:?}");
         let message = diagnostic["message"].as_str().unwrap();
-        assert!(
-            message.contains(".git-std.toml") && message.contains(&cause),
-            "{state:?}: {cause}: {message}"
-        );
+        assert_cause(message, state, &cause);
         assert_eq!(text(&output.stderr), "", "{state:?} {args:?}");
     }
 }
@@ -140,9 +143,10 @@ fn lint_reports_in_sarif() {
             .unwrap_or_else(|e| panic!("{state:?}: {e}: {output:?}"));
         let invocation = &json["runs"][0]["invocations"][0];
         assert_eq!(invocation["executionSuccessful"], false, "{state:?}");
-        let document = json.to_string();
-        assert!(document.contains(".git-std.toml"), "{state:?}");
-        assert!(document.contains(&cause), "{state:?}: {cause}: {document}");
+        let message = json["runs"][0]["results"][0]["message"]["text"]
+            .as_str()
+            .unwrap();
+        assert_cause(message, state, &cause);
         let rule = &json["runs"][0]["results"][0]["ruleId"];
         let notice = &invocation["toolExecutionNotifications"][0]["descriptor"]["id"];
         assert!(
@@ -219,8 +223,7 @@ fn the_commit_msg_hook_refuses_the_commit() {
 
         let stderr = text(&output.stderr);
         assert!(!output.status.success(), "{state:?}: {stderr}");
-        assert!(stderr.contains(".git-std.toml"), "{state:?}: {stderr}");
-        assert!(stderr.contains(&cause), "{state:?}: {cause}: {stderr}");
+        assert_cause(&stderr, state, &cause);
         assert_eq!(
             stderr.matches("git commit --no-verify").count(),
             1,

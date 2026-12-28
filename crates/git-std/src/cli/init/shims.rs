@@ -90,11 +90,6 @@ fn warn_about_unreadable_hooks(root: &Path) {
         if active.kind == ScriptKind::Missing || active.is_custom() {
             continue;
         }
-        let commands = format!(".githooks/{hook_name}.hooks");
-        if let Err(e) = std::fs::read_to_string(root.join(&commands)) {
-            ui::warning(&format!(
-                "cannot read {commands}: {e}: the {hook_name} hook fails until this file can be read"
-            ));
-        }
+        crate::cli::hook::warn_if_unreadable(&root.join(".githooks"), hook_name);
     }
 }

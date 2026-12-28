@@ -246,3 +246,42 @@ mod unix {
         }
     }
 }
+
+#[test]
+fn enabling_warns_about_a_missing_commands_file() {
+    let repo = healthy();
+    write_hook(repo.path(), "pre-commit.off", &shim("pre-commit"));
+    for _ in 0..2 {
+        let (code, _, output) = std_in(repo.path(), &["hook", "enable", "pre-commit"]);
+        assert_eq!(code, 0, "{output}");
+        assert!(
+            output.contains("warning: cannot read .githooks/pre-commit.hooks:")
+                && output.contains("the pre-commit hook fails until this file can be read"),
+            "{output}"
+        );
+    }
+}
+
+#[test]
+fn enabling_prints_no_warning_when_the_commands_file_can_be_read() {
+    let repo = healthy();
+    write_hook(repo.path(), "pre-commit.off", &shim("pre-commit"));
+    write_hook(repo.path(), "pre-commit.hooks", "true\n");
+    let (code, _, output) = std_in(repo.path(), &["hook", "enable", "pre-commit"]);
+    assert_eq!(code, 0, "{output}");
+    assert!(!output.contains("warning"), "{output}");
+}
+
+#[test]
+fn enabling_warns_when_the_commands_file_is_a_directory() {
+    let repo = healthy();
+    write_hook(repo.path(), "pre-commit.off", &shim("pre-commit"));
+    std::fs::create_dir(repo.path().join(".githooks/pre-commit.hooks")).unwrap();
+
+    let (code, _, output) = std_in(repo.path(), &["hook", "enable", "pre-commit"]);
+    assert_eq!(code, 0, "{output}");
+    assert!(
+        output.contains("warning: cannot read .githooks/pre-commit.hooks:"),
+        "{output}"
+    );
+}
