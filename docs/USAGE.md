@@ -107,6 +107,10 @@ that cannot be used, `2` = usage error.
 
 ## `git std bump`
 
+In a shallow clone, the bump stops with exit code `1` and
+`GITSTD-HISTORY-INCOMPLETE` before any change, also with `--dry-run`, if the
+commits since the release tag (all commits without a tag) are not complete.
+
 A mutating bump requires a clean working tree and index, including no untracked
 non-ignored files. Commit or remove pending changes first. This also applies to
 `--no-commit`; `--dry-run` remains available on dirty checkouts. Dirty input fails

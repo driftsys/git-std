@@ -6,6 +6,7 @@ pub mod completions;
 pub mod context;
 pub mod doctor;
 pub mod hook;
+mod incomplete_history;
 pub mod init;
 pub mod lfs;
 pub mod lint;

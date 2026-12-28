@@ -319,6 +319,13 @@ pub(super) fn plan_monorepo_bump(
         return machine_or_human_error(opts, "GITSTD-INVALID-ARGUMENT", reason, 2);
     }
 
+    let root_release = match super::history::check_monorepo(
+        &workdir, opts, config, &head_oid, &all_tags, &packages,
+    ) {
+        Ok(release) => release,
+        Err(code) => return code,
+    };
+
     // A level applies only to a package that has a release.
     let untagged = packages
         .iter()
@@ -371,7 +378,7 @@ pub(super) fn plan_monorepo_bump(
         }
     }
 
-    let root_plan = match plan_root(config, opts, dir) {
+    let root_plan = match plan_root(config, opts, dir, &head_oid, root_release) {
         Ok(plan) => plan,
         Err(code) => return code,
     };

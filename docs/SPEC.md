@@ -566,6 +566,15 @@ changelog, commit, and tag.
     a version file. Its commit is then empty.
 12. Create annotated tag: `<tag_prefix><version>`.
 
+**Shallow clone:** the bump reads the commits since the release tag, or all
+commits without a tag. In a shallow clone, if a parent of one of these
+commits is missing and is not in the history of the tag, the bump stops
+with exit code `1` and `GITSTD-HISTORY-INCOMPLETE` before any change, also
+with `--dry-run`. In monorepo mode, this holds for the root and for each
+planned package. A shallow clone that has the tag and all commits after it
+is accepted. The bump cannot find a tag that the clone lacks when the
+commits are complete: fetch the tags.
+
 **Flags:**
 
 | Flag                     | Description                                                                                                                                                                    |
@@ -2990,6 +2999,18 @@ lint:commits:
 - name: Validate commits
   if: github.event_name == 'pull_request'
   run: git std lint --range ${{ github.event.pull_request.base.sha }}..${{ github.sha }}
+```
+
+```yaml
+# GitHub Actions: version, bump and changelog need the history and the tags
+- uses: actions/checkout@v7
+  with:
+    fetch-depth: 0
+```
+
+```yaml
+# GitLab CI
+variables: { GIT_DEPTH: "0" }
 ```
 
 **JSON output for scripting:**

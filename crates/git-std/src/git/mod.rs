@@ -8,6 +8,7 @@ mod history;
 mod hook_environment;
 mod mutate;
 mod query;
+pub(crate) mod shallow;
 mod tag;
 
 pub use cmd::GitError;

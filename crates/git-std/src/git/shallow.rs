@@ -1,0 +1,83 @@
+//! Check the commit range against the shallow boundaries recorded by Git.
+
+use std::collections::HashSet;
+use std::path::Path;
+
+use super::{GitError, cmd::git};
+
+/// Shallow boundaries shared by all ranges of a command.
+pub(crate) struct Shallow(HashSet<String>);
+
+impl Shallow {
+    /// Resolve the file through Git so linked worktrees use the common boundary.
+    pub(crate) fn read(dir: &Path) -> Result<Self, GitError> {
+        let path = dir.join(git(dir, &["rev-parse", "--git-path", "shallow"])?);
+        match std::fs::read_to_string(&path) {
+            Ok(text) => Ok(Self(text.lines().map(String::from).collect())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self(HashSet::new())),
+            Err(error) => Err(GitError {
+                message: format!("cannot read {}: {error}", path.display()),
+            }),
+        }
+    }
+
+    /// Whether Git has recorded no boundaries.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Whether every boundary parent in the range is covered by the exclusions.
+    pub(crate) fn is_complete(
+        &self,
+        dir: &Path,
+        tip: &str,
+        excluded: &[&str],
+    ) -> Result<bool, GitError> {
+        if self.is_empty() {
+            return Ok(true);
+        }
+        let range = git(dir, &[&["rev-list", tip, "--not"][..], excluded].concat())?;
+        for oid in range.lines().filter(|oid| self.0.contains(*oid)) {
+            if excluded.is_empty() {
+                return Ok(false);
+            }
+            // A walk hides the parents of a shallow commit, but its object retains them.
+            let commit = git(dir, &["cat-file", "-p", oid])?;
+            for parent in parents(&commit) {
+                let args = [
+                    &["rev-list", "--max-count=1", parent, "--not"][..],
+                    excluded,
+                ]
+                .concat();
+                if !git(dir, &args).is_ok_and(|output| output.is_empty()) {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+}
+
+fn parents(commit: &str) -> impl Iterator<Item = &str> {
+    commit
+        .lines()
+        .take_while(|line| !line.is_empty())
+        .filter_map(|line| line.strip_prefix("parent "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parents;
+
+    #[test]
+    fn reads_all_merge_parents_only_from_headers() {
+        let commit =
+            "tree abc\nparent one\nparent two\ngpgsig signature\n parent extra\n\nparent body";
+        assert_eq!(parents(commit).collect::<Vec<_>>(), ["one", "two"]);
+    }
+
+    #[test]
+    fn a_root_has_no_parents() {
+        assert_eq!(parents("tree abc\n\nparent body").next(), None);
+    }
+}
