@@ -2456,7 +2456,7 @@ calver, it is the one of the newest tag of the repository.
 | ---------------- | ----------------------------------------------------------------------------------------------------- |
 | `--describe`     | Cargo-style describe: `-dev.N` pre-release + `+hash[.dirty]` metadata                                 |
 | `--next`         | Next version computed from conventional commits since the last tag (with the patch scheme, see below) |
-| `--label`        | Bump label (`major`/`minor`/`patch`/`none`) accounting for pre-1.0                                    |
+| `--label`        | Bump label (`major`/`minor`/`patch`/`calver`/`none`) accounting for pre-1.0                           |
 | `--code`         | Integer version code (see §2.8.1)                                                                     |
 | `--format <fmt>` | `text` (default) or `json`                                                                            |
 
@@ -2465,6 +2465,25 @@ calver, it is the one of the newest tag of the repository.
 
 Multiple flags may be combined. With `--format json` all fields are always
 included regardless of which other flags are set.
+
+#### Without a version tag
+
+On a branch with commits, use `--next`, `--label` or both in text mode.
+With both flags, the version comes first and the label follows on a new line.
+The current version, `--describe`, `--code` and JSON output require a tag,
+even when combined with `--next` or `--label`.
+
+For semver and patch, the base is the version that `git std bump` reads from
+the project files, or `0.0.0` if they have no version. In monorepo mode, only
+the root version counts. Semver considers all commits in the history of
+`HEAD` and applies the pre-1.0 rule to the base. Calver needs no base.
+
+| Scheme and history | `--next`                | `--label`                   |
+| ------------------ | ----------------------- | --------------------------- |
+| Semver, bump       | Base plus the bump      | `major`, `minor` or `patch` |
+| Semver, no bump    | Base                    | `none`                      |
+| Patch              | Increment patch by one  | `patch`                     |
+| Calver             | First in current period | `calver`                    |
 
 #### `--describe` format
 
@@ -2495,6 +2514,10 @@ version that `git std bump` plans (for a breaking change, with `--force`). In
 monorepo mode, without a commit since the last root tag, `--next` is the current
 version and the label is `none`.
 
+With `scheme = "calver"`, the label is `calver`. In monorepo mode, without a
+commit since the last root tag, `--next` is the current version and `--label`
+is `none`.
+
 #### `--format json` schema
 
 ```json
@@ -2507,9 +2530,9 @@ version and the label is `none`.
 }
 ```
 
-Fields `describe`, `next`, `label`, and `code` are always present in JSON
-output (computed unconditionally). Fields may be `null` only if computation
-fails (e.g., no tags).
+Successful JSON output includes `version`, `describe`, `next`, `label` and
+`code`. Without a version tag, the command returns an error document with
+`GITSTD-VERSION-NO-TAG` and exits with code `2`.
 
 #### §2.8.1 Version code (`--code`)
 

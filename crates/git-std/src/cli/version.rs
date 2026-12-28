@@ -4,10 +4,12 @@
 //! computes derived information such as the next version, bump label,
 //! version code, or a cargo-style describe string.
 
+mod next;
+
 use std::path::Path;
 
 use crate::app::OutputFormat;
-use crate::cli::bump::{latest_release, next_patch};
+use crate::cli::bump::latest_release;
 use crate::config::{ProjectConfig, Scheme, check_version_file_patterns};
 use crate::contract::{ContractMetadata, Diagnostic, print_json_error};
 use crate::git;
@@ -18,9 +20,10 @@ pub struct VersionOptions {
     /// Print cargo-style describe string (distance + hash + dirty flag).
     pub describe: bool,
     /// Compute and print the next version from conventional commits, or the
-    /// next patch version with `scheme = "patch"`.
+    /// next patch version with `scheme = "patch"`. Text mode needs no tag.
     pub next: bool,
-    /// Print the bump label (major/minor/patch).
+    /// Print the bump label (major/minor/patch/calver/none).
+    /// Text mode needs no tag.
     pub label: bool,
     /// Print the version code integer.
     pub code: bool,
@@ -38,6 +41,31 @@ pub fn run(config: &ProjectConfig, opts: &VersionOptions) -> i32 {
     }
 }
 
+fn without_tag(dir: &Path, config: &ProjectConfig, opts: &VersionOptions, message: &str) -> i32 {
+    if opts.format == OutputFormat::Json || opts.describe || opts.code || !(opts.next || opts.label)
+    {
+        return print_error(opts, "GITSTD-VERSION-NO-TAG", message);
+    }
+    let head = match git::head_oid(dir) {
+        Ok(head) => head,
+        Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string()),
+    };
+
+    let (version, label) = if config.scheme == Scheme::Calver {
+        match next::calver(config, None) {
+            Ok(version) => (version, "calver".to_string()),
+            Err(e) => return print_error(opts, "GITSTD-INVALID-ARGUMENT", e),
+        }
+    } else {
+        let base = next::base_version(dir, config);
+        match next::from_commits(dir, config, &base, &head, None) {
+            Ok(plan) => plan,
+            Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e),
+        }
+    };
+    print_text(opts, "", None, Some(&version), Some(&label), None)
+}
+
 // ---------------------------------------------------------------------------
 // Semver path
 // ---------------------------------------------------------------------------
@@ -50,13 +78,7 @@ fn run_semver(config: &ProjectConfig, opts: &VersionOptions, dir: &Path) -> i32 
 
     let current = match latest_release(dir, config) {
         Ok(Some((oid, ver))) => (oid, ver),
-        Ok(None) => {
-            return print_error(
-                opts,
-                "GITSTD-VERSION-NO-TAG",
-                "no version tag found for this branch",
-            );
-        }
+        Ok(None) => return without_tag(dir, config, opts, "no version tag found for this branch"),
         Err(e) => {
             return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string());
         }
@@ -77,7 +99,11 @@ fn run_semver(config: &ProjectConfig, opts: &VersionOptions, dir: &Path) -> i32 
     };
 
     let (next_str, bump_label) = if opts.next || opts.label || opts.format == OutputFormat::Json {
-        match compute_next_semver(dir, config, cur_ver, tag_oid) {
+        let head = match git::head_oid(dir) {
+            Ok(head) => head,
+            Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string()),
+        };
+        match next::from_commits(dir, config, cur_ver, &head, Some(tag_oid)) {
             Ok((n, l)) => (Some(n), Some(l)),
             Err(e) => {
                 return print_error(opts, "GITSTD-GIT-OPERATION", e);
@@ -124,9 +150,7 @@ fn run_calver(config: &ProjectConfig, opts: &VersionOptions, dir: &Path) -> i32 
 
     let current = match git::find_latest_calver_tag(dir, tag_prefix) {
         Ok(Some((oid, ver))) => (oid, ver),
-        Ok(None) => {
-            return print_error(opts, "GITSTD-VERSION-NO-TAG", "no version tag found");
-        }
+        Ok(None) => return without_tag(dir, config, opts, "no version tag found"),
         Err(e) => {
             return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string());
         }
@@ -145,11 +169,22 @@ fn run_calver(config: &ProjectConfig, opts: &VersionOptions, dir: &Path) -> i32 
         None
     };
 
+    let has_release = if opts.next || opts.label || opts.format == OutputFormat::Json {
+        match next::has_calver_release(dir, config, tag_oid) {
+            Ok(has_release) => has_release,
+            Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string()),
+        }
+    } else {
+        false
+    };
+    let bump_label = Some(if has_release { "calver" } else { "none" });
     let next_str = if opts.next || opts.format == OutputFormat::Json {
-        match compute_next_calver(config, cur_ver) {
-            Ok(n) => Some(n),
-            Err(e) => {
-                return print_error(opts, "GITSTD-INVALID-ARGUMENT", e);
+        if !has_release {
+            Some(cur_ver.clone())
+        } else {
+            match next::calver(config, Some(cur_ver)) {
+                Ok(n) => Some(n),
+                Err(e) => return print_error(opts, "GITSTD-INVALID-ARGUMENT", e),
             }
         }
     } else {
@@ -167,20 +202,13 @@ fn run_calver(config: &ProjectConfig, opts: &VersionOptions, dir: &Path) -> i32 
         None
     };
 
-    // For calver, --label is not meaningful (no bump level concept).
-    let bump_label: Option<String> = if opts.label || opts.format == OutputFormat::Json {
-        Some("calver".to_string())
-    } else {
-        None
-    };
-
     match opts.format {
         OutputFormat::Json => {
             print_json(
                 cur_ver,
                 describe_str.as_deref(),
                 next_str.as_deref(),
-                bump_label.as_deref(),
+                bump_label,
                 code_val,
             );
             0
@@ -190,7 +218,7 @@ fn run_calver(config: &ProjectConfig, opts: &VersionOptions, dir: &Path) -> i32 
             cur_ver,
             describe_str.as_deref(),
             next_str.as_deref(),
-            bump_label.as_deref(),
+            bump_label,
             code_val,
         ),
     }
@@ -236,67 +264,6 @@ fn build_describe(dir: &Path, tag_oid: &str, version: &str) -> Result<String, St
     }
 
     Ok(result)
-}
-
-// ---------------------------------------------------------------------------
-// Helpers — next version / label
-// ---------------------------------------------------------------------------
-
-/// The next version and the bump label, as `git std bump` plans them.
-///
-/// With the patch scheme, these are the next patch version and `patch`: the
-/// label does not depend on the kind of the commits. In monorepo mode, the root
-/// gets a new version only if there is a commit since its last tag: without a
-/// commit, these are the current version and `none`.
-fn compute_next_semver(
-    dir: &Path,
-    config: &ProjectConfig,
-    cur_ver: &semver::Version,
-    tag_oid: &str,
-) -> Result<(String, String), String> {
-    let head_oid = git::head_oid(dir).map_err(|e| e.to_string())?;
-    let raw_commits =
-        git::walk_commits(dir, &head_oid, Some(tag_oid)).map_err(|e| e.to_string())?;
-
-    if config.scheme == Scheme::Patch {
-        return Ok(if config.monorepo && raw_commits.is_empty() {
-            (cur_ver.to_string(), "none".to_string())
-        } else {
-            let next = next_patch(cur_ver)?;
-            (next.to_string(), "patch".to_string())
-        });
-    }
-
-    let parsed: Vec<standard_commit::ConventionalCommit> = raw_commits
-        .iter()
-        .filter_map(|(_, msg)| standard_commit::parse(msg).ok())
-        .collect();
-
-    let bump_level = standard_version::determine_bump(&parsed);
-
-    let (next_ver, label) = match bump_level {
-        None => (cur_ver.clone(), "none".to_string()),
-        Some(level) => {
-            let next = standard_version::apply_bump(cur_ver, level);
-            let is_pre1 = cur_ver.major == 0;
-            let label_str = match (level, is_pre1) {
-                (standard_version::BumpLevel::Major, true) => "minor",
-                (standard_version::BumpLevel::Minor, true) => "patch",
-                (standard_version::BumpLevel::Patch, _) => "patch",
-                (standard_version::BumpLevel::Major, false) => "major",
-                (standard_version::BumpLevel::Minor, false) => "minor",
-            };
-            (next, label_str.to_string())
-        }
-    };
-
-    Ok((next_ver.to_string(), label))
-}
-
-fn compute_next_calver(config: &ProjectConfig, cur_ver: &str) -> Result<String, String> {
-    let date = crate::cli::bump::detect::today_calver_date();
-    standard_version::calver::next_version(&config.versioning.calver_format, date, Some(cur_ver))
-        .map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------------------------

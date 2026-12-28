@@ -144,14 +144,17 @@ pub(super) fn check_project_paths(
 }
 
 /// The version of a project whose files all get the same version.
-pub(super) fn project_version(dir: &Path, config: &ProjectConfig) -> Option<semver::Version> {
+pub(in crate::cli) fn project_version(
+    dir: &Path,
+    config: &ProjectConfig,
+) -> Option<semver::Version> {
     let root = git::workdir(dir).ok()?;
     let custom = find_custom_version_files(&root, &config.version_files);
     highest(&root, &custom, &project_files(&root, config))
 }
 
 /// The version of the root in monorepo mode.
-pub(super) fn root_version(dir: &Path, config: &ProjectConfig) -> Option<semver::Version> {
+pub(in crate::cli) fn root_version(dir: &Path, config: &ProjectConfig) -> Option<semver::Version> {
     let root = git::workdir(dir).ok()?;
     let custom = find_custom_version_files(&root, &config.version_files);
     highest(&root, &custom, &written_packages(&root, config))

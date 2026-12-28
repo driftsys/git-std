@@ -560,13 +560,23 @@ Output goes to stdout. No `v` prefix.
 | ---------------- | --------------------------------------------------------------------- |
 | `--describe`     | Cargo-style describe: `-dev.N` pre-release + `+hash[.dirty]` metadata |
 | `--next`         | Next version from conventional commits since the last tag             |
-| `--label`        | Bump label (`major`/`minor`/`patch`/`none`), accounting for pre-1.0   |
+| `--label`        | Bump label (`major/minor/patch/calver/none`), accounting for pre-1.0  |
 | `--code`         | Integer version code                                                  |
 | `--format <fmt>` | Output format: `text` (default), `json`                               |
 
 With `scheme = "patch"`, `--next` is the next patch version and `--label` is
 `patch`, whatever the commits are. In monorepo mode, without a commit since the
 last root tag, `--next` is the current version and `--label` is `none`.
+
+With `scheme = "calver"`, the label is `calver`. In monorepo mode, without a
+commit since the last root tag, `--next` is the current version and `--label`
+is `none`.
+
+Before the first release, use `--next`, `--label` or both in text mode on a
+branch with commits. Semver and patch start from the project version (the root
+version in a monorepo) or `0.0.0` if absent. Calver starts with the first
+version of the current period. The bare command, `--describe`, `--code` and
+JSON output still require a version tag.
 
 **Exit codes:** `0` = success, `1` = error, `2` = usage error, or an error with
 `--format json`.

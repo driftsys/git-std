@@ -1,0 +1,85 @@
+//! Next version and label for the project or monorepo root.
+
+use crate::cli::bump::{next_patch, project_version, root_version};
+use crate::config::{ProjectConfig, Scheme};
+use crate::git;
+use std::path::Path;
+
+/// Use the same files as the bump before the first release.
+pub(super) fn base_version(dir: &Path, config: &ProjectConfig) -> semver::Version {
+    if config.monorepo {
+        root_version(dir, config)
+    } else {
+        project_version(dir, config)
+    }
+    .unwrap_or_else(|| semver::Version::new(0, 0, 0))
+}
+
+/// The next version and the bump label, as `git std bump` plans them.
+///
+/// With the patch scheme, these are the next patch version and `patch`: the
+/// label does not depend on the kind of the commits. In monorepo mode, the root
+/// gets a new version only if there is a commit since its last tag: without a
+/// commit, these are the current version and `none`.
+pub(super) fn from_commits(
+    dir: &Path,
+    config: &ProjectConfig,
+    cur_ver: &semver::Version,
+    head_oid: &str,
+    tag_oid: Option<&str>,
+) -> Result<(String, String), String> {
+    let raw_commits = git::walk_commits(dir, head_oid, tag_oid).map_err(|e| e.to_string())?;
+
+    if config.scheme == Scheme::Patch {
+        return Ok(if config.monorepo && raw_commits.is_empty() {
+            (cur_ver.to_string(), "none".to_string())
+        } else {
+            let next = next_patch(cur_ver)?;
+            (next.to_string(), "patch".to_string())
+        });
+    }
+
+    let parsed: Vec<standard_commit::ConventionalCommit> = raw_commits
+        .iter()
+        .filter_map(|(_, msg)| standard_commit::parse(msg).ok())
+        .collect();
+
+    let bump_level = standard_version::determine_bump(&parsed);
+
+    let (next_ver, label) = match bump_level {
+        None => (cur_ver.clone(), "none".to_string()),
+        Some(level) => {
+            let next = standard_version::apply_bump(cur_ver, level);
+            let is_pre1 = cur_ver.major == 0;
+            let label_str = match (level, is_pre1) {
+                (standard_version::BumpLevel::Major, true) => "minor",
+                (standard_version::BumpLevel::Minor, true) => "patch",
+                (standard_version::BumpLevel::Patch, _) => "patch",
+                (standard_version::BumpLevel::Major, false) => "major",
+                (standard_version::BumpLevel::Minor, false) => "minor",
+            };
+            (next, label_str.to_string())
+        }
+    };
+
+    Ok((next_ver.to_string(), label))
+}
+
+/// The first version of the period or the next counter in the same period.
+pub(super) fn calver(config: &ProjectConfig, cur_ver: Option<&str>) -> Result<String, String> {
+    let date = crate::cli::bump::detect::today_calver_date();
+    standard_version::calver::next_version(&config.versioning.calver_format, date, cur_ver)
+        .map_err(|e| e.to_string())
+}
+
+/// A calver root needs a commit after its tag to get a new version.
+pub(super) fn has_calver_release(
+    dir: &Path,
+    config: &ProjectConfig,
+    tag_oid: &str,
+) -> Result<bool, git::GitError> {
+    if !config.monorepo {
+        return Ok(true);
+    }
+    git::range_has_commits(dir, &format!("{tag_oid}..HEAD"))
+}

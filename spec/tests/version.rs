@@ -32,6 +32,22 @@ fn version_no_tag_exits_nonzero() {
         .failure();
 }
 
+/// Before the first tag, a feature bumps the patch version from 0.0.0.
+#[test]
+fn version_next_and_label_without_a_tag() {
+    let mut repo = TestRepo::new();
+    repo.add_commit("feat: add a feature");
+
+    for (query, expected) in [("--next", "0.0.1\n"), ("--label", "patch\n")] {
+        Command::new(TestRepo::bin_path())
+            .args(["version", query])
+            .current_dir(repo.path())
+            .assert()
+            .success()
+            .stdout_eq(expected);
+    }
+}
+
 /// `--next` resolves the next semver given a feat commit since the tag.
 #[test]
 fn version_next_semver() {
