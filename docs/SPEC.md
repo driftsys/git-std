@@ -407,7 +407,7 @@ changelog, commit, and tag.
    in the history of `HEAD`. So a stable branch continues its own versions. A tag
    outside the history counts only if its version is not higher than the version
    in the version files of step 7, for example after a squash merge of a tagged
-   release branch or in a shallow clone. If no tag counts and the version files
+   release branch. If no tag counts and the version files
    contain no version or `0.0.0`, the highest tag of the repository is used. With
    calver, the newest tag of the repository is used.
 
@@ -1611,7 +1611,9 @@ printing or writing if the requested history is incomplete. `--package`
 checks the range since the package tag. `--range` with `--write` also checks
 unreleased commits when it rebuilds a generated "Unreleased" section.
 The check is the one of section 2.3, with the history of all tags in place
-of the history of the release tag. It can fail although all commits of the
+of the history of the release tag, and without the test that the release tag
+is in the history of `HEAD`. `--range A..B` tests the commits of `B`. It can
+fail although all commits of the
 range are present, in the states that section 2.3 names. `--full` needs that
 the history of `HEAD` and of each tag that gets a section has no boundary
 commit.
