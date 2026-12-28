@@ -9,7 +9,7 @@ use crate::app::OutputFormat;
 use crate::contract::ContractMetadata;
 use crate::ui;
 
-use super::{HookScript, read_and_parse_hooks};
+use super::{HookScript, ScriptKind, read_and_parse_hooks};
 
 /// JSON output schema for a single hook command.
 #[derive(Serialize)]
@@ -93,12 +93,23 @@ pub fn list(format: OutputFormat) -> i32 {
         ui::info(&format!("{hook_name} ({mode_label}) [{status_label}]:"));
 
         // The runner fails without the file. As `git std doctor`, give no 'create the
-        // file' remedy for a link without a target.
-        let is_missing = !template_path.exists() && !template_path.is_symlink();
+        // file' remedy for a link without a target: only a name that is not there is
+        // missing. A shim does nothing but call the runner, so the hook fails, and an
+        // empty file corrects it. A custom script can have a guard or ignore the exit
+        // code, so the line says only what is known, without a remedy.
+        let is_missing = matches!(
+            template_path.symlink_metadata(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound
+        );
         if active.is_enabled() && is_missing {
-            ui::detail(&format!(
-                ".githooks/{hook_name}.hooks is missing: the hook fails \u{2014} create the file; it can be empty"
-            ));
+            let file = format!(".githooks/{hook_name}.hooks");
+            ui::detail(&if active.kind == ScriptKind::Shim {
+                format!(
+                    "{file} is missing: the hook fails \u{2014} create the file; it can be empty"
+                )
+            } else {
+                format!("{file} is missing: 'git std hook run {hook_name}' fails without it")
+            });
         } else if commands.is_empty() {
             ui::detail("(no commands)");
         } else {

@@ -156,26 +156,50 @@ pub fn disable(hook_name: &str) -> i32 {
         ui::error(&format!("cannot disable {hook_name}: {e}"));
         return 1;
     }
-    // A rename of one hard link to another link of the same file does nothing and
-    // reports no error. The active name is removed only if the `.off` name is proved to
-    // keep the content: another process can rename the `.off` file back in between.
-    if active_path.symlink_metadata().is_ok() {
-        if !is_same_file(&active_path, &off_path) {
-            ui::error(&format!(
-                "cannot disable {hook_name}: .githooks/{hook_name} still exists"
-            ));
-            return 1;
-        }
-        if let Err(e) = std::fs::remove_file(&active_path) {
-            ui::error(&format!(
-                "cannot disable {hook_name}: cannot remove .githooks/{hook_name}: {e}"
-            ));
-            return 1;
-        }
+    if let Err(message) = remove_remaining_name(&active_path, &off_path, hook_name) {
+        ui::error(&message);
+        return 1;
     }
 
     ui::info(&format!("{}  {hook_name} disabled", ui::pass()));
     0
+}
+
+/// Remove the active name if it is still there after the rename to the `.off` name.
+/// Returns the message of the failure.
+///
+/// A rename of one hard link to another link of the same file does nothing and reports
+/// no error. The active name is removed only if both names are the same file at this
+/// check, so the `.off` name has the content. Another process that writes in the
+/// directory at the same time can still remove the `.off` name after the check.
+fn remove_remaining_name(
+    active_path: &Path,
+    off_path: &Path,
+    hook_name: &str,
+) -> Result<(), String> {
+    use std::io::ErrorKind::NotFound;
+    match active_path.symlink_metadata() {
+        Ok(_) => {}
+        Err(e) if e.kind() == NotFound => return Ok(()),
+        Err(e) => {
+            return Err(format!(
+                "cannot disable {hook_name}: cannot read .githooks/{hook_name}: {e}"
+            ));
+        }
+    }
+    if !is_same_file(active_path, off_path) {
+        return Err(format!(
+            "cannot disable {hook_name}: .githooks/{hook_name} still exists"
+        ));
+    }
+    match std::fs::remove_file(active_path) {
+        Ok(()) => Ok(()),
+        // Another process removed the name: the hook is disabled.
+        Err(e) if e.kind() == NotFound => Ok(()),
+        Err(e) => Err(format!(
+            "cannot disable {hook_name}: cannot remove .githooks/{hook_name}: {e}"
+        )),
+    }
 }
 
 /// Whether both names exist and are hard links to one file. The answer is always `false`
@@ -194,21 +218,80 @@ fn is_same_file(_first: &Path, _second: &Path) -> bool {
     false
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
-    use super::is_same_file;
+    use super::remove_remaining_name;
 
+    const STILL_EXISTS: &str = "cannot disable pre-commit: .githooks/pre-commit still exists";
+
+    #[cfg(unix)]
     #[test]
     fn only_two_hard_links_to_one_file_are_the_same_file() {
+        use super::is_same_file;
+
         let dir = tempfile::tempdir().unwrap();
         let name = |name: &str| dir.path().join(name);
         std::fs::write(name("pre-commit"), "text").unwrap();
         std::fs::hard_link(name("pre-commit"), name("link")).unwrap();
         std::fs::write(name("copy"), "text").unwrap();
+        std::os::unix::fs::symlink("pre-commit", name("symbolic")).unwrap();
 
         assert!(is_same_file(&name("pre-commit"), &name("link")));
         assert!(!is_same_file(&name("pre-commit"), &name("copy")));
+        assert!(!is_same_file(&name("pre-commit"), &name("symbolic")));
+        assert!(!is_same_file(&name("symbolic"), &name("pre-commit")));
         assert!(!is_same_file(&name("pre-commit"), &name("missing")));
         assert!(!is_same_file(&name("missing"), &name("pre-commit")));
+    }
+
+    #[test]
+    fn an_active_name_that_is_gone_is_no_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let (active, off) = (
+            dir.path().join("pre-commit"),
+            dir.path().join("pre-commit.off"),
+        );
+        std::fs::write(&off, "shim").unwrap();
+
+        assert_eq!(remove_remaining_name(&active, &off, "pre-commit"), Ok(()));
+        assert_eq!(std::fs::read_to_string(&off).unwrap(), "shim");
+    }
+
+    /// The `.off` name does not have the content, so the active name must stay.
+    #[test]
+    fn an_active_name_that_is_another_file_stays() {
+        for off_text in [Some("shim"), None] {
+            let dir = tempfile::tempdir().unwrap();
+            let (active, off) = (
+                dir.path().join("pre-commit"),
+                dir.path().join("pre-commit.off"),
+            );
+            std::fs::write(&active, "shim").unwrap();
+            if let Some(text) = off_text {
+                std::fs::write(&off, text).unwrap();
+            }
+
+            let result = remove_remaining_name(&active, &off, "pre-commit");
+
+            assert_eq!(result, Err(STILL_EXISTS.to_owned()), "{off_text:?}");
+            assert_eq!(std::fs::read_to_string(&active).unwrap(), "shim");
+            assert_eq!(off.exists(), off_text.is_some());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_active_name_of_two_hard_links_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (active, off) = (
+            dir.path().join("pre-commit"),
+            dir.path().join("pre-commit.off"),
+        );
+        std::fs::write(&active, "shim").unwrap();
+        std::fs::hard_link(&active, &off).unwrap();
+
+        assert_eq!(remove_remaining_name(&active, &off, "pre-commit"), Ok(()));
+        assert!(active.symlink_metadata().is_err());
+        assert_eq!(std::fs::read_to_string(&off).unwrap(), "shim");
     }
 }

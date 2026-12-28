@@ -69,7 +69,8 @@ the top of the file. `git std bump` stops for this key as for an unknown key.
 `git std tag` does not refuse a release commit for this one key, because the
 file of a commit cannot be corrected: it prints the message as a warning and
 creates the tags. The other commands print their warning or hint with the same
-message.
+message. A `scheme` at the top level that is not permitted stops every command
+that reads the file, also `git std tag`; `git std doctor` gives a hint.
 
 The error has the text `invalid .git-std.toml:` and then every problem of the
 file, also the unknown keys, separated by `;`. `git std tag` puts `in the

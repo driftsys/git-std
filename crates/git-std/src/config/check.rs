@@ -138,7 +138,7 @@ pub(super) fn problems(table: &Table) -> Vec<Problem> {
     let mut problems = Vec::new();
     check_table(table, ROOT, "", &mut problems);
     if let Some(scheme) = table.get("scheme") {
-        let is_permitted = matches!(scheme.as_str(), Some("semver" | "calver" | "patch"));
+        let is_permitted = is_permitted_scheme(scheme);
         for problem in &mut problems {
             if let Problem::SchemeOfVersioning(advice) = problem {
                 *advice = if is_permitted {
@@ -151,6 +151,11 @@ pub(super) fn problems(table: &Table) -> Vec<Problem> {
     }
     check_calver_format(table, &mut problems);
     problems
+}
+
+/// Whether `value` is one of the versioning schemes.
+fn is_permitted_scheme(value: &Value) -> bool {
+    matches!(value.as_str(), Some("semver" | "calver" | "patch"))
 }
 
 fn check_table(table: &Table, keys: &[Key], prefix: &str, problems: &mut Vec<Problem>) {
@@ -194,8 +199,11 @@ fn check_value(value: &Value, kind: &Kind, path: &str, problems: &mut Vec<Proble
         (Kind::Text, _) => expect(value.is_str(), "a string", value),
         (Kind::Flag, _) => expect(value.is_bool(), "a boolean", value),
         (Kind::Scheme, _) => {
-            let is_scheme = matches!(value.as_str(), Some("semver" | "calver" | "patch"));
-            expect(is_scheme, "\"semver\", \"calver\" or \"patch\"", value);
+            expect(
+                is_permitted_scheme(value),
+                "\"semver\", \"calver\" or \"patch\"",
+                value,
+            );
         }
         (Kind::Scopes, Value::Array(items)) | (Kind::TextList, Value::Array(items)) => {
             check_strings(items.iter().enumerate(), path, problems);

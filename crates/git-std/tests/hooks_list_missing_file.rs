@@ -4,16 +4,24 @@
 mod hook_script_support;
 mod init_support;
 
-use hook_script_support::{healthy, shim, std_in, write_hook};
+use hook_script_support::{SCRIPT, healthy, outdated_shim, shim, std_in, write_hook};
 use init_support::write;
 
+/// The line for a shim: the only cause of the failure is the missing file.
 const MISSING: &str = "    .githooks/pre-commit.hooks is missing: the hook fails \u{2014} create the file; it can be empty";
 
 /// The lines of `hook list` about `pre-commit`, with the exit code 0.
 fn block(root: &std::path::Path) -> Vec<String> {
+    block_of(root, "pre-commit")
+}
+
+/// The lines of `hook list` about `hook`, with the exit code 0 and no error line.
+fn block_of(root: &std::path::Path, hook: &str) -> Vec<String> {
     let (code, _, output) = std_in(root, &["hook", "list"]);
     assert_eq!(code, 0, "{output}");
-    let lines = output.lines().skip_while(|l| !l.contains("pre-commit ("));
+    assert!(!output.contains("error:"), "{output}");
+    let start = format!("  {hook} (");
+    let lines = output.lines().skip_while(|l| !l.starts_with(&start));
     let block = lines.take_while(|l| !l.is_empty());
     block.map(str::to_owned).collect()
 }
@@ -114,13 +122,72 @@ fn a_shim_without_execute_permission_is_not_reported() {
     assert_eq!(block(root), expected);
 }
 
+/// The script can have a guard or ignore the exit code, so the line does not say that the
+/// hook fails, and gives no remedy: an empty file can change what the script does.
 #[test]
 fn a_custom_script_with_a_call_and_without_its_hooks_file_is_reported() {
     let repo = healthy();
     let root = repo.path();
-    let script = "#!/bin/sh\ngit std hook run pre-commit -- \"$@\"\n";
-    write_hook(root, "pre-commit", script);
+    let script = "#!/bin/sh\ngit std hook run commit-msg -- \"$@\"\n";
+    write_hook(root, "commit-msg", script);
 
-    let expected = ["  pre-commit (collect mode) [custom script]:", MISSING];
+    let expected = [
+        "  commit-msg (fail-fast mode) [custom script]:",
+        "    .githooks/commit-msg.hooks is missing: 'git std hook run commit-msg' fails without it",
+    ];
+    assert_eq!(block_of(root, "commit-msg"), expected);
+}
+
+/// A link is not a shim that git-std wrote, also if its target has the text of one.
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_shim_gets_the_line_of_a_custom_script() {
+    let repo = healthy();
+    let root = repo.path();
+    write_hook(root, "target", &shim("pre-commit"));
+    std::os::unix::fs::symlink("target", root.join(".githooks/pre-commit")).unwrap();
+
+    let expected = [
+        "  pre-commit (collect mode) [custom script]:",
+        "    .githooks/pre-commit.hooks is missing: 'git std hook run pre-commit' fails without it",
+    ];
     assert_eq!(block(root), expected);
+}
+
+/// Git does not start the commands of these files, so the missing file causes no failure.
+#[test]
+fn a_hook_file_that_is_not_enabled_needs_no_hooks_file() {
+    let windows = shim("pre-commit").replace('\n', "\r\n");
+    let mut states = vec![
+        (SCRIPT.to_owned(), "custom script, no git-std call"),
+        (outdated_shim("pre-commit"), "outdated shim"),
+    ];
+    if cfg!(unix) {
+        states.push((windows, "Windows line ends"));
+    }
+    for (text, label) in states {
+        let repo = healthy();
+        let root = repo.path();
+        write_hook(root, "pre-commit", &text);
+
+        let heading = format!("  pre-commit (collect mode) [{label}]:");
+        assert_eq!(block(root), [heading.as_str(), "    (no commands)"]);
+    }
+}
+
+/// A directory is not a missing file: the output stays as it was before #861.
+#[test]
+fn a_directory_with_the_name_of_the_hooks_file_is_not_reported_as_missing() {
+    let repo = healthy();
+    let root = repo.path();
+    write_hook(root, "pre-commit", &shim("pre-commit"));
+    std::fs::create_dir(root.join(".githooks/pre-commit.hooks")).unwrap();
+
+    let (code, _, output) = std_in(root, &["hook", "list"]);
+    assert_eq!(code, 0, "{output}");
+    let lines: Vec<&str> = output.lines().take(3).collect();
+    assert!(lines[0].starts_with("error: cannot read "), "{output}");
+    assert_eq!(lines[1], "  pre-commit (collect mode) [enabled]:");
+    assert_eq!(lines[2], "    (no commands)");
+    assert!(!output.contains("is missing"), "{output}");
 }
