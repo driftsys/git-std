@@ -254,3 +254,25 @@ fn the_output_keeps_the_files_after_a_manifest_of_a_tool() {
     let expected = ["package.json", "VERSION", "app.txt"].map(updated);
     assert_eq!(result["updated_files"], serde_json::json!(expected));
 }
+
+/// No tool writes `project.toml`, so the entry for its second field keeps its own row.
+#[test]
+fn an_entry_for_another_field_of_a_file_that_no_tool_writes_keeps_its_row() {
+    let project = "name = \"a\"\nversion = \"1.0.0\"\nshown = \"0.9.0\"\n";
+    let entry = "[[version_files]]\npath = \"project.toml\"\nregex = 'shown = \"([^\"]+)\"'\n";
+    let repo = repository(&[("project.toml", project), (".git-std.toml", entry)]);
+
+    let (stdout, _) = bump(repo.path(), &["--format", "json"]);
+
+    let result: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let expected = serde_json::json!([
+        { "path": "project.toml", "old_version": "1.0.0", "new_version": "1.1.0" },
+        { "path": "project.toml", "old_version": "0.9.0", "new_version": "1.1.0" }
+    ]);
+    assert_eq!(result["updated_files"], expected, "{result}");
+    let released = git(repo.path(), &["show", "HEAD:project.toml"]);
+    assert_eq!(
+        released,
+        project.replace("1.0.0", "1.1.0").replace("0.9.0", "1.1.0")
+    );
+}

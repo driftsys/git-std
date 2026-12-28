@@ -182,7 +182,7 @@ fn a_package_that_an_entry_names_below_node_modules_is_no_commit_scope() {
     assert_no_scope_below_node_modules(r#"["packages/b", "packages/b/node_modules/dep"]"#);
 }
 
-/// Before, its name was a commit scope.
+/// Its name is a commit scope, as before; it is no member.
 #[test]
 fn a_link_that_a_wildcard_matches_is_no_member_but_a_commit_scope() {
     let repo = repository_without_tag_of_a(&[
@@ -282,6 +282,36 @@ fn a_list_that_finds_only_a_link_by_a_fixed_name_stops_the_bump() {
 
     assert_list_gives_no_package(repo.path(), &DRY_RUN);
     assert_eq!(strict_lint(repo.path(), "web"), Some(0));
+}
+
+/// The search stops at the link `apps/x/current`, before the last name of the entry. The
+/// list still decides: the package `packages/legacy`, which no entry names, is not released.
+#[test]
+fn a_list_that_stops_at_a_link_before_its_last_name_stops_the_bump() {
+    for entries in [r#"["apps/*/current/*"]"#, r#"["apps/*/current/web"]"#] {
+        let repo = workspace_beside_legacy(entries);
+        symlink("../../ext", repo.path().join("apps/x/current")).unwrap();
+
+        assert_list_gives_no_package(repo.path(), &DRY_RUN);
+        assert_eq!(strict_lint(repo.path(), "web"), Some(1), "{entries}");
+    }
+}
+
+/// The directory behind the link is no member and no commit scope.
+#[test]
+fn a_list_that_stops_at_a_link_and_has_a_member_gives_the_member() {
+    let entries = r#"["apps/*/current/*", "packages/*"]"#;
+    let repo = repository_without_tag_of_a(&[
+        MONOREPO,
+        ("package.json", &format!("{{\"workspaces\": {entries}}}")),
+        ("packages/a/package.json", &manifest("a")),
+        ("ext/web/package.json", &manifest("web")),
+        ("apps/x/keep", ""),
+    ]);
+    symlink("../../ext", repo.path().join("apps/x/current")).unwrap();
+
+    assert_eq!(planned(repo.path()), ["a packages/a"]);
+    assert_eq!(strict_lint(repo.path(), "web"), Some(1));
 }
 
 /// The stop is only for a list that matches a package or names `node_modules`.

@@ -309,11 +309,12 @@ pub fn write_versions(
             WriteOutcome::Fallback { mut results } => {
                 // A tool can write the version in another form, or write it and then fail.
                 // The built-in update then finds a version that is not the one from before.
+                // A file that was not read before is not a file of a tool.
                 let by_tool = results.iter().filter(|result| {
-                    let is_same = |(path, version): &(PathBuf, String)| {
-                        *path == result.path && *version == result.old_version
+                    let is_changed = |(path, version): &(PathBuf, String)| {
+                        *path == result.path && *version != result.old_version
                     };
-                    !before.iter().any(is_same)
+                    before.iter().any(is_changed)
                 });
                 tool_written.extend(by_tool.map(|result| result.path.clone()));
                 tool_results::keep_old_versions(&before, &mut results);

@@ -29,15 +29,33 @@ const NAME: MatchOptions = MatchOptions {
 /// a directory as a result, also one that such a name gives. So it ends, and it gives no
 /// path two times. The start itself can be a link. The search enters hidden directories.
 /// Unlike the `glob` crate, it does not give `.` or `..` for a wildcard.
-pub(super) fn directories(root: &Path, pattern: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    search(root, pattern, &mut found);
-    found.sort();
+pub(super) fn search(root: &Path, pattern: &str) -> Search {
+    let mut found = Search::default();
+    walk_from_start(root, pattern, &mut found);
+    found.directories.sort();
     found
 }
 
-/// Add the directories for [`directories`], and return the number of directories read.
-fn search(root: &Path, pattern: &str, found: &mut Vec<String>) -> usize {
+/// The result of [`search`].
+#[derive(Default)]
+pub(super) struct Search {
+    pub(super) directories: Vec<String>,
+    /// Whether the search did not enter a link to a directory although the pattern has
+    /// more names after it. The pattern can then match directories behind the link.
+    pub(super) stops_at_link: bool,
+}
+
+impl Search {
+    /// Add the link `path`, which the search does not enter. `rest` has the names of the
+    /// pattern for the directories below it.
+    fn add_link(&mut self, path: String, rest: &[&str]) {
+        self.directories.push(path);
+        self.stops_at_link |= !matches!(rest, [] | ["**"]);
+    }
+}
+
+/// Add the directories for [`search`], and return the number of directories read.
+fn walk_from_start(root: &Path, pattern: &str, found: &mut Search) -> usize {
     let wildcard = pattern.find(WILDCARDS).unwrap_or(pattern.len());
     let (start, below) = match pattern[..wildcard].rsplit_once('/') {
         Some((start, _)) => (start, &pattern[start.len() + 1..]),
@@ -53,11 +71,11 @@ fn search(root: &Path, pattern: &str, found: &mut Vec<String>) -> usize {
 
 /// Add `directory`, except the root, and the directories below it that `names` can match.
 /// Return the number of directories read.
-fn walk(root: &Path, directory: &str, names: &[&str], found: &mut Vec<String>) -> usize {
+fn walk(root: &Path, directory: &str, names: &[&str], found: &mut Search) -> usize {
     let prefix = if directory.is_empty() {
         String::new()
     } else {
-        found.push(directory.to_string());
+        found.directories.push(directory.to_string());
         format!("{directory}/")
     };
     let Some((name, rest)) = names.split_first() else {
@@ -99,7 +117,7 @@ fn walk(root: &Path, directory: &str, names: &[&str], found: &mut Vec<String>) -
     for (child, is_link) in children {
         if is_link {
             // A link is a result, but the search does not go into it.
-            found.push(child);
+            found.add_link(child, rest);
         } else {
             read += walk(root, &child, rest, found);
         }
@@ -109,7 +127,7 @@ fn walk(root: &Path, directory: &str, names: &[&str], found: &mut Vec<String>) -
 
 /// The search for `path`, whose last name `name` has no wildcard. The operating system
 /// looks the name up, so the directory that contains it is not read.
-fn fixed(root: &Path, path: &str, name: &str, rest: &[&str], found: &mut Vec<String>) -> usize {
+fn fixed(root: &Path, path: &str, name: &str, rest: &[&str], found: &mut Search) -> usize {
     if name == "node_modules" {
         return 0;
     }
@@ -117,7 +135,7 @@ fn fixed(root: &Path, path: &str, name: &str, rest: &[&str], found: &mut Vec<Str
     match target.symlink_metadata() {
         Ok(kind) if kind.is_dir() => walk(root, path, rest, found),
         Ok(kind) if kind.is_symlink() && target.is_dir() => {
-            found.push(path.to_string());
+            found.add_link(path.to_string(), rest);
             0
         }
         _ => 0,
@@ -126,7 +144,13 @@ fn fixed(root: &Path, path: &str, name: &str, rest: &[&str], found: &mut Vec<Str
 
 #[cfg(test)]
 mod tests {
-    use super::{directories, search};
+    use std::path::Path;
+
+    use super::{Search, search, walk_from_start};
+
+    fn directories(root: &Path, pattern: &str) -> Vec<String> {
+        search(root, pattern).directories
+    }
 
     /// The search opens a directory only if the names of the pattern before `**` match
     /// its path: a large directory that no name matches costs nothing.
@@ -144,16 +168,19 @@ mod tests {
         }
 
         // The root, `x` and `y`. The names `c` and `d` need no directory to be read.
-        let mut found = Vec::new();
-        assert_eq!(search(root.path(), "*/b*/c/d", &mut found), 3);
-        found.sort();
+        let mut found = Search::default();
+        assert_eq!(walk_from_start(root.path(), "*/b*/c/d", &mut found), 3);
+        found.directories.sort();
         let expected = ["x", "x/b1", "x/b1/c", "x/b1/c/d", "y", "y/b2", "y/b2/c"];
-        assert_eq!(found, expected);
+        assert_eq!(found.directories, expected);
 
         // Below `**`, each directory can match.
-        let mut found = Vec::new();
-        assert_eq!(search(root.path(), "x/b*/**/d", &mut found), 5);
-        assert_eq!(search(root.path(), "x/node_modules/*", &mut found), 0);
+        let mut found = Search::default();
+        assert_eq!(walk_from_start(root.path(), "x/b*/**/d", &mut found), 5);
+        assert_eq!(
+            walk_from_start(root.path(), "x/node_modules/*", &mut found),
+            0
+        );
     }
 
     #[test]
@@ -259,6 +286,19 @@ mod tests {
         let expected = ["apps", "apps/x", "apps/x/lk", "apps/y"];
         assert_eq!(directories(root.path(), "apps/*/lk"), expected);
         assert_eq!(directories(root.path(), "apps/*/lk/*"), expected);
+        // Only a pattern with a name for the directories behind the link stops at it.
+        for (pattern, stops_at_link) in [
+            ("apps/*/lk", false),
+            ("apps/*/*", false),
+            ("apps/**", false),
+            ("apps/*/lk/*", true),
+            ("apps/*/l*/p", true),
+            ("apps/**/p", true),
+            ("ext/*/p", false),
+        ] {
+            let found = search(root.path(), pattern);
+            assert_eq!(found.stops_at_link, stops_at_link, "{pattern}");
+        }
     }
 
     #[test]

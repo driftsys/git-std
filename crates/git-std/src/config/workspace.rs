@@ -65,8 +65,8 @@ fn is_root(package: &PackageConfig) -> bool {
 /// Tries each ecosystem in priority order. Falls back to scanning subdirectories for
 /// version files, except if Deno has a `workspace` list with entries, or if the npm list
 /// gives no member and either matches packages that it ignores (an exclusion, the rule for
-/// hidden names or the rule for links removes them) or has an entry with the name
-/// `node_modules`.
+/// hidden names or the rule for links removes them), has an entry with the name
+/// `node_modules`, or has an entry whose search stopped at a link before its last name.
 fn discover_members(root: &Path, manifests: &mut ManifestReader) -> Vec<PackageConfig> {
     cargo_or_node(root, manifests)
         .or_else(|| deno_workspace::members(root, manifests))
@@ -74,8 +74,9 @@ fn discover_members(root: &Path, manifests: &mut ManifestReader) -> Vec<PackageC
         .unwrap_or_else(|| discover_plain(root))
 }
 
-/// Whether the npm `workspaces` list matches packages that it ignores, or has an entry with
-/// the name `node_modules`. The list gives no other package if this decides.
+/// Whether the npm `workspaces` list matches packages that it ignores, has an entry with
+/// the name `node_modules`, or has an entry whose search stopped at a link. The list gives
+/// no other package if this decides.
 fn is_all_ignored(root: &Path) -> bool {
     npm_workspace::has_unused_entry(root)
 }

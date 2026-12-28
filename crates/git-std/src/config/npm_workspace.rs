@@ -49,15 +49,20 @@ struct Workspace {
     exclusions: Vec<Entry>,
     /// Whether an entry that is not an exclusion has the name `node_modules`.
     names_node_modules: bool,
+    /// Whether the search for an entry stopped at a link to a directory before the last
+    /// name of the entry.
+    stops_at_link: bool,
 }
 
-/// Whether the list in `root` matches packages that are not members, or has an entry with
-/// the name `node_modules`. If it gives no member, the bump stops.
+/// Whether the list in `root` matches packages that are not members, has an entry with the
+/// name `node_modules`, or has an entry whose search stopped at a link to a directory before
+/// its last name. If it gives no member, the bump stops.
 pub(super) fn has_unused_entry(root: &Path) -> bool {
     let manifests = &mut ManifestReader::default();
     let workspace = Workspace::read(root, manifests);
-    workspace
-        .is_some_and(|w| w.names_node_modules || !packages(root, w.ignored, manifests).is_empty())
+    workspace.is_some_and(|w| {
+        w.names_node_modules || w.stops_at_link || !packages(root, w.ignored, manifests).is_empty()
+    })
 }
 
 /// The members of the workspace in `root`. One whose `package.json` has no name gives no
@@ -160,6 +165,7 @@ impl Workspace {
                 let mut names = entry.directories.iter().flat_map(|p| p.split('/'));
                 names.any(|name| name == "node_modules")
             }),
+            stops_at_link: false,
         };
         for entry in &included {
             let mut exclusions = workspace.exclusions.iter();
@@ -177,7 +183,9 @@ impl Workspace {
             // Without a search, yarn compares the exclusions with the text of the entry.
             let has_slash = start.is_none() && entry.text.ends_with('/');
             let paths = if pattern.contains(WILDCARDS) {
-                let mut found = npm_search::directories(root, pattern);
+                let found = npm_search::search(root, pattern);
+                self.stops_at_link |= found.stops_at_link;
+                let mut found = found.directories;
                 found.retain(|path| is_match(pattern, path, CANDIDATE));
                 found
             } else {

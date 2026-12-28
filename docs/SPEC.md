@@ -1012,7 +1012,12 @@ compared with npm 11.17.0 and yarn 4.19.0:
   to a directory is not searched and is not a member, also if a name without a
   wildcard names it; it is ignored, like a hidden directory that only a wildcard
   matches. So a directory behind such a link is not found: `apps/*/current/*`
-  gives nothing if `current` is a link.
+  gives nothing if `current` is a link, and the bump then stops with "no
+  packages found" if the list gives no other member. The part before the first
+  name with a wildcard can be a link, and the search goes through it. But the
+  link itself is ignored if the entry matches it: with `apps/web/**` and a link
+  `apps/web`, `apps/web` is not a member, where the entry `apps/web` keeps it
+  as a member.
 - An entry with `!` excludes the directories that it matches, also hidden ones.
   Its position in the list has no effect: another entry does not include them
   again. There is one exception, as in npm and yarn: an entry without a wildcard
@@ -1074,10 +1079,11 @@ compared with npm 11.17.0 and yarn 4.19.0:
   hidden names or the rule for links, or excluded by an entry with `!`, as with
   `packages/*`, `!packages/a` and only `packages/a`, or with `apps/*` and only a
   link `apps/web`, or if the list has an entry that is not an exclusion and that
-  has the name `node_modules`, step 3 is not used and the bump stops with "no
-  packages found" and exit code `2`, also with `--stable`. The message names
-  `package.json`. For an entry with the name `node_modules`, this does not
-  depend on the directories that exist.
+  has the name `node_modules`, or if the search for an entry stops at a link to
+  a directory before the last name of the entry, step 3 is not used and the
+  bump stops with "no packages found" and exit code `2`, also with `--stable`.
+  The message names `package.json`. For an entry with the name `node_modules`,
+  this does not depend on the directories that exist.
 - Otherwise, step 3 decides: if the list is empty, if it matches no directory
   with a `package.json`, or if no matched `package.json` has a name. Step 3 does
   not give a directory with a `package.json` that an exclusion of the list
@@ -1317,11 +1323,12 @@ the root are written. A lock file in the repository root is synced if a package
 with a new version uses its ecosystem, also when the root gets no new version.
 A lock file in a package directory is synced when that package gets a new
 version, except next to a manifest without a version that the bump does not
-change: a `package.json`, a `deno.json`, or a `pyproject.toml` with a
-`uv.lock`. A `poetry.lock` is synced also next to a `pyproject.toml` without a
-version. If the bump changes a `package.json`, the nearest Node lock file in
-its directory or above it, up to the root of the repository, is synced too. So
-a workspace in a subdirectory gets its lock file synced. A Node lock file is
+change: a `Cargo.toml`, a `package.json`, a `deno.json`, or a `pyproject.toml`
+with a `uv.lock`. A `poetry.lock` is synced also next to a `pyproject.toml`
+without a version. If the bump changes a `package.json`, the nearest Node lock
+file in its directory or above it, up to the root of the repository, is synced
+too. So a workspace in a subdirectory gets its lock file synced. A Node lock
+file is
 synced only if a `package.json` is in the same directory; a pnpm workspace root
 needs one too. With `GIT_DIR` set by hand, also set `GIT_WORK_TREE` to the
 absolute path of the root of the work tree: otherwise the search that selects

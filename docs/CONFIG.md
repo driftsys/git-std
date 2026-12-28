@@ -383,7 +383,8 @@ not support, such as `!packages/@(a|b)`, the bump stops with
 exit code `2` and names the entry. It also stops, with "no
 packages found", if an entry with `!`, the rule for hidden
 directories or the rule for links removes all packages that
-the list matches, or if an entry names `node_modules`, and
+the list matches, or if an entry names `node_modules` or
+its search stops at a link before its last name, and
 no Cargo, npm or Deno workspace gives a package: the
 subdirectories are not searched for version files in this
 case.
