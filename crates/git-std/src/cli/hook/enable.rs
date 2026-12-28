@@ -131,49 +131,63 @@ pub fn disable(hook_name: &str) -> i32 {
     let off_name = format!("{hook_name}.off");
     let off_path = hooks_dir.join(&off_name);
 
-    let active = HookScript::read(&active_path, hook_name);
+    let active = disable_kind(&active_path, HookScript::read(&active_path, hook_name));
     let off = HookScript::read(&off_path, hook_name);
-    if active.is_custom() {
+    if matches!(active, ScriptKind::Custom { .. }) {
         return refuse("disable", hook_name, hook_name);
     }
-    if active.kind == ScriptKind::Missing {
+    if active == ScriptKind::Missing {
         if off.kind == ScriptKind::Missing {
             ui::error(&format!("{hook_name} not found — run 'git std init' first"));
             return 1;
         }
-        return already_disabled(hook_name);
+        ui::info(&already_disabled(hook_name));
+        return 0;
     }
     if off.is_custom() {
         return refuse("disable", hook_name, &off_name);
     }
 
-    rename_to_off(&active_path, &off_path, hook_name)
+    match rename_to_off(&active_path, &off_path, hook_name) {
+        Ok(message) => {
+            ui::info(&message);
+            0
+        }
+        Err(message) => {
+            ui::error(&message);
+            1
+        }
+    }
 }
 
-fn already_disabled(hook_name: &str) -> i32 {
-    ui::info(&format!("{} {hook_name} is already disabled", ui::warn()));
-    0
+// Another process can rename the shim between the metadata and content reads.
+// Check the name itself so that a link without a target stays custom.
+fn disable_kind(path: &Path, script: HookScript) -> ScriptKind {
+    if script.is_custom()
+        && matches!(path.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+    {
+        return ScriptKind::Missing;
+    }
+    script.kind
 }
 
-fn rename_to_off(active_path: &Path, off_path: &Path, hook_name: &str) -> i32 {
+fn already_disabled(hook_name: &str) -> String {
+    format!("{} {hook_name} is already disabled", ui::warn())
+}
+
+fn rename_to_off(active_path: &Path, off_path: &Path, hook_name: &str) -> Result<String, String> {
     if let Err(e) = std::fs::rename(active_path, off_path) {
         use std::io::ErrorKind::NotFound;
         if e.kind() == NotFound
             && matches!(active_path.symlink_metadata(), Err(error) if error.kind() == NotFound)
             && off_path.symlink_metadata().is_ok()
         {
-            return already_disabled(hook_name);
+            return Ok(already_disabled(hook_name));
         }
-        ui::error(&format!("cannot disable {hook_name}: {e}"));
-        return 1;
+        return Err(format!("cannot disable {hook_name}: {e}"));
     }
-    if let Err(message) = remove_remaining_name(active_path, off_path, hook_name) {
-        ui::error(&message);
-        return 1;
-    }
-
-    ui::info(&format!("{}  {hook_name} disabled", ui::pass()));
-    0
+    remove_remaining_name(active_path, off_path, hook_name)?;
+    Ok(format!("{}  {hook_name} disabled", ui::pass()))
 }
 
 /// Remove the active name if it is still there after the rename to the `.off` name.
@@ -238,13 +252,39 @@ mod tests {
     use super::remove_remaining_name;
 
     #[test]
+    fn disable_rechecks_a_name_that_disappeared_during_inspection() {
+        use super::{HookScript, ScriptKind, disable_kind};
+
+        let dir = tempfile::tempdir().unwrap();
+        let active = dir.path().join("pre-commit");
+        std::fs::write(&active, "custom").unwrap();
+        let script = HookScript::read(&active, "pre-commit");
+        assert!(script.is_custom());
+        assert_eq!(disable_kind(&active, script), script.kind);
+
+        std::fs::rename(&active, active.with_extension("off")).unwrap();
+        assert_eq!(disable_kind(&active, script), ScriptKind::Missing);
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("missing", &active).unwrap();
+            assert_eq!(disable_kind(&active, script), script.kind);
+        }
+    }
+
+    #[test]
     fn concurrent_disable_requires_the_disabled_name() {
         let dir = tempfile::tempdir().unwrap();
         let active = dir.path().join("pre-commit");
         let off = dir.path().join("pre-commit.off");
-        assert_eq!(super::rename_to_off(&active, &off, "pre-commit"), 1);
+        let error = super::rename_to_off(&active, &off, "pre-commit").unwrap_err();
+        assert!(error.starts_with("cannot disable pre-commit:"), "{error}");
         std::fs::write(&off, "shim").unwrap();
-        assert_eq!(super::rename_to_off(&active, &off, "pre-commit"), 0);
+        let message = super::rename_to_off(&active, &off, "pre-commit").unwrap();
+        assert!(
+            message.ends_with("pre-commit is already disabled"),
+            "{message:?}"
+        );
         assert_eq!(std::fs::read_to_string(off).unwrap(), "shim");
     }
 

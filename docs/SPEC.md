@@ -1970,7 +1970,9 @@ The table is for `git std hook run`, which also runs the bootstrap hook. During
 `git std bump`, a lifecycle hook stops at the first failing command that is not
 advisory (`?`), and the bump exits with an error.
 
-`git std hook run` returns the following exit codes.
+If `GIT_STD_SKIP_HOOKS` is `1` or `true` (case-insensitive), `git std hook run`
+exits with `0` before checking the repository or running any hooks. Otherwise,
+it returns the following exit codes.
 
 - `0` when all non-advisory commands passed, including when none ran.
 - `1` when a non-advisory command failed or text output was requested outside
@@ -2048,7 +2050,8 @@ unreadable. The exit code stays `0`.
   removed (on Unix). If the active name is still there after the rename and is
   not removed, the exit code is `1`.
 - There is no active file, but a disabled one: the hook is `already disabled`.
-  This also applies if another process disabled the hook before the rename.
+  This also applies if another process renames the shim to its `.off` name
+  while git-std inspects it or after inspection but before git-std renames it.
 - The active file is a custom script, or it is a shim and the disabled file is a
   custom script: exit code `1`, and nothing changes. To disable a custom script,
   rename it by hand.
@@ -2058,9 +2061,7 @@ refusal names the command, the hook and the file.
 
 #### 2.5.3 `git std hook list`
 
-Display the Git hooks and their commands. Within each hook, file patterns start
-in one column with at least four spaces after the longest command that has a
-pattern. Widths count characters.
+Display the git hooks and their commands:
 
 ```text
 $ git std hook list
@@ -2088,11 +2089,14 @@ $ git std hook list
     (no commands)
 ```
 
-If the active file is enabled and `.githooks/<hook>.hooks` does not exist, the
-list shows one of these lines in place of `(no commands)`. The first is for a
-shim. An executable shim with Windows line ends also gets this line alongside
-its status. The second line is for a custom script that calls git-std, including
-a link to a shim. The script can skip the call or ignore its exit code, so the
+Within each hook, file patterns start in one column with at least four spaces
+after the longest command that has a pattern. Widths count characters.
+
+If `.githooks/<hook>.hooks` is missing and the active file is either enabled
+or an executable shim with Windows line ends, the list shows one of these
+lines in place of `(no commands)`. The first is for a shim. The second is for
+a custom script with a call of git-std, also for a link to a shim: such a
+script can have a condition or ignore the exit code, so the
 line does not say that the hook fails, and gives no remedy. A `.hooks` file that
 is a link without a target is not such a case. The JSON output does not change.
 
@@ -2733,13 +2737,14 @@ exit code `1`.
 **`versioning.scheme`:** git-std 0.3.0 to 0.12.2 wrote `scheme = "patch"` to
 `[versioning]` with `bump --stable`, and no version read the key there, so such
 a stable branch used semver. The key has its own text, which says that git-std
-reads `scheme` only at the top of the file and in `[[packages]]`. It explains
-that older versions wrote this key with `bump --stable`. With a permitted
-`scheme` at the top level, delete `versioning.scheme`. If the top-level
-`scheme` is invalid, delete `versioning.scheme` and correct the
-top-level value. Without a top-level `scheme`, move `scheme = "patch"` to the
-top of the file. For another value, delete the key or set `scheme` at the
-top of the file. `bump` (including `--dry-run` and `--stable`) treats it as an
+reads `scheme` only at the top of the file and in `[[packages]]`, that older
+versions wrote this key with `bump --stable`, and what to do: with a permitted
+`scheme` at the top level, delete the key, because the `scheme` at the top
+level applies; with a `scheme` at the top level that is not permitted, delete
+the key and correct the `scheme` at the top level; without one, move
+`scheme = "patch"` to the top of the file, or for another value delete the key
+or set `scheme` at the top of the file. `bump` (also with `--dry-run` and
+`--stable`) stops for it as for an
 unknown key. `tag` does not refuse a release commit for this one key: it reports
 the text as a warning (`GITSTD-TAG-NOTE` in JSON) and creates the tags. The
 other commands and `doctor` give their warning or hint with this text. This is

@@ -271,3 +271,17 @@ fn enabling_prints_no_warning_when_the_commands_file_can_be_read() {
     assert_eq!(code, 0, "{output}");
     assert!(!output.contains("warning"), "{output}");
 }
+
+#[test]
+fn enabling_warns_when_the_commands_file_is_a_directory() {
+    let repo = healthy();
+    write_hook(repo.path(), "pre-commit.off", &shim("pre-commit"));
+    std::fs::create_dir(repo.path().join(".githooks/pre-commit.hooks")).unwrap();
+
+    let (code, _, output) = std_in(repo.path(), &["hook", "enable", "pre-commit"]);
+    assert_eq!(code, 0, "{output}");
+    assert!(
+        output.contains("warning: cannot read .githooks/pre-commit.hooks:"),
+        "{output}"
+    );
+}

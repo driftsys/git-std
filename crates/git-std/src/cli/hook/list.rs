@@ -92,11 +92,9 @@ pub fn list(format: OutputFormat) -> i32 {
 
         ui::info(&format!("{hook_name} ({mode_label}) [{status_label}]:"));
 
-        // The runner fails without the file. As `git std doctor`, give no 'create the
-        // file' remedy for a link without a target: only a name that is not there is
-        // missing. A shim does nothing but call the runner, so the hook fails, and an
-        // empty file corrects it. A custom script can have a guard or ignore the exit
-        // code, so the line says only what is known, without a remedy.
+        // A link without a target still has a name. Do not suggest creating it.
+        // An empty file satisfies the runner but does not fix Windows line ends
+        // in the shim. A custom script can skip the call or ignore its exit code.
         let is_missing = matches!(
             template_path.symlink_metadata(),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound
