@@ -52,6 +52,13 @@ fn question_marks_and_character_classes_match_one_character() {
 }
 
 #[test]
+fn overlapping_recursive_matches_return_each_file_once() {
+    let file = "a/b/b/v.txt";
+    let repo = tree(&[file]);
+    assert_eq!(files(repo.path(), "a/**/b/**/v.txt"), [file]);
+}
+
+#[test]
 fn wildcards_distinguish_letter_case() {
     let repo = tree(&["skills/a/SKILL.md"]);
     for pattern in ["skills/*/*.MD", "S*/a/SKILL.md"] {
@@ -61,15 +68,9 @@ fn wildcards_distinguish_letter_case() {
 
 #[test]
 fn only_lowercase_node_modules_is_excluded_from_wildcards() {
-    let repo = tree(&["node_modules/"]);
-    let root = repo.path();
-    if root.join("Node_Modules").try_exists().unwrap() {
-        // This file system treats both spellings as the same directory.
-        return;
-    }
     let file = "Node_Modules/v.txt";
-    std::fs::create_dir(root.join("Node_Modules")).unwrap();
-    std::fs::write(root.join(file), "").unwrap();
+    let repo = tree(&[file]);
+    let root = repo.path();
     for pattern in ["*/v.txt", "**/v.txt"] {
         assert_eq!(files(root, pattern), [file], "{pattern}");
     }

@@ -941,6 +941,7 @@ Rules:
   starts with `.`. As a whole name, `**` matches zero or more directories,
   including hidden directories. A path ending in `**` matches no files.
 - The search ignores empty names and `.` in a glob pattern, even after `**`.
+  A path that ends in `/` matches no files.
 - A wildcard does not match `node_modules`, and `**` does not enter
   `node_modules` or follow a directory link. This prevents cycles and leaves
   files reached only this way unchanged. A name without a wildcard can select
