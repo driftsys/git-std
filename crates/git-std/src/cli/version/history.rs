@@ -8,7 +8,9 @@ use crate::git::shallow::Shallow;
 use crate::ui;
 use std::path::Path;
 
-/// Return an exit code if the query cannot use the range since the root tag.
+/// Return `None` if the query can continue. For an incomplete range, print
+/// the text refusal and return `Some(1)`, or print a JSON success document
+/// with a warning and return `Some(0)`. On error, return the reported exit code.
 pub(super) fn incomplete_range(
     dir: &Path,
     opts: &VersionOptions,

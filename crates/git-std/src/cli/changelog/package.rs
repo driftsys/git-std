@@ -4,7 +4,7 @@ use std::path::Path;
 
 use standard_changelog::{ChangelogConfig, RepoHost};
 
-use crate::cli::bump::package_tags::{PackageTags, latest_package_release, package_release_tags};
+use crate::cli::bump::package_tags::{latest_package_release, package_release_tags};
 use crate::config::{PackageConfig, ProjectConfig};
 use crate::git;
 use crate::ui;
@@ -44,7 +44,14 @@ pub(super) fn run_package_changelog(
             return 1;
         }
     };
-    write_package_changelog(&workdir, project_config, host, opts, pkg, &tags)
+    let latest = latest_package_release(&tags, project_config, pkg);
+    let base = latest.as_ref().map(|(oid, _)| oid.as_str());
+    if !super::has_complete_history(&workdir, "HEAD", base.as_slice(), || {
+        latest.as_ref().map(|(_, name)| name.clone())
+    }) {
+        return 1;
+    }
+    write_package_changelog(&workdir, project_config, host, opts, pkg, latest)
 }
 
 /// Write or print the unreleased changes of `pkg`.
@@ -54,7 +61,7 @@ fn write_package_changelog(
     host: &RepoHost,
     opts: &ChangelogOptions,
     pkg: &PackageConfig,
-    tags: &PackageTags,
+    latest_tag: Option<(String, String)>,
 ) -> i32 {
     let config = &project_config.to_package_changelog_config(pkg.changelog.as_ref());
 
@@ -67,8 +74,6 @@ fn write_package_changelog(
     };
 
     // The changes that the next bump releases.
-    let latest_tag = latest_package_release(tags, project_config, pkg);
-
     let tag_oid = latest_tag.as_ref().map(|(oid, _)| oid.as_str());
     // The path of the package is relative to the root of the work tree.
     let commits = match git::walk_commits_for_path(workdir, &head_oid, tag_oid, &[&pkg.path]) {
@@ -174,7 +179,8 @@ pub(super) fn run_full_monorepo(
             monorepo: true,
             tag_prefix: opts.tag_prefix.clone(),
         };
-        let code = write_package_changelog(&workdir, project_config, host, &pkg_opts, pkg, &tags);
+        let latest = latest_package_release(&tags, project_config, pkg);
+        let code = write_package_changelog(&workdir, project_config, host, &pkg_opts, pkg, latest);
         if code != 0 {
             return code;
         }

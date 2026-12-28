@@ -1587,6 +1587,10 @@ commit footer parsing is unchanged.
 Generate or update the changelog from git commit history
 using `standard-changelog`.
 
+In a shallow clone, `git std changelog` stops with exit code `1` before
+writing if the requested history is incomplete (`--full` needs the whole
+history of `HEAD`).
+
 **Behaviour:**
 
 1. Read section mapping from `.git-std.toml`
@@ -2480,7 +2484,8 @@ included regardless of which other flags are set.
 
 If the history since the version tag is incomplete in a shallow clone,
 `--next`, `--label` and `--describe` stop with exit code `1` in text mode.
-JSON output gives `null` for all three fields and includes a warning.
+JSON output gives `null` for all three fields and includes the
+`GITSTD-HISTORY-INCOMPLETE` warning.
 
 #### Without a version tag
 
@@ -2511,7 +2516,8 @@ read a version file of the project or of the root, or the file is not valid,
 the message is the one of the bump. If the tag of the next version already
 exists, for example on another branch, the message is the one of the bump
 (section 2.3 step 6); this check is not made when the label is `none`.
-With a version tag, these checks are not made.
+With a version tag, the command skips the version file check and the check
+for an existing tag of the next version.
 
 #### `--describe` format
 

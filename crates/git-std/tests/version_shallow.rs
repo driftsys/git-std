@@ -126,3 +126,40 @@ fn an_unrelated_boundary_does_not_stop_a_tagless_query() {
     );
     assert_eq!(answer(&repo, &["--next", "--label"]), expected);
 }
+
+#[test]
+fn incomplete_history_uses_the_configured_prefix() {
+    let source = origin("semver");
+    git(
+        source.path(),
+        &["tag", "-a", "rel-1.4.0", "HEAD~2", "-m", "release"],
+    );
+    let repo = cut(&source, "rel-1.4.0");
+    std::fs::write(
+        repo.path().join(".git-std.toml"),
+        "[versioning]\ntag_prefix = \"rel-\"\n",
+    )
+    .unwrap();
+    let message = "the history since rel-1.4.0 is not complete";
+    version(&repo, &["--next"])
+        .code(1)
+        .stdout("")
+        .stderr(predicates::str::starts_with(format!("error: {message}\n")));
+    let doc: Value = serde_json::from_str(&answer(&repo, &["--next", "--format", "json"])).unwrap();
+    assert_eq!(doc["diagnostics"][0]["message"], message);
+}
+
+#[test]
+fn monorepo_next_checks_only_the_root_range() {
+    let source = tagged_monorepo();
+    let repo = cut(&source, "v1.4.0");
+    fetch_tag_alone(&repo, "core@1.0.0");
+    version(&repo, &["--next"])
+        .code(1)
+        .stdout("")
+        .stderr(predicates::str::starts_with(
+            "error: the history since v1.4.0 is not complete\n",
+        ));
+    let complete = clone(&source, &["--depth", "3"]);
+    assert_eq!(answer(&complete, &["--next"]), answer(&source, &["--next"]));
+}

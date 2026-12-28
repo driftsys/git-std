@@ -51,6 +51,9 @@ pub(super) fn run_range(
         }
     };
 
+    if !super::has_complete_history(dir, &to_oid, &[&from_oid], || tag_name(dir, from_spec)) {
+        return 1;
+    }
     let commits = match git::walk_commits(dir, &to_oid, Some(&from_oid)) {
         Ok(c) => c,
         Err(e) => {
@@ -133,6 +136,9 @@ pub(super) fn run_range(
     }
     let mut releases = vec![release];
     if standard_changelog::starts_with_unreleased(&existing, &config.title) {
+        if !super::has_complete_history(dir, "HEAD", &["--tags"], || None) {
+            return 1;
+        }
         // The new sections replace this one, so write it again.
         let in_range: HashSet<&str> = commits.iter().map(|(id, _)| id.as_str()).collect();
         match build_unreleased(dir, config, &opts.tag_prefix, &in_range) {

@@ -110,3 +110,23 @@ pub fn refused(repo: &TempDir, args: &[&str], range: &str) {
     );
     bump(repo, args).code(1).stdout("").stderr(expected);
 }
+
+pub fn tagged_monorepo() -> TempDir {
+    let source = init();
+    let dir = source.path();
+    std::fs::write(
+        dir.join(".git-std.toml"),
+        "monorepo = true\n[[packages]]\nname = \"core\"\npath = \"core\"\n",
+    )
+    .unwrap();
+    std::fs::create_dir(dir.join("core")).unwrap();
+    commit(dir, "core/f", "chore: initial");
+    commit(dir, "core/f", "fix: pre");
+    git(dir, &["tag", "-a", "core@1.0.0", "-m", "release"]);
+    commit(dir, "core/f", "feat: core");
+    commit(dir, "f", "chore: root");
+    git(dir, &["tag", "-a", "v1.4.0", "-m", "release"]);
+    commit(dir, "core/f", "fix: recent");
+    commit(dir, "f", "chore: last");
+    source
+}

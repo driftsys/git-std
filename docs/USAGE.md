@@ -247,6 +247,10 @@ commit footer parsing is unchanged.
 
 Generate or update the changelog from git history.
 
+In a shallow clone, `git std changelog` stops with exit code `1` before
+writing if the requested history is incomplete (`--full` needs the whole
+history of `HEAD`).
+
 **Flags:**
 
 | Flag                     | Description                                                |
@@ -578,7 +582,8 @@ is `none`.
 
 If the history since the version tag is incomplete in a shallow clone,
 `--next`, `--label` and `--describe` stop with exit code `1` in text mode.
-JSON output gives `null` for all three fields and includes a warning.
+JSON output gives `null` for all three fields and includes the
+`GITSTD-HISTORY-INCOMPLETE` warning.
 
 Before the first release, use `--next`, `--label` or both in text mode on a
 branch with commits. Semver and patch start from the project version (the root
