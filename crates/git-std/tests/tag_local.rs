@@ -57,3 +57,24 @@ fn matching_annotation_on_wrong_target_cannot_be_reused_or_published() {
         assert_eq!(git(r.path(), &["ls-remote", "origin"]), refs);
     }
 }
+
+#[test]
+fn dry_run_reports_existing_tag() {
+    let r = repo("", "1.2.3", "chore(release): 1.2.3");
+    ok(tag(r.path(), &["HEAD"]));
+    let oid = git(r.path(), &["rev-parse", "HEAD"]);
+    let output = tag(r.path(), &["HEAD", "--dry-run"]);
+    assert!(output.status.success(), "{output:?}");
+    let line = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(line.trim(), format!("v1.2.3 already exists at {oid}"));
+    assert!(!line.contains("Would none"));
+}
+
+#[test]
+fn dry_run_keeps_none_action_in_json() {
+    let r = repo("", "1.2.3", "chore(release): 1.2.3");
+    ok(tag(r.path(), &["HEAD"]));
+    let output = tag(r.path(), &["HEAD", "--dry-run", "--format", "json"]);
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("Would none"));
+    assert_eq!(ok(output)["tags"][0]["action"], "none");
+}

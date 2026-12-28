@@ -88,3 +88,19 @@ fn atomic_support_is_required_without_fallback() {
     assert_eq!(git(bare.path(), &["tag", "-l"]), "");
     assert_eq!(git(r.path(), &["tag", "-l"]), "v1.2.3");
 }
+
+#[test]
+fn dry_run_reports_existing_tag_and_publication() {
+    let r = repo("", "1.2.3", "chore(release): 1.2.3");
+    let _bare = remote(r.path());
+    ok(tag(r.path(), &["HEAD"]));
+    let oid = git(r.path(), &["rev-parse", "HEAD"]);
+    let output = tag(r.path(), &["HEAD", "--dry-run", "--push", "publication"]);
+    assert!(output.status.success(), "{output:?}");
+    let line = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(
+        line.trim(),
+        format!("v1.2.3 already exists at {oid}; would ensure it is published")
+    );
+    assert!(!line.contains("Would none"));
+}

@@ -197,3 +197,40 @@ fn next_and_label_fail_on_a_branch_without_a_commit() {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert_eq!(output.stdout, b"1.0.0\n");
 }
+
+fn assert_patch_overflow(args: &[&str]) {
+    let repo = tagged_repository(
+        "scheme = \"patch\"\n",
+        &["v1.0.18446744073709551615"],
+        &["fix: repair"],
+    );
+    let output = Command::cargo_bin("git-std")
+        .unwrap()
+        .envs(NO_USER_CONFIG)
+        .current_dir(repo.path())
+        .args(args)
+        .output()
+        .unwrap();
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{args:?}: {error}");
+    assert!(
+        error.contains("cannot increase the patch number of 1.0.18446744073709551615"),
+        "{error}"
+    );
+    assert!(!error.contains("panicked"), "{error}");
+}
+
+#[test]
+fn next_reports_patch_overflow() {
+    assert_patch_overflow(&["version", "--next"]);
+}
+
+#[test]
+fn label_reports_patch_overflow() {
+    assert_patch_overflow(&["version", "--label"]);
+}
+
+#[test]
+fn bump_plan_reports_patch_overflow() {
+    assert_patch_overflow(&["bump", "--dry-run"]);
+}

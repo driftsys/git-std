@@ -19,17 +19,19 @@ pub(super) fn print(options: &TagOptions, plan: &TagPlan, exit: i32, error: Opti
     }
     for tag in &plan.tags {
         if options.dry_run && exit == 0 {
-            ui::info(&format!(
-                "Would {} {} at {}{}",
-                tag.action,
-                tag.name,
-                plan.target_oid,
-                if options.push.is_some() {
-                    " and ensure it is published"
-                } else {
-                    ""
+            let name = &tag.name;
+            let oid = &plan.target_oid;
+            let message = match (tag.action, options.push.is_some()) {
+                ("none", false) => format!("{name} already exists at {oid}"),
+                ("none", true) => {
+                    format!("{name} already exists at {oid}; would ensure it is published")
                 }
-            ));
+                (action, false) => format!("Would {action} {name} at {oid}"),
+                (action, true) => {
+                    format!("Would {action} {name} at {oid} and ensure it is published")
+                }
+            };
+            ui::info(&message);
         } else if matches!(tag.local, "created" | "adopted") {
             ui::info(&format!("Tagged {} at {}", tag.name, plan.target_oid));
         }
