@@ -1952,7 +1952,9 @@ replace or write it, and do not change its mode or the target of a link.
 `disable`:
 
 - The active file is a shim: it becomes the disabled file, and replaces a
-  disabled shim.
+  disabled shim. If both names are hard links to one file, the active name is
+  removed (on Unix). If the active name is still there after the rename and is
+  not removed, the exit code is `1`.
 - There is no active file, but a disabled one: the hook is `already disabled`.
 - The active file is a custom script, or it is a shim and the disabled file is a
   custom script: exit code `1`, and nothing changes. To disable a custom script,
@@ -1989,6 +1991,18 @@ $ git std hook list
 
   post-merge (collect mode) [disabled]:
     (no commands)
+```
+
+If the active file is enabled and `.githooks/<hook>.hooks` does not exist, the
+list shows one of these lines in place of `(no commands)`. The first is for a
+shim. The second is for a custom script with a call of git-std, also for a link
+to a shim: such a script can have a condition or ignore the exit code, so the
+line does not say that the hook fails, and gives no remedy. A `.hooks` file that
+is a link without a target is not such a case. The JSON output does not change.
+
+```text
+.githooks/<hook>.hooks is missing: the hook fails — create the file; it can be empty
+.githooks/<hook>.hooks is missing: 'git std hook run <hook>' fails without it
 ```
 
 The list has the git hooks only. It leaves out the `bootstrap` hook and the bump
@@ -2617,15 +2631,19 @@ exit code `1`.
 `[versioning]` with `bump --stable`, and no version read the key there, so such
 a stable branch used semver. The key has its own text, which says that git-std
 reads `scheme` only at the top of the file, that older versions wrote this key
-with `bump --stable`, and what to do: with a `scheme` at the top level, delete
-the key, because the `scheme` at the top level applies; without one, move
-`scheme = "patch"` to the top of the file, or for another value delete the key
-or set `scheme` at the top of the file. `bump` (also with `--dry-run` and
-`--stable`) stops for it as for an unknown key. `tag` does not refuse a release
-commit for this one key: it reports the text as a warning (`GITSTD-TAG-NOTE` in
-JSON) and creates the tags. The other commands and `doctor` give their warning
-or hint with this text. This is the only exception to the rule that an unknown
-key stops `bump` and `tag`.
+with `bump --stable`, and what to do: with a permitted `scheme` at the top
+level, delete the key, because the `scheme` at the top level applies; with a
+`scheme` at the top level that is not permitted, delete the key and correct the
+`scheme` at the top level; without one, move `scheme = "patch"` to the top of
+the file, or for another value delete the key or set `scheme` at the top of the
+file. `bump` (also with `--dry-run` and `--stable`) stops for it as for an
+unknown key. `tag` does not refuse a release commit for this one key: it reports
+the text as a warning (`GITSTD-TAG-NOTE` in JSON) and creates the tags. The
+other commands and `doctor` give their warning or hint with this text. This is
+the only exception to the rule that an unknown key stops `bump` and `tag`. A
+`scheme` at the top level that is not permitted is a problem of its own: it
+stops every command that reads the file except `doctor`, also `tag`, and `doctor`
+gives a hint.
 
 The check does not cover an empty `types` or `scopes` list, the limits of the
 JSON schema such as a minimum length, and the placeholders of `tag_template`.

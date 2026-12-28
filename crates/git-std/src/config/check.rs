@@ -87,8 +87,10 @@ pub(super) enum Problem {
 /// What to do with the key `scheme` of `[versioning]`.
 #[derive(Debug, PartialEq)]
 pub(super) enum SchemeAdvice {
-    /// The top of the file has a `scheme`, which applies.
+    /// The top of the file has a permitted `scheme`, which applies.
     Delete,
+    /// The top of the file has a `scheme` that is not permitted.
+    DeleteAndCorrect,
     /// The value is `"patch"`, which older versions wrote, and the top of the
     /// file has no `scheme`.
     MovePatch,
@@ -108,6 +110,9 @@ impl fmt::Display for Problem {
             Problem::SchemeOfVersioning(advice) => {
                 let advice = match advice {
                     SchemeAdvice::Delete => "delete it, the scheme at the top of the file applies",
+                    SchemeAdvice::DeleteAndCorrect => {
+                        "delete it, and correct scheme at the top of the file"
+                    }
                     SchemeAdvice::MovePatch => "move scheme = \"patch\" to the top of the file",
                     SchemeAdvice::DeleteOrSet => "delete it, or set scheme at the top of the file",
                 };
@@ -132,15 +137,25 @@ impl fmt::Display for Problem {
 pub(super) fn problems(table: &Table) -> Vec<Problem> {
     let mut problems = Vec::new();
     check_table(table, ROOT, "", &mut problems);
-    if table.contains_key("scheme") {
+    if let Some(scheme) = table.get("scheme") {
+        let is_permitted = is_permitted_scheme(scheme);
         for problem in &mut problems {
             if let Problem::SchemeOfVersioning(advice) = problem {
-                *advice = SchemeAdvice::Delete;
+                *advice = if is_permitted {
+                    SchemeAdvice::Delete
+                } else {
+                    SchemeAdvice::DeleteAndCorrect
+                };
             }
         }
     }
     check_calver_format(table, &mut problems);
     problems
+}
+
+/// Whether `value` is one of the versioning schemes.
+fn is_permitted_scheme(value: &Value) -> bool {
+    matches!(value.as_str(), Some("semver" | "calver" | "patch"))
 }
 
 fn check_table(table: &Table, keys: &[Key], prefix: &str, problems: &mut Vec<Problem>) {
@@ -184,8 +199,11 @@ fn check_value(value: &Value, kind: &Kind, path: &str, problems: &mut Vec<Proble
         (Kind::Text, _) => expect(value.is_str(), "a string", value),
         (Kind::Flag, _) => expect(value.is_bool(), "a boolean", value),
         (Kind::Scheme, _) => {
-            let is_scheme = matches!(value.as_str(), Some("semver" | "calver" | "patch"));
-            expect(is_scheme, "\"semver\", \"calver\" or \"patch\"", value);
+            expect(
+                is_permitted_scheme(value),
+                "\"semver\", \"calver\" or \"patch\"",
+                value,
+            );
         }
         (Kind::Scopes, Value::Array(items)) | (Kind::TextList, Value::Array(items)) => {
             check_strings(items.iter().enumerate(), path, problems);
@@ -257,9 +275,11 @@ fn check_calver_format(table: &Table, problems: &mut Vec<Problem>) {
     if let Some(format) = format
         && let Err(e) = standard_version::calver::validate_format(format)
     {
+        // The escapes of the quoted format: an apostrophe stays as it is.
+        let quoted = format!("{:?}", e.to_string());
+        let error = &quoted[1..quoted.len() - 1];
         problems.push(Problem::Invalid(format!(
-            "versioning.calver_format {format:?} cannot be used: {}",
-            e.to_string().escape_debug()
+            "versioning.calver_format {format:?} cannot be used: {error}"
         )));
     }
 }

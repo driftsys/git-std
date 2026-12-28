@@ -61,7 +61,7 @@ fn a_file_with_the_name_of_a_hook_that_git_does_not_run_needs_no_hooks_file() {
     }
 }
 
-/// An empty file is no remedy for a link without a target.
+/// `doctor` gives no 'create the file' remedy for a link without a target.
 #[cfg(unix)]
 #[test]
 fn a_hooks_file_that_is_a_link_without_a_target_has_no_remedy() {

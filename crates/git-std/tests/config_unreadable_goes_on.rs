@@ -90,8 +90,13 @@ fn doctor_reports_the_file_and_shows_the_defaults() {
         let output = git_std(dir.path(), &["doctor"]);
         let stderr = text(&output.stderr);
         assert_eq!(output.status.code(), Some(1), "{state:?}: {stderr}");
-        assert!(stderr.contains(".git-std.toml"), "{state:?}: {stderr}");
-        assert!(stderr.contains(&cause), "{state:?}: {cause}: {stderr}");
+        // The configuration rows name keys, so look for the cause in the hint.
+        let hint = stderr
+            .lines()
+            .find(|line| line.trim_start().starts_with("hint:") && line.contains(".git-std.toml"));
+        let hint = hint.unwrap_or_else(|| panic!("{state:?}: {stderr}"));
+        let (_, reason) = hint.split_once(".git-std.toml").unwrap();
+        assert!(reason.contains(&cause), "{state:?}: {cause}: {hint}");
         assert!(
             !stderr.contains(".git-std.toml not found"),
             "{state:?}: {stderr}"

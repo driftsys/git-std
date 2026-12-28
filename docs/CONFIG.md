@@ -61,12 +61,17 @@ The message for this key says that git-std reads `scheme` only at the top of the
 file, and what to do. If the top level has no `scheme` and the value is
 `"patch"`, move `scheme = "patch"` to the top of the file: deleting the line is
 not enough, because without `scheme` at the top level the branch stays on
-semver. If the top level has a `scheme`, that one applies: delete the line in
-`[versioning]`. For another value, delete the line, or set `scheme` at the top
-of the file. `git std bump` stops for this key as for an unknown key. `git std
-tag` does not refuse a release commit for this one key, because the file of a
-commit cannot be corrected: it prints the message as a warning and creates the
-tags. The other commands print their warning or hint with the same message.
+semver. If the top level has a `scheme` with a permitted value, that one
+applies: delete the line in `[versioning]`. If its value is not permitted,
+delete the line and correct the `scheme` at the top level. If the top level has
+no `scheme` and the value is not `"patch"`, delete the line, or set `scheme` at
+the top of the file. `git std bump` stops for this key as for an unknown key.
+`git std tag` does not refuse a release commit for this one key, because the
+file of a commit cannot be corrected: it prints the message as a warning and
+creates the tags. The other commands print their warning or hint with the same
+message. A `scheme` at the top level that is not permitted stops every command
+that reads the file except `git std doctor`, also `git std tag`;
+`git std doctor` gives a hint.
 
 The error has the text `invalid .git-std.toml:` and then every problem of the
 file, also the unknown keys, separated by `;`. `git std tag` puts `in the
