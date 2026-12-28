@@ -16,14 +16,32 @@ pub(super) struct Source {
 }
 
 impl Source {
-    /// Whether the pattern finds `path`, as the bump does: `*` stays in one
-    /// directory.
+    /// Compare the pattern with the path as text. A single `*` stays within one name.
     pub fn matches(&self, path: &str) -> bool {
         let options = glob::MatchOptions {
             require_literal_separator: true,
             ..Default::default()
         };
         self.pattern.matches_with(path, options)
+    }
+
+    /// Whether a name other than `**` matches the link on the way to `name`.
+    pub(super) fn goes_through(&self, link: &str, name: &str) -> bool {
+        let options = glob::MatchOptions {
+            require_literal_separator: true,
+            ..Default::default()
+        };
+        let matches = |pattern: &str, path: &str| {
+            glob::Pattern::new(pattern).is_ok_and(|part| part.matches_with(path, options))
+        };
+        // Split where the pattern crosses the link. A ** cannot cross it by itself.
+        let pattern = self.pattern.as_str();
+        pattern.match_indices('/').any(|(index, _)| {
+            let prefix = &pattern[..index];
+            prefix.rsplit('/').next() != Some("**")
+                && matches(prefix, link)
+                && matches(&pattern[index + 1..], name)
+        })
     }
 }
 
@@ -33,6 +51,8 @@ pub(super) enum Refused {
     Always(String),
     /// The bump stops only if the pattern of the entry finds a version.
     WithVersion(String),
+    /// A file behind a directory link that only some entries follow.
+    BehindLink { link: String, name: String },
     /// Like `WithVersion`, for a file that the tree has only with another case, and
     /// its content.
     OtherCase(String, Vec<u8>),
@@ -59,6 +79,13 @@ pub(super) fn configured(config: &ProjectConfig) -> Result<Vec<Source>> {
     Ok(sources)
 }
 
+/// The patterns of one version file entry relative to the tree root.
+pub(super) fn of_entry(prefix: &str, config: &VersionFileConfig) -> Result<Vec<Source>> {
+    let mut sources = Vec::new();
+    add(prefix, std::slice::from_ref(config), &mut sources)?;
+    Ok(sources)
+}
+
 fn add(prefix: &str, configs: &[VersionFileConfig], sources: &mut Vec<Source>) -> Result<()> {
     let join = |prefix: &str, path: &str| match prefix {
         "" => path.to_string(),
@@ -68,10 +95,17 @@ fn add(prefix: &str, configs: &[VersionFileConfig], sources: &mut Vec<Source>) -
     let escaped = glob::Pattern::escape(prefix);
     for config in configs {
         configured_path(&config.path)?;
-        for expanded in expand_braces(&config.path) {
-            let expanded = configured_path(&expanded)?;
+        for raw in expand_braces(&config.path) {
+            let expanded = configured_path(&raw)?;
             let pattern = glob::Pattern::new(&join(&escaped, &expanded))
                 .map_err(|e| refuse(format!("invalid version source glob: {e}")))?;
+            // A final ** or separator selects no files. configured_path removes separators at the end.
+            if is_glob(&config.path)
+                && (raw.ends_with(std::path::is_separator)
+                    || expanded.rsplit('/').next() == Some("**"))
+            {
+                continue;
+            }
             let literal = (!is_glob(&config.path)).then(|| join(prefix, &expanded));
             sources.push(Source { pattern, literal });
         }
@@ -128,7 +162,7 @@ pub(super) fn indirect<'a>(tree: &Tree<'a>, sources: &[Source]) -> Result<Vec<In
             }
         }
     }
-    // A glob of the bump also finds the files behind a link to a directory.
+    // Keep all matching paths. Each entry decides whether it follows the link.
     let globs: Vec<_> = sources.iter().filter(|s| s.literal.is_none()).collect();
     // Each link costs a Git process.
     if globs.is_empty() {
@@ -144,7 +178,10 @@ pub(super) fn indirect<'a>(tree: &Tree<'a>, sources: &[Source]) -> Result<Vec<In
         for (name, mode, blob) in tree.below(&directory) {
             let path = format!("{link}/{name}");
             if is_regular(mode) && globs.iter().any(|s| s.matches(&path)) {
-                let refused = Refused::link(&path);
+                let refused = Refused::BehindLink {
+                    link: link.to_owned(),
+                    name: name.to_owned(),
+                };
                 found.push((path, Some((mode, blob)), refused));
             }
         }

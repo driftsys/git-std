@@ -328,6 +328,14 @@ A glob that matches zero files emits a warning (`no files matched
 version_files glob: <pattern>`) but does not fail the bump. A literal path
 (no glob metacharacters) behaves exactly as before.
 
+A wildcard does not match `node_modules`, and `**` does not search
+`node_modules` or follow a directory link. To select a file below
+`node_modules`, write `node_modules` in the path without a wildcard. The bump
+cannot update a file through a directory link. If a name other than `**`
+leads through the link and the regex finds a version, the bump stops with
+`cannot update <file>: symbolic link`. The pattern `**` also searches hidden
+directories. A path ending in `**` matches no files.
+
 | Field   | Type   | Description                                      |
 | ------- | ------ | ------------------------------------------------ |
 | `path`  | string | File path or glob pattern, relative to repo root |

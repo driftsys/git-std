@@ -10,48 +10,10 @@ mod version_file_support;
 
 use std::os::unix::fs::symlink;
 use std::path::Path;
-use std::time::{Duration, Instant};
 
-use version_file_support::{NO_USER_CONFIG, git, repository, repository_without_tag_of_a};
+use version_file_support::{ends, git, repository, repository_without_tag_of_a};
 
 const MONOREPO: (&str, &str) = (".git-std.toml", "monorepo = true\n");
-/// The command ends in less than 1 s. A search that follows the links does not end.
-const LIMIT: Duration = Duration::from_secs(30);
-
-/// Run `git std`. If the command does not end within [`LIMIT`], stop this process and
-/// fail.
-fn ends(repo: &Path, args: &[&str]) -> std::process::Output {
-    let printed = tempfile::NamedTempFile::new().unwrap();
-    let errors = tempfile::NamedTempFile::new().unwrap();
-    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin("git-std"))
-        .args(args)
-        .envs(NO_USER_CONFIG)
-        .env("GIT_STD_NO_UPDATE_CHECK", "1")
-        .current_dir(repo)
-        .stdin(std::process::Stdio::null())
-        .stdout(printed.reopen().unwrap())
-        .stderr(errors.reopen().unwrap())
-        .spawn()
-        .unwrap();
-    let start = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            break status;
-        }
-        if start.elapsed() > LIMIT {
-            child.kill().unwrap();
-            child.wait().unwrap();
-            let errors = std::fs::read_to_string(errors.path()).unwrap();
-            panic!("git std {args:?} did not end within {LIMIT:?}: {errors}");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    std::process::Output {
-        status,
-        stdout: std::fs::read(printed.path()).unwrap(),
-        stderr: std::fs::read(errors.path()).unwrap(),
-    }
-}
 
 /// The exit code of `git std lint --strict` for a commit with `scope`.
 fn strict_lint(repo: &Path, scope: &str) -> Option<i32> {

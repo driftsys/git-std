@@ -16,6 +16,9 @@ mod load;
 mod manifest;
 mod npm_search;
 mod npm_workspace;
+mod path_search;
+#[cfg(test)]
+mod path_search_tests;
 mod scope_hint;
 mod version_files;
 mod workspace;

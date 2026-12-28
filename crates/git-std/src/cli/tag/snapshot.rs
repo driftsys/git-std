@@ -71,12 +71,18 @@ pub(super) fn package_path(path: &str) -> Result<String> {
 /// The files of a release commit that the checks read.
 pub(super) struct Snapshot {
     directory: tempfile::TempDir,
+    paths: BTreeSet<String>,
     refused: BTreeMap<String, Refused>,
 }
 
 impl Snapshot {
     pub fn path(&self) -> &Path {
         self.directory.path()
+    }
+
+    /// Tree paths of the files written to the snapshot.
+    pub fn paths(&self) -> impl Iterator<Item = &str> {
+        self.paths.iter().map(String::as_str)
     }
 
     /// Why the file `path` of the tree cannot give the version of a release.
@@ -121,6 +127,7 @@ pub(super) fn inspect(
         root,
         directory: tempfile::tempdir().context("cannot create release snapshot")?,
         names: BTreeSet::new(),
+        paths: BTreeSet::new(),
     };
     let mut refused = BTreeMap::new();
     for (&path, &(mode, blob)) in &tree.entries {
@@ -156,6 +163,7 @@ pub(super) fn inspect(
     validate_workspace_paths(writer.directory.path())?;
     let snapshot = Snapshot {
         directory: writer.directory,
+        paths: writer.paths,
         refused,
     };
     Ok((snapshot, config))
@@ -193,6 +201,7 @@ pub(super) fn source_content(root: &Path, path: &str, blob: &str) -> Result<Vec<
 struct Writer<'a> {
     root: &'a Path,
     directory: tempfile::TempDir,
+    paths: BTreeSet<String>,
     names: BTreeSet<(String, String)>,
 }
 
@@ -217,6 +226,7 @@ impl Writer<'_> {
         let target = self.directory.path().join(path);
         std::fs::create_dir_all(target.parent().context("missing source parent")?)?;
         std::fs::write(target, content)?;
+        self.paths.insert(path.to_owned());
         Ok(())
     }
 }
