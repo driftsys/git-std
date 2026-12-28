@@ -110,3 +110,78 @@ fn a_cut_merged_branch_stops_the_bump() {
     fetch_tag_alone(&repo, "v1.4.0");
     refused(&repo, &["--dry-run"], "since v1.4.0");
 }
+
+#[test]
+fn a_boundary_merge_needs_its_second_parent() {
+    let source = tagged("semver");
+    let dir = source.path();
+    git(dir, &["switch", "-c", "side"]);
+    commit(dir, "s", "feat: side");
+    git(dir, &["switch", "main"]);
+    git(dir, &["merge", "--no-ff", "side", "-m", "Merge side"]);
+    let repo = clone(&source, &["--depth", "1"]);
+    fetch_tag_alone(&repo, "v1.4.0");
+    refused(&repo, &["--dry-run"], "since v1.4.0");
+}
+
+#[test]
+fn a_separately_fetched_parent_outside_the_tag_stops_the_bump() {
+    let source = origin("semver");
+    let parent = git(source.path(), &["rev-parse", "HEAD^"]);
+    let repo = clone(&source, &["--depth", "1"]);
+    fetch_tag_alone(&repo, "v1.4.0");
+    git(repo.path(), &["fetch", "--depth", "1", "origin", &parent]);
+    git(repo.path(), &["cat-file", "-e", &parent]);
+    refused(&repo, &["--dry-run"], "since v1.4.0");
+}
+
+#[test]
+fn a_branch_from_before_the_tag_needs_the_tags_parent() {
+    let source = tagged("semver");
+    let dir = source.path();
+    git(dir, &["switch", "-c", "side", "HEAD^"]);
+    commit(dir, "s", "feat: side1");
+    commit(dir, "s", "chore: side2");
+    git(dir, &["switch", "main"]);
+    commit(dir, "f", "fix: main");
+    git(dir, &["merge", "--no-ff", "side", "-m", "Merge side"]);
+    let shallow = clone(&source, &["--depth", "3"]);
+    refused(&shallow, &["--dry-run"], "since v1.4.0");
+    let deeper = clone(&source, &["--depth", "4"]);
+    let full = plan(&source);
+    assert_eq!(full["version"], "1.5.0");
+    assert_eq!(plan(&deeper)["version"], full["version"]);
+}
+
+#[test]
+fn json_names_the_incomplete_range() {
+    let source = origin("semver");
+    let repo = clone(&source, &["--depth", "1"]);
+    fetch_tag_alone(&repo, "v1.4.0");
+    let result = bump(&repo, &["--dry-run", "--format", "json"]).code(1);
+    let document: serde_json::Value = serde_json::from_slice(&result.get_output().stdout).unwrap();
+    assert_eq!(
+        document["diagnostics"][0]["message"],
+        "the history since v1.4.0 is not complete"
+    );
+}
+
+#[test]
+fn a_refused_tagged_bump_preserves_refs_and_files() {
+    let source = origin("patch");
+    let repo = clone(&source, &["--depth", "1"]);
+    fetch_tag_alone(&repo, "v1.4.0");
+    let dir = repo.path();
+    let refs = git(dir, &["show-ref", "--head"]);
+    refused(&repo, &["--yes"], "since v1.4.0");
+    assert_eq!(git(dir, &["show-ref", "--head"]), refs);
+    assert_eq!(git(dir, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn stable_refuses_a_cut_tagged_range() {
+    let source = origin("semver");
+    let repo = clone(&source, &["--depth", "1"]);
+    fetch_tag_alone(&repo, "v1.4.0");
+    refused(&repo, &["--dry-run", "--stable"], "since v1.4.0");
+}

@@ -5,6 +5,7 @@ use crate::app::OutputFormat;
 use crate::cli::bump::{
     check_base_files, existing_tag_error, next_patch, project_version, root_version,
 };
+use crate::cli::incomplete_history::HINT;
 use crate::config::{ProjectConfig, Scheme};
 use crate::git;
 use crate::ui;
@@ -25,12 +26,11 @@ pub(super) fn without_tag(
         Ok(head) => head,
         Err(_) => return print_error(opts, "GITSTD-VERSION-NO-TAG", message),
     };
-    match git::cmd::git(dir, &["rev-parse", "--is-shallow-repository"]) {
-        Ok(value) if value == "true" => {
+    match git::shallow::Shallow::read(dir).and_then(|history| history.is_complete(dir, &head, &[]))
+    {
+        Ok(false) => {
             ui::error(message);
-            ui::hint(
-                "this clone is shallow, so tags and commits can be missing: fetch them with git fetch --unshallow --tags",
-            );
+            ui::hint(HINT);
             return 1;
         }
         Ok(_) => {}

@@ -68,3 +68,12 @@ fn complete_ranges_plan_as_the_full_repository() {
         expected["packages"][0]["new_version"]
     );
 }
+
+#[test]
+fn a_cut_root_range_names_the_root_tag() {
+    let source = monorepo(false);
+    let repo = clone(&source, &["--depth", "1"]);
+    fetch_tag_alone(&repo, "v1.0.0");
+    fetch_tag_alone(&repo, "core@1.0.0");
+    refused(&repo, &["--dry-run"], "since v1.0.0");
+}

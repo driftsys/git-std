@@ -571,8 +571,11 @@ commits without a tag. In a shallow clone, if a parent of one of these
 commits is missing and is not in the history of the tag, the bump stops
 with exit code `1` and `GITSTD-HISTORY-INCOMPLETE` before any change, also
 with `--dry-run`. In monorepo mode, this holds for the root and for each
-planned package. A shallow clone that has the tag and all commits after it
-is accepted. The bump cannot find a tag that the clone lacks when the
+planned package. The bump accepts the range if the clone can show that
+each missing parent is in the history of the tag. If the tag commit is a
+shallow boundary, the bump can stop even with all commits after the tag.
+Fetch more history to include the missing parents.
+The bump cannot find a tag that the clone lacks when the
 commits are complete: fetch the tags.
 
 **Flags:**
@@ -2475,6 +2478,10 @@ calver, it is the one of the newest tag of the repository.
 Multiple flags may be combined. With `--format json` all fields are always
 included regardless of which other flags are set.
 
+If the history since the version tag is incomplete in a shallow clone,
+`--next`, `--label` and `--describe` stop with exit code `1` in text mode.
+JSON output gives `null` for all three fields and includes a warning.
+
 #### Without a version tag
 
 On a branch with commits, use `--next`, `--label` or both in text mode.
@@ -2496,9 +2503,10 @@ the root version counts. Semver considers all commits in the history of
 
 In four states, `--next` and `--label` stop with exit code `1` and print
 nothing on stdout. Without a commit, the message is `no version tag found
-for this branch` (`no version tag found` with calver). In a shallow clone,
-the message is the same, with a hint to fetch the history and the tags,
-because both can be missing. With semver and patch, if `git std bump` cannot
+for this branch` (`no version tag found` with calver). In a shallow clone
+whose history is not complete, the message is the same, with a hint
+to fetch the history and the tags, because both can be missing.
+With semver and patch, if `git std bump` cannot
 read a version file of the project or of the root, or the file is not valid,
 the message is the one of the bump. If the tag of the next version already
 exists, for example on another branch, the message is the one of the bump

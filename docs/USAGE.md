@@ -576,14 +576,19 @@ With `scheme = "calver"`, the label is `calver`. In monorepo mode, without a
 commit since the last root tag, `--next` is the current version and `--label`
 is `none`.
 
+If the history since the version tag is incomplete in a shallow clone,
+`--next`, `--label` and `--describe` stop with exit code `1` in text mode.
+JSON output gives `null` for all three fields and includes a warning.
+
 Before the first release, use `--next`, `--label` or both in text mode on a
 branch with commits. Semver and patch start from the project version (the root
 version in a monorepo) or `0.0.0` if absent. Calver starts with the first
 version of the current period. The bare command, `--describe`, `--code` and
 JSON output still require a version tag.
-Without a version tag, `--next` and `--label` fail in a shallow clone,
-without a commit, with a version file that `git std bump` refuses (semver
-and patch only), and when the tag of the next version already exists.
+Without a version tag, `--next` and `--label` fail in a shallow clone
+whose history is not complete, without a commit, with a version file that
+`git std bump` refuses (semver and patch only), and when the tag of the next
+version already exists.
 
 **Exit codes:** `0` = success, `1` = error, `2` = usage error, or an error with
 `--format json`.
