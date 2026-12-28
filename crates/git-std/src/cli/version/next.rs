@@ -26,7 +26,8 @@ pub(super) fn without_tag(
         Ok(head) => head,
         Err(_) => return print_error(opts, "GITSTD-VERSION-NO-TAG", message),
     };
-    match git::shallow::Shallow::read(dir).and_then(|history| history.is_complete(dir, &head, &[]))
+    match git::shallow::Shallow::read(dir)
+        .and_then(|history| history.is_complete(dir, &head, &[], false, None))
     {
         Ok(false) => {
             ui::error(message);

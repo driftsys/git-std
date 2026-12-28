@@ -86,10 +86,11 @@ fn a_package_uses_its_own_tag() {
     let repo = clone(&source, &["--depth", "3"]);
     fetch_tag_alone(&repo, "core@1.0.0");
     stops(&repo, &args, "since core@1.0.0");
-    matches_full(&source, &repo, &[]);
+    stops(&repo, &[], "of this branch");
     matches_full(&source, &clone(&source, &["--depth", "5"]), &args);
     let missing = clone(&source, &["--depth", "3"]);
     stops(&missing, &args, "of this branch");
+    matches_full(&source, &missing, &[]);
 }
 
 #[test]

@@ -40,7 +40,7 @@ fn full_needs_an_older_side_tag() {
     full_stops(&repo);
 }
 
-fn range_repo(nightly: bool, existing: &str) -> TempDir {
+fn range_repo(nightly: bool, existing: &str) -> (TempDir, TempDir) {
     let source = origin("semver");
     git(source.path(), &["tag", "v1.3.0", "HEAD~3"]);
     if nightly {
@@ -56,12 +56,12 @@ fn range_repo(nightly: bool, existing: &str) -> TempDir {
         ],
     );
     std::fs::write(repo.path().join("CHANGELOG.md"), existing).unwrap();
-    repo
+    (source, repo)
 }
 
 #[test]
 fn generated_section_needs_head() {
-    let repo = range_repo(false, GENERATED);
+    let (_source, repo) = range_repo(false, GENERATED);
     run(repo.path(), WRITE)
         .code(1)
         .stderr(predicates::str::contains(
@@ -84,15 +84,35 @@ fn writes(repo: &TempDir) {
 
 #[test]
 fn plain_write_ignores_head() {
-    writes(&range_repo(false, "# Changelog\n"));
+    writes(&range_repo(false, "# Changelog\n").1);
 }
 
 #[test]
 fn nightly_covers_incremental_history() {
-    run(range_repo(true, GENERATED).path(), &["changelog"]).success();
+    let (_source, repo) = range_repo(true, GENERATED);
+    run(repo.path(), &["changelog"])
+        .code(1)
+        .stdout("")
+        .stderr(predicates::str::contains(
+            "history of this branch is not complete",
+        ));
+    git(repo.path(), &["fetch", "--unshallow", "origin"]);
+    run(repo.path(), &["changelog"]).success();
 }
 
 #[test]
 fn nightly_covers_generated_section() {
-    writes(&range_repo(true, GENERATED));
+    let (_source, repo) = range_repo(true, GENERATED);
+    run(repo.path(), WRITE)
+        .code(1)
+        .stdout("")
+        .stderr(predicates::str::contains(
+            "history of this branch is not complete",
+        ));
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join("CHANGELOG.md")).unwrap(),
+        GENERATED
+    );
+    git(repo.path(), &["fetch", "--unshallow", "origin"]);
+    writes(&repo);
 }

@@ -22,7 +22,9 @@ pub(super) fn incomplete_range(
     if opts.format == OutputFormat::Text && !(opts.next || opts.label || opts.describe) {
         return None;
     }
-    match Shallow::read(dir).and_then(|history| history.is_complete(dir, "HEAD", &[tag_oid])) {
+    match Shallow::read(dir)
+        .and_then(|history| history.is_complete(dir, "HEAD", &[tag_oid], false, Some(tag_oid)))
+    {
         Ok(true) => return None,
         Err(error) => return Some(print_error(opts, "GITSTD-GIT-OPERATION", error.to_string())),
         Ok(false) => {}

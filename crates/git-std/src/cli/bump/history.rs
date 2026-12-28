@@ -20,11 +20,12 @@ fn check_range(
     dir: &Path,
     opts: &BumpOptions,
     tip: &str,
+    filtered: bool,
     oid: Option<&str>,
     tag: impl FnOnce() -> Option<String>,
 ) -> Result<(), i32> {
     if shallow
-        .is_complete(dir, tip, oid.as_slice())
+        .is_complete(dir, tip, oid.as_slice(), filtered, oid)
         .map_err(|error| git_failure(opts, error.to_string()))?
     {
         return Ok(());
@@ -49,6 +50,7 @@ pub(super) fn check_project(
         dir,
         opts,
         tip,
+        false,
         release.map(|(oid, _)| oid.as_str()),
         || release.map(|(_, version)| format!("{}{version}", config.versioning.tag_prefix)),
     )
@@ -72,6 +74,7 @@ pub(super) fn check_monorepo(
         dir,
         opts,
         head,
+        false,
         root.as_ref().map(|(oid, _)| oid.as_str()),
         || {
             root.as_ref()
@@ -80,7 +83,7 @@ pub(super) fn check_monorepo(
     )?;
     for package in packages {
         let (oid, tag) = latest_package_release(tags, config, package).unzip();
-        check_range(&shallow, dir, opts, head, oid.as_deref(), || tag)?;
+        check_range(&shallow, dir, opts, head, true, oid.as_deref(), || tag)?;
     }
     Ok(root)
 }

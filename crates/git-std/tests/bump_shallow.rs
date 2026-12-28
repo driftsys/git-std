@@ -97,9 +97,13 @@ fn merged() -> TempDir {
 
 #[test]
 fn a_branch_that_starts_at_the_tag_is_complete() {
-    assert_eq!(
-        plan(&clone(&merged(), &["--depth", "3"]))["version"],
-        "1.5.0"
+    let source = merged();
+    let repo = clone(&source, &["--depth", "3"]);
+    assert_eq!(plan(&repo)["version"], "1.5.0");
+    compare(
+        &clone(&source, &[]),
+        &repo,
+        &["bump", "--dry-run", "--format", "json"],
     );
 }
 
@@ -184,4 +188,36 @@ fn stable_refuses_a_cut_tagged_range() {
     let repo = clone(&source, &["--depth", "1"]);
     fetch_tag_alone(&repo, "v1.4.0");
     refused(&repo, &["--dry-run", "--stable"], "since v1.4.0");
+}
+
+#[test]
+fn a_long_branch_from_before_the_tag_matches_the_full_plan() {
+    let source = init();
+    let dir = source.path();
+    commit(dir, "f", "feat: base");
+    git(dir, &["switch", "-c", "side"]);
+    for i in 1..=3 {
+        commit(dir, "s", &format!("fix: side {i}"));
+    }
+    git(dir, &["switch", "main"]);
+    commit(dir, "f", "fix: release");
+    git(dir, &["tag", "v1.0.0"]);
+    commit(dir, "f", "chore: main");
+    git(dir, &["merge", "--no-ff", "side", "-m", "chore: merge"]);
+    let repo = clone(&source, &["--depth", "4"]);
+    assert_eq!(git(repo.path(), &["rev-list", "--count", "HEAD"]), "7");
+    compare(
+        &clone(&source, &[]),
+        &repo,
+        &["bump", "--dry-run", "--format", "json"],
+    );
+}
+
+#[test]
+fn a_fetched_tag_adjacent_to_head_is_disconnected() {
+    let source = tagged("semver");
+    commit(source.path(), "f", "fix: child");
+    let repo = clone(&source, &["--depth", "1"]);
+    fetch_tag_alone(&repo, "v1.4.0");
+    refused(&repo, &["--dry-run"], "since v1.4.0");
 }

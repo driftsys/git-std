@@ -141,6 +141,15 @@ fn a_shallow_clone_uses_the_tag_of_the_version_in_the_files() {
 
     let version = run(&clone, &["version"]);
     assert_eq!(String::from_utf8(version.stdout).unwrap().trim(), "1.0.0");
+    let output = run(&clone, &["bump"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        String::from_utf8(output.stderr)
+            .unwrap()
+            .contains("the history since v1.0.0 is not complete")
+    );
+    assert_eq!(new_tags(&clone), "");
+    git(&clone, &["fetch", "--unshallow", "origin"]);
     bump(&clone, &[]);
     assert_eq!(new_tags(&clone), "v1.0.1");
 }

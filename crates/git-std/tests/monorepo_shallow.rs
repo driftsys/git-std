@@ -77,3 +77,20 @@ fn a_cut_root_range_names_the_root_tag() {
     fetch_tag_alone(&repo, "core@1.0.0");
     refused(&repo, &["--dry-run"], "since v1.0.0");
 }
+
+#[test]
+fn a_side_branch_cut_at_the_first_package_change_stops_package_walks() {
+    let source = monorepo(false);
+    let dir = source.path();
+    git(dir, &["switch", "-c", "short", "v1.0.0"]);
+    commit(dir, "other", "fix: short");
+    git(dir, &["merge", "--no-ff", "main", "-m", "chore: merge"]);
+    let repo = clone(&source, &["--depth", "3"]);
+    refused(&repo, &["--dry-run"], "since core@1.0.0");
+    run(repo.path(), &["changelog", "--package", "core"])
+        .code(1)
+        .stdout("")
+        .stderr(predicates::str::contains(
+            "history since core@1.0.0 is not complete",
+        ));
+}

@@ -51,7 +51,16 @@ pub(super) fn run_range(
         }
     };
 
-    if !super::has_complete_history(dir, &to_oid, &[&from_oid], || tag_name(dir, from_spec)) {
+    let history = match super::Shallow::read(dir) {
+        Ok(history) => history,
+        Err(error) => {
+            ui::error(&error.to_string());
+            return 1;
+        }
+    };
+    if !super::has_complete_history(&history, dir, &to_oid, &[&from_oid], || {
+        tag_name(dir, from_spec)
+    }) {
         return 1;
     }
     let commits = match git::walk_commits(dir, &to_oid, Some(&from_oid)) {
@@ -136,7 +145,7 @@ pub(super) fn run_range(
     }
     let mut releases = vec![release];
     if standard_changelog::starts_with_unreleased(&existing, &config.title) {
-        if !super::has_complete_history(dir, "HEAD", &["--tags"], || None) {
+        if !super::has_complete_history(&history, dir, "HEAD", &["--tags"], || None) {
             return 1;
         }
         // The new sections replace this one, so write it again.

@@ -3,6 +3,11 @@ use shallow_support::*;
 use tempfile::TempDir;
 
 fn check(source: &TempDir, depth: &str, args: &[&str]) {
+    let repo = complete_depth(source, depth);
+    compare(&clone(source, &[]), &repo, args);
+}
+
+fn complete_depth(source: &TempDir, depth: &str) -> TempDir {
     let repo = clone(source, &["--depth", depth]);
     assert_eq!(
         git(repo.path(), &["rev-parse", "--is-shallow-repository"]),
@@ -12,7 +17,27 @@ fn check(source: &TempDir, depth: &str, args: &[&str]) {
         git(repo.path(), &["rev-list", "--count", "HEAD", "--"]),
         git(source.path(), &["rev-list", "--count", "HEAD", "--"])
     );
-    compare(&clone(source, &[]), &repo, args);
+    repo
+}
+
+fn cut_merge(tagged: bool, args: &[&str]) {
+    let source = merged(tagged);
+    let repo = complete_depth(&source, "4");
+    // All commits are present, but Git hides the first side commit's parent.
+    let output = run(repo.path(), args).code(1);
+    if args == BUMP {
+        let doc: serde_json::Value = serde_json::from_slice(&output.get_output().stdout).unwrap();
+        assert_eq!(doc["diagnostics"][0]["code"], "GITSTD-HISTORY-INCOMPLETE");
+    } else {
+        output
+            .stdout("")
+            .stderr(predicates::str::contains("git fetch --unshallow --tags"));
+    }
+    compare(
+        &clone(&source, &[]),
+        &clone(&source, &["--depth", "5"]),
+        args,
+    );
 }
 
 fn linear(count: usize, tagged: bool, file: &str) -> TempDir {
@@ -82,28 +107,28 @@ fn package_without_tag() {
 #[test]
 fn merged_bump() {
     for tagged in [true, false] {
-        check(&merged(tagged), "4", BUMP);
+        cut_merge(tagged, BUMP);
     }
 }
 
 #[test]
 fn merged_next() {
     for tagged in [true, false] {
-        check(&merged(tagged), "4", NEXT);
+        cut_merge(tagged, NEXT);
     }
 }
 
 #[test]
 fn merged_log() {
     for tagged in [true, false] {
-        check(&merged(tagged), "4", LOG);
+        cut_merge(tagged, LOG);
     }
 }
 
 #[test]
 fn merged_full() {
     for tagged in [false, true] {
-        check(&merged(tagged), "4", FULL);
+        cut_merge(tagged, FULL);
     }
 }
 

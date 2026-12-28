@@ -46,9 +46,11 @@ pub(super) fn run_package_changelog(
     };
     let latest = latest_package_release(&tags, project_config, pkg);
     let base = latest.as_ref().map(|(oid, _)| oid.as_str());
-    if !super::has_complete_history(&workdir, "HEAD", base.as_slice(), || {
-        latest.as_ref().map(|(_, name)| name.clone())
-    }) {
+    if !super::report_history(
+        super::Shallow::read(&workdir)
+            .and_then(|history| history.is_complete(&workdir, "HEAD", base.as_slice(), true, base)),
+        || latest.as_ref().map(|(_, name)| name.clone()),
+    ) {
         return 1;
     }
     write_package_changelog(&workdir, project_config, host, opts, pkg, latest)

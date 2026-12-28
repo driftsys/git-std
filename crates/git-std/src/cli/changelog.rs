@@ -85,15 +85,13 @@ pub fn run(
 
 /// Report a cut range before rendering or writing any section.
 fn has_complete_history(
+    history: &Shallow,
     dir: &Path,
     tip: &str,
     excluded: &[&str],
     tag: impl FnOnce() -> Option<String>,
 ) -> bool {
-    report_history(
-        Shallow::read(dir).and_then(|history| history.is_complete(dir, tip, excluded)),
-        tag,
-    )
+    report_history(history.is_complete(dir, tip, excluded, false, None), tag)
 }
 
 fn report_history(
@@ -157,7 +155,11 @@ fn run_incremental(
     host: &RepoHost,
     opts: &ChangelogOptions,
 ) -> i32 {
-    if !has_complete_history(dir, "HEAD", &["--tags"], || None) {
+    if !report_history(
+        Shallow::read(dir)
+            .and_then(|history| history.is_complete(dir, "HEAD", &["--tags"], false, None)),
+        || None,
+    ) {
         return 1;
     }
     let release = match build_unreleased(dir, config, &opts.tag_prefix, &HashSet::new()) {
