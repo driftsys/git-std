@@ -17,7 +17,8 @@ use crate::ui;
 pub struct VersionOptions {
     /// Print cargo-style describe string (distance + hash + dirty flag).
     pub describe: bool,
-    /// Compute and print the next version from conventional commits.
+    /// Compute and print the next version from conventional commits, or the
+    /// next patch version with `scheme = "patch"`.
     pub next: bool,
     /// Print the bump label (major/minor/patch).
     pub label: bool,
@@ -76,7 +77,7 @@ fn run_semver(config: &ProjectConfig, opts: &VersionOptions, dir: &Path) -> i32 
     };
 
     let (next_str, bump_label) = if opts.next || opts.label || opts.format == OutputFormat::Json {
-        match compute_next_semver(dir, cur_ver, tag_oid) {
+        match compute_next_semver(dir, config, cur_ver, tag_oid) {
             Ok((n, l)) => (Some(n), Some(l)),
             Err(e) => {
                 return print_error(opts, "GITSTD-GIT-OPERATION", e);
@@ -241,14 +242,30 @@ fn build_describe(dir: &Path, tag_oid: &str, version: &str) -> Result<String, St
 // Helpers — next version / label
 // ---------------------------------------------------------------------------
 
+/// The next version and the bump label, as `git std bump` plans them.
+///
+/// With the patch scheme, these are the next patch version and `patch`: the
+/// label does not depend on the kind of the commits. In monorepo mode, the root
+/// gets a new version only if there is a commit since its last tag: without a
+/// commit, these are the current version and `none`.
 fn compute_next_semver(
     dir: &Path,
+    config: &ProjectConfig,
     cur_ver: &semver::Version,
     tag_oid: &str,
 ) -> Result<(String, String), String> {
     let head_oid = git::head_oid(dir).map_err(|e| e.to_string())?;
     let raw_commits =
         git::walk_commits(dir, &head_oid, Some(tag_oid)).map_err(|e| e.to_string())?;
+
+    if config.scheme == Scheme::Patch {
+        return Ok(if config.monorepo && raw_commits.is_empty() {
+            (cur_ver.to_string(), "none".to_string())
+        } else {
+            let next = semver::Version::new(cur_ver.major, cur_ver.minor, cur_ver.patch + 1);
+            (next.to_string(), "patch".to_string())
+        });
+    }
 
     let parsed: Vec<standard_commit::ConventionalCommit> = raw_commits
         .iter()

@@ -8,6 +8,7 @@ use glob::{MatchOptions, Pattern};
 
 use super::PackageConfig;
 use super::manifest::ManifestReader;
+use super::npm_search;
 use super::version_files::expand_braces;
 use super::workspace::expand_glob;
 
@@ -26,16 +27,42 @@ const MEMBER: MatchOptions = MatchOptions {
     require_literal_leading_dot: true,
 };
 
-const WILDCARDS: [char; 3] = ['*', '?', '['];
+/// The options for a directory that a pattern with a wildcard can give. It also matches
+/// hidden names: such a directory is not a member if only a wildcard matches the hidden
+/// name, but its package is a commit scope.
+const CANDIDATE: MatchOptions = MatchOptions {
+    case_sensitive: true,
+    require_literal_separator: true,
+    require_literal_leading_dot: false,
+};
+
+pub(super) const WILDCARDS: [char; 3] = ['*', '?', '['];
 
 /// The directories of the `workspaces` list in a `package.json`.
 struct Workspace {
     members: Vec<String>,
-    /// The directories that an entry matches here, but that are not members: they are below
-    /// `node_modules`, only a wildcard matches a hidden name, or an exclusion matches them.
-    /// Another entry can give the same directory as a member.
+    /// The directories that an entry matches here, but that are not members: only a wildcard
+    /// matches a hidden name, an exclusion matches them, or they are links that an entry
+    /// with a wildcard finds. Another entry can give the same directory as a member. A
+    /// directory below `node_modules` is not here.
     ignored: Vec<String>,
     exclusions: Vec<Entry>,
+    /// Whether an entry that is not an exclusion has the name `node_modules`.
+    names_node_modules: bool,
+    /// Whether the search for an entry stopped at a link to a directory before the last
+    /// name of the entry.
+    stops_at_link: bool,
+}
+
+/// Whether the list in `root` matches packages that are not members, has an entry with the
+/// name `node_modules`, or has an entry whose search stopped at a link to a directory before
+/// its last name. If it gives no member, the bump stops.
+pub(super) fn has_unused_entry(root: &Path) -> bool {
+    let manifests = &mut ManifestReader::default();
+    let workspace = Workspace::read(root, manifests);
+    workspace.is_some_and(|w| {
+        w.names_node_modules || w.stops_at_link || !packages(root, w.ignored, manifests).is_empty()
+    })
 }
 
 /// The members of the workspace in `root`. One whose `package.json` has no name gives no
@@ -133,6 +160,12 @@ impl Workspace {
             members: Vec::new(),
             ignored: Vec::new(),
             exclusions,
+            // The file system is not read: the result must not depend on `npm install`.
+            names_node_modules: included.iter().any(|entry| {
+                let mut names = entry.directories.iter().flat_map(|p| p.split('/'));
+                names.any(|name| name == "node_modules")
+            }),
+            stops_at_link: false,
         };
         for entry in &included {
             let mut exclusions = workspace.exclusions.iter();
@@ -149,23 +182,33 @@ impl Workspace {
                 search_start(pattern).map(|start| if is_search_from_root { "" } else { start });
             // Without a search, yarn compares the exclusions with the text of the entry.
             let has_slash = start.is_none() && entry.text.ends_with('/');
-            let mut paths = expand_glob(root, pattern);
-            // The `glob` crate does not find `x` for `x/**`.
-            if let Some(start) = pattern.strip_suffix("/**") {
-                paths.extend(expand_glob(root, start));
-            }
+            let paths = if pattern.contains(WILDCARDS) {
+                let found = npm_search::search(root, pattern);
+                self.stops_at_link |= found.stops_at_link;
+                let mut found = found.directories;
+                found.retain(|path| is_match(pattern, path, CANDIDATE));
+                found
+            } else {
+                // Without a wildcard, this only checks that the directory exists.
+                expand_glob(root, pattern)
+            };
             for path in paths {
-                let has_name = |name| path.split(std::path::is_separator).any(|part| part == name);
-                // The `glob` crate finds `.` and `..` for `.*`.
-                if has_name(".") || has_name("..") && !pattern.starts_with("..") {
+                // Nothing below `node_modules` is a member, and it gives no commit scope.
+                if path
+                    .split(std::path::is_separator)
+                    .any(|name| name == "node_modules")
+                {
                     continue;
                 }
-                // For `.*`, it gives the root as an empty path.
-                if path.is_empty() && !pattern.is_empty() {
-                    continue;
-                }
+                // A link that an entry with a wildcard finds is no member, but its name is a
+                // commit scope.
+                let is_link = pattern.contains(WILDCARDS)
+                    && root
+                        .join(&path)
+                        .symlink_metadata()
+                        .is_ok_and(|kind| kind.is_symlink());
                 let is_member = !is_removed
-                    && !has_name("node_modules")
+                    && !is_link
                     && is_match(pattern, &path, MEMBER)
                     && !self.exclusions.iter().any(|e| {
                         e.excludes(&path, has_slash && e.is_canceled)

@@ -564,6 +564,10 @@ Output goes to stdout. No `v` prefix.
 | `--code`         | Integer version code                                                  |
 | `--format <fmt>` | Output format: `text` (default), `json`                               |
 
+With `scheme = "patch"`, `--next` is the next patch version and `--label` is
+`patch`, whatever the commits are. In monorepo mode, without a commit since the
+last root tag, `--next` is the current version and `--label` is `none`.
+
 **Exit codes:** `0` = success, `1` = error, `2` = usage error, or an error with
 `--format json`.
 

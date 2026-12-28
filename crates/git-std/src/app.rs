@@ -342,7 +342,8 @@ pub enum Command {
         /// Print cargo-style describe: version with distance + hash + dirty flag.
         #[arg(long)]
         describe: bool,
-        /// Compute and print the next version from conventional commits.
+        /// Compute and print the next version from conventional commits, or the
+        /// next patch version with `scheme = "patch"`.
         #[arg(long)]
         next: bool,
         /// Print the bump label (major/minor/patch).

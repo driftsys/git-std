@@ -43,7 +43,8 @@ pub fn invalid_manifest(root: &Path) -> Option<InvalidManifest> {
 }
 
 /// The packages that a pattern of the Cargo workspace, or else of the npm workspace,
-/// matches, but that are not members.
+/// matches, but that are not members. For npm, a package below `node_modules` is not one
+/// of them.
 pub fn discover_excluded_packages(root: &Path) -> Vec<PackageConfig> {
     let manifests = &mut ManifestReader::default();
     let mut excluded = cargo_workspace::members(root, true, manifests).unwrap_or_default();
@@ -62,8 +63,10 @@ fn is_root(package: &PackageConfig) -> bool {
 }
 
 /// Tries each ecosystem in priority order. Falls back to scanning subdirectories for
-/// version files, except if Deno has a `workspace` list with entries, or if npm ignores
-/// all packages that its list matches.
+/// version files, except if Deno has a `workspace` list with entries, or if the npm list
+/// gives no member and either matches packages that it ignores (an exclusion, the rule for
+/// hidden names or the rule for links removes them), has an entry with the name
+/// `node_modules`, or has an entry whose search stopped at a link before its last name.
 fn discover_members(root: &Path, manifests: &mut ManifestReader) -> Vec<PackageConfig> {
     cargo_or_node(root, manifests)
         .or_else(|| deno_workspace::members(root, manifests))
@@ -71,10 +74,11 @@ fn discover_members(root: &Path, manifests: &mut ManifestReader) -> Vec<PackageC
         .unwrap_or_else(|| discover_plain(root))
 }
 
-/// Whether npm ignores packages that the `workspaces` list matches. The list gives no other
-/// package if this decides.
+/// Whether the npm `workspaces` list matches packages that it ignores, has an entry with
+/// the name `node_modules`, or has an entry whose search stopped at a link. The list gives
+/// no other package if this decides.
 fn is_all_ignored(root: &Path) -> bool {
-    !npm_workspace::ignored(root).is_empty()
+    npm_workspace::has_unused_entry(root)
 }
 
 /// The members of the Cargo workspace, or else of the npm workspace. `None` if neither
