@@ -305,7 +305,7 @@ fn the_calver_format_is_checked_only_with_the_scheme_calver_at_the_root() {
 }
 
 /// The text of the error has the escapes of the quoted format before it: control
-/// characters, `"` and `\\` are escaped, an apostrophe is not.
+/// characters, `"` and `\` are escaped, an apostrophe is not.
 #[test]
 fn the_calver_message_does_not_escape_an_apostrophe() {
     let found =
