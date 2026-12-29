@@ -150,30 +150,34 @@ count.
 
 **Flags:**
 
-| Flag                    | Description                                                                                                                                                                            |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--dry-run`             | Print plan without writing                                                                                                                                                             |
-| `--prerelease [tag]`    | Bump as pre-release (e.g. `2.0.0-rc.1`). Without `--stable`, the calver and patch schemes reject this flag with exit code `2`. Not with `--release-as` or `--first-release`            |
-| `--release-as <ver>`    | Force a specific version, or `patch`/`minor`/`major` to force that bump level (e.g. when no bump-worthy commits exist). The patch scheme accepts only `patch`. Not with `--prerelease` |
-| `--first-release`       | Initial changelog, no bump. Not with `--prerelease`                                                                                                                                    |
-| `--first-major-release` | Confirm an intentional 0.x → 1.0 promotion (required whenever a bump would cross that boundary)                                                                                        |
-| `--no-tag`              | Skip tag creation                                                                                                                                                                      |
-| `--no-commit`           | Update files only                                                                                                                                                                      |
-| `--sign` / `-S`         | GPG-sign commit and tag                                                                                                                                                                |
-| `--skip-changelog`      | Bump without changelog                                                                                                                                                                 |
-| `--force`               | Allow breaking changes in patch-only scheme                                                                                                                                            |
-| `--stable [branch]`     | Create a stable branch for patch-only releases                                                                                                                                         |
-| `--minor`               | Use minor bump (instead of major) when advancing main after stable                                                                                                                     |
-| `--format <fmt>`        | Output format: `text` (default) or `json`                                                                                                                                              |
-| `--package <name>`      | Filter bump to specific package(s) (monorepo only, repeatable)                                                                                                                         |
-| `--push [remote]`       | Push commit and tags atomically after release (default remote: `origin`)                                                                                                               |
-| `--yes` / `-y`          | Skip branch confirmation prompt                                                                                                                                                        |
-| `--expect-plan <id>`    | Apply only if current inputs reproduce a prior dry-run plan ID                                                                                                                         |
+| Flag                    | Description                                                                                                                                                                                          |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--dry-run`             | Print plan without writing                                                                                                                                                                           |
+| `--prerelease [tag]`    | Bump as pre-release (e.g. `2.0.0-rc.1`). The calver and patch schemes reject this flag with exit code `2`. Not with `--release-as`, `--first-release` or `--stable`                                  |
+| `--release-as <ver>`    | Force a specific version, or `patch`/`minor`/`major` to force that bump level (e.g. when no bump-worthy commits exist). The patch scheme accepts only `patch`. Not with `--prerelease` or `--stable` |
+| `--first-release`       | Initial changelog, no bump. Not with `--prerelease` or `--stable`                                                                                                                                    |
+| `--first-major-release` | Confirm an intentional 0.x → 1.0 promotion (required whenever a bump would cross that boundary)                                                                                                      |
+| `--no-tag`              | Skip tag creation                                                                                                                                                                                    |
+| `--no-commit`           | Update files only                                                                                                                                                                                    |
+| `--sign` / `-S`         | GPG-sign commit and tag                                                                                                                                                                              |
+| `--skip-changelog`      | Bump without changelog                                                                                                                                                                               |
+| `--force`               | Allow breaking changes in patch-only scheme                                                                                                                                                          |
+| `--stable [branch]`     | Create a stable branch for patch-only releases                                                                                                                                                       |
+| `--minor`               | Use minor bump (instead of major) when advancing main after stable. Needs `--stable`                                                                                                                 |
+| `--format <fmt>`        | Output format: `text` (default) or `json`                                                                                                                                                            |
+| `--package <name>`      | Filter bump to specific package(s) (monorepo only, repeatable)                                                                                                                                       |
+| `--push [remote]`       | Push commit and tags atomically after release (default remote: `origin`)                                                                                                                             |
+| `--yes` / `-y`          | Skip branch confirmation prompt                                                                                                                                                                      |
+| `--expect-plan <id>`    | Apply only if current inputs reproduce a prior dry-run plan ID                                                                                                                                       |
 
 An option that cannot be used with another one stops the bump with exit code
 `2` before any change. `--release-as` takes priority over `--first-release`.
 For a prerelease of an exact version, give the full version:
 `git std bump --release-as 2.0.0-rc.1`.
+
+With `--first-release` and without `--release-as`, the semver and patch
+schemes release the current version. The calver scheme computes the version
+from the current date without using the previous release version.
 
 Without `--push`, a bump that creates a release tag prints the command that
 pushes the branch and the release tags (only in text output, and in a dry run
@@ -229,7 +233,8 @@ accepts only `patch`.
 
 `--expect-plan` stops the bump with an error. Without `--stable`, the options
 `--release-as <version>`, `--prerelease`, `--first-release` and
-`--first-major-release` do so too.
+`--first-major-release` do so too. With `--stable`, the options
+`--release-as`, `--prerelease` and `--first-release` do so too.
 
 The lifecycle hooks run once for the whole bump. `post-version` receives the root
 version as `$1`, or no argument when only packages get a new version.

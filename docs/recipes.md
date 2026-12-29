@@ -131,11 +131,12 @@ git std bump          # → 2.3.1
 git std bump          # → 2.3.2
 ```
 
-Back on main, use `--minor` to advance without a major bump:
+`--stable` also releases the next major version on the original
+branch. Add `--minor` to release the next minor version instead:
 
 ```bash
-# On main after stable branch was cut
-git std bump --minor  # → 2.4.0 (instead of 3.0.0)
+# On main at v2.3.0
+git std bump --stable --minor  # main → 2.4.0 (instead of 3.0.0)
 ```
 
 ## Custom version files
