@@ -125,8 +125,19 @@ fn dirty_stable_preview_is_read_only_but_apply_creates_no_branch() {
     repo.write("tracked.txt", "pending\n");
     let before = repo.snapshot_state();
     let branches = repo.git(&["branch", "--list"]);
-    assert!(bump(&repo, &["--stable", "--dry-run"]).status.success());
-    assert_eq!(bump(&repo, &["--stable"]).status.code(), Some(1));
+    let bump_stable = |args: &[&str]| {
+        Command::new(TestRepo::bin_path())
+            .current_dir(repo.path())
+            .args(["bump", "--yes", "--stable"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let preview = bump_stable(&["--dry-run"]);
+    assert!(preview.status.success(), "{preview:?}");
+    let apply = bump_stable(&[]);
+    assert_eq!(apply.status.code(), Some(1), "{apply:?}");
+    assert!(String::from_utf8_lossy(&apply.stderr).contains("clean"));
     assert_eq!(repo.snapshot_state(), before);
     assert_eq!(repo.git(&["branch", "--list"]), branches);
 }
