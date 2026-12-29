@@ -131,6 +131,7 @@ pub enum Command {
         /// bump level even with no bump-worthy commits (e.g. a docs-only
         /// release). In a monorepo, a bump without --stable
         /// accepts only a level, together with --package.
+        /// The patch scheme accepts only "patch".
         #[arg(long)]
         release_as: Option<String>,
         /// Use current version for initial changelog (no bump).

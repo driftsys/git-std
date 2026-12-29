@@ -124,3 +124,25 @@ fn stable_ignores_prerelease_on_a_patch_branch() {
     let repo = repository();
     bump(repo.path(), &["--stable", "--prerelease", "--dry-run"]).success();
 }
+
+#[test]
+fn first_release_reports_the_existing_patch_tag_as_json() {
+    let repo = repository();
+    let result = bump(
+        repo.path(),
+        &["--first-release", "--dry-run", "--format", "json"],
+    )
+    .code(2)
+    .stderr("");
+    let error: serde_json::Value = serde_json::from_slice(&result.get_output().stdout).unwrap();
+    assert_eq!(error["status"], "error");
+    assert_eq!(error["exit_code"], 2);
+    assert_eq!(
+        error["diagnostics"],
+        serde_json::json!([{
+            "code": "GITSTD-BUMP-PLAN",
+            "severity": "error",
+            "message": "tag 'v1.0.0' already exists, so this version is already released (to continue after it, commit this version in the version files first)",
+        }])
+    );
+}
