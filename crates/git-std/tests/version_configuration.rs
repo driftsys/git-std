@@ -1,4 +1,6 @@
 //! Configuration checks shared by version queries and the bump.
+#[path = "version_plan/calver.rs"]
+mod calver;
 #[path = "version_configuration/project.rs"]
 mod project;
 mod version_plan;
@@ -217,21 +219,16 @@ fn equal_flags() {
             ] {
                 same_stop(project(scheme, tagged, state).path(), message);
             }
-            // A matching calver tag anywhere makes this a tagged query.
-            if scheme == "calver" && !tagged {
+            if scheme == "calver" {
+                if tagged {
+                    same_stop(calver::collision().path(), "tag 'v2' already exists");
+                }
                 continue;
             }
             let repo = repository(scheme, false, Some("1.0.0"), "fix: init");
             let dir = repo.path();
             if tagged {
-                let tag = if scheme == "calver" {
-                    let next = stdout(dir, &["version", "--next"]);
-                    let year: u32 = next.split('.').next().unwrap().parse().unwrap();
-                    format!("v{}.1.0", year + 1)
-                } else {
-                    "v1.0.0".to_owned()
-                };
-                git(dir, &["tag", &tag]);
+                git(dir, &["tag", "v1.0.0"]);
                 git(dir, &["commit", "--allow-empty", "-qm", "fix: main"]);
             }
             let next = stdout(dir, &["version", "--next"]);

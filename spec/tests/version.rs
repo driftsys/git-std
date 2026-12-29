@@ -152,17 +152,93 @@ fn version_describe_at_tag() {
 }
 
 #[test]
-fn limited_help() {
+fn help_explains_calver_and_shared_release_stops() {
     let output = Command::new(TestRepo::bin_path())
         .args(["version", "--help"])
         .output()
         .unwrap();
     assert!(output.status.success());
     let help = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        help.split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .contains("in some states in which the bump stops")
+    let help = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (next, label) = help.split_once(" --label ").unwrap();
+    assert!(next.contains(r#"or from the date of today with `scheme = "calver"`."#));
+    assert!(next.contains("in some states in which the bump stops"));
+    assert!(label.contains("Stops where `--next` stops."));
+}
+
+const COLLISION: &str = "tag 'v1.0.1' already exists, so this version is already released \
+    (to continue after it, commit this version in the version files first)";
+
+fn conflicting_release() -> TestRepo {
+    let mut repo = TestRepo::new();
+    repo.add_commit("chore: init");
+    repo.create_tag("v1.0.0");
+    repo.git(&["checkout", "-qb", "other"]);
+    repo.add_commit("fix: other");
+    repo.create_tag("v1.0.1");
+    repo.git(&["checkout", "-q", "-"]);
+    repo.add_commit("fix: main");
+    repo
+}
+
+#[test]
+fn next_reports_existing_release_tag() {
+    let repo = conflicting_release();
+    Command::new(TestRepo::bin_path())
+        .args(["version", "--next"])
+        .current_dir(repo.path())
+        .assert()
+        .code(1)
+        .stdout_eq("")
+        .stderr_eq(format!("error: {COLLISION}\n"));
+}
+
+#[test]
+fn json_warns_about_existing_release_tag() {
+    let repo = conflicting_release();
+    let output = Command::new(TestRepo::bin_path())
+        .args(["version", "--format", "json"])
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let doc: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    for field in ["next", "label"] {
+        assert_eq!(doc.get(field), Some(&serde_json::Value::Null));
+    }
+    assert_eq!(
+        doc["diagnostics"],
+        serde_json::json!([{
+            "code":"GITSTD-BUMP-PLAN", "severity":"warning", "message":COLLISION
+        }])
     );
+}
+
+#[test]
+fn next_refuses_empty_monorepo() {
+    let mut repo = TestRepo::new().with_config("monorepo = true\n");
+    repo.add_commit("fix: init");
+    repo.create_tag("v1.0.0");
+    Command::new(TestRepo::bin_path())
+        .args(["version", "--next"])
+        .current_dir(repo.path())
+        .assert()
+        .code(1)
+        .stdout_eq("")
+        .stderr_eq(
+            "error: monorepo = true but no packages found \
+            (configure [[packages]] or use a supported workspace layout)\n",
+        );
+}
+
+#[test]
+fn current_version_ignores_existing_release_tag() {
+    let repo = conflicting_release();
+    Command::new(TestRepo::bin_path())
+        .arg("version")
+        .current_dir(repo.path())
+        .assert()
+        .success()
+        .stdout_eq("1.0.0\n")
+        .stderr_eq("");
 }

@@ -1,4 +1,6 @@
 //! Release checks for version queries.
+#[path = "version_plan/calver.rs"]
+mod calver;
 mod version_plan;
 
 use std::{fs, path::Path};
@@ -121,13 +123,9 @@ fn root_tag() {
 
 #[test]
 fn calver_tag() {
-    let repo = repository("calver", false, None, "fix: one");
+    let repo = calver::collision();
     let dir = repo.path();
-    let next = stdout(dir, &["version", "--next"]);
-    let year: u32 = next.split('.').next().unwrap().parse().unwrap();
-    git(dir, &["tag", &format!("v{}.1.0", year + 1)]);
-    git(dir, &["tag", &format!("v{}", next.trim())]);
-    let message = TAG.replace("1.4.1", next.trim());
+    let message = TAG.replace("1.4.1", "2");
     stops(dir, &["--next"], &message);
     stops(dir, &["--label"], &message);
 }

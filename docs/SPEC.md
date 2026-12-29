@@ -1113,8 +1113,10 @@ compared with npm 11.17.0 and yarn 4.19.0:
   braces without a comma or in other braces, a class such as `[[:alpha:]]`, `..`
   after a wildcard, an exclusion with `\` or with `/.` at its end, or a pattern
   that is not valid. This also holds with `--dry-run` and `--stable`. List the
-  packages in `[[packages]]` then. The other commands do not use such an entry
-  and print no message.
+  packages in `[[packages]]` then. `version --next` and `version --label` stop
+  with exit code `1` and name the entry. With a version tag,
+  `version --format json` reports the same message as a warning. The other
+  commands ignore the entry without a message.
 - `git std tag` refuses the release commit with "unsafe release source path" if
   an entry that is not an exclusion has a `\` or the name `..`, such as
   `packages\*` or `x/../packages/*`, although the bump accepts this entry.
@@ -1191,10 +1193,12 @@ are not known. The name of a member is not known if this applies to the
 member. In both cases the bump stops with exit code `2` before it changes any
 file, and names the manifest. This also holds with `--dry-run`, `--stable` and
 `--package`, and for a member that has no new commit. Without `--stable`, the
-bump reads the manifests again after a `pre-bump` hook. The other commands do
-not name the manifest: they use the directory name of such a Deno member, and
-leave out such an npm member. So `git std changelog --package` and `git std tag`
-refuse the name of this npm member as unknown.
+bump reads the manifests again after a `pre-bump` hook. `version --next` and
+`version --label` also stop and name the manifest. With a version tag,
+`version --format json` names it in a warning. The other commands use the
+directory name of such a Deno member and leave out such an npm member. So
+`git std changelog --package` and `git std tag` refuse the name of this npm
+member as unknown.
 
 These manifests do not cause this stop:
 
@@ -1228,7 +1232,9 @@ releases write the same files, and each one gets its own tag and changelog
 section. A package can have the name of the root, because the tags of the root
 do not have its name.
 
-The other commands do not have these stops. For two packages with the same name,
+`version --next` and `version --label` also stop in both cases. With a version
+tag, `version --format json` reports a warning. The other commands do not have
+these stops. For two packages with the same name,
 `git std changelog --package` uses the first one. `git std tag` refuses a
 release commit that contains the same name twice, or in which two packages would
 get the same tag.
@@ -2551,6 +2557,9 @@ make the same checks alone and together. In the states of this table,
 they print the message of the bump on stderr, print nothing on stdout and exit
 with code `1`. The states apply with and without a version tag and with every
 scheme.
+In a shallow clone with incomplete history, the query reports
+`the history since <tag> is not complete` (`GITSTD-HISTORY-INCOMPLETE`) before
+checking the workspace configuration, while the bump checks it first.
 
 | State                                                                                                                                              | Checked                      | Code                                  |
 | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------------- |
@@ -2570,6 +2579,9 @@ Git, because they read the version files.
 Without a version tag, with semver and patch, the check of the version files
 of the project or the root is made also when the label is `none`, because the
 base version comes from these files.
+With no tag, a label of `none` and an invalid root version file, the query
+stops, but `git std bump --dry-run` prints `no bump-worthy commits found` and
+exits with code `0`.
 
 With `--format json` and a version tag, these states do not give an error
 document. The command exits with code `0`, `next` and `label` are `null`, and
