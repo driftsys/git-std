@@ -189,3 +189,22 @@ fn exact_version_json_error() {
         }])
     );
 }
+
+#[test]
+fn patch_options_precede_history() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(".git-std.toml"), "scheme = \"patch\"\n").unwrap();
+    let run = |value: &str| {
+        let output = Command::new(TestRepo::bin_path())
+            .current_dir(dir.path())
+            .env("LC_ALL", "C")
+            .args(["bump", "--dry-run", "--release-as", value])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+        String::from_utf8(output.stderr).unwrap()
+    };
+    assert_eq!(run("2.0.0"), format!("error: {EXACT}\n"));
+    assert!(run("patch").contains("not a git repository"));
+}
