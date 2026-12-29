@@ -1,3 +1,0 @@
-bin.name = "git-std"
-args = ["doctor", "--help"]
-status = "success"

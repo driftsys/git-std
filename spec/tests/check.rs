@@ -60,14 +60,8 @@ fn run_git(dir: &std::path::Path, args: &[&str]) {
     );
 }
 
-#[test]
-fn trycmd_lint() {
-    let root = workspace_root();
-    trycmd::TestCases::new()
-        .insert_var("[VERSION]", workspace_git_std_version(&root))
-        .expect("valid tool version substitution")
-        .case("tests/cmd/lint/*.toml");
-}
+#[path = "check/messages.rs"]
+mod messages;
 
 /// `lint --range` with a mix of valid and invalid commits reports both and exits 1.
 #[test]
