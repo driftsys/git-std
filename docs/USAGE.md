@@ -622,8 +622,10 @@ then check whether the tag of the next version already exists and stop if it
 does. Without a version tag, semver and patch also check the files when the
 label is `none`. In a bare repository with a version tag, only the regex and
 tag checks apply.
-Without a version tag in a bare repository, calver checks the `version_files`
-patterns if `.git-std.toml` is in the Git directory.
+Without a version tag in a bare repository, only the check of the
+`version_files` patterns applies, if `.git-std.toml` is in the Git directory.
+Calver then prints the version. Semver and patch stop with the message of
+Git, because they read the version files.
 
 With `--format json` and a version tag, the command exits with code `0` in
 these states, `next` and `label` are `null`, and `diagnostics` holds a warning.

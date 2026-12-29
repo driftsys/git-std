@@ -2562,8 +2562,10 @@ scheme.
 | The tag of the next version exists, for example on another branch (section 2.3 step 6)                                                             | When the label is not `none` | `GITSTD-BUMP-PLAN`                    |
 
 In a bare repository with a version tag, only the regex and tag checks apply.
-Without a version tag in a bare repository, calver checks the `version_files`
-patterns if `.git-std.toml` is in the Git directory.
+Without a version tag in a bare repository, only the check of the
+`version_files` patterns applies, if `.git-std.toml` is in the Git directory.
+Calver then prints the version. Semver and patch stop with the message of
+Git, because they read the version files.
 
 Without a version tag, with semver and patch, the check of the version files
 of the project or the root is made also when the label is `none`, because the
@@ -2583,7 +2585,7 @@ because the version files can decide which tag is the latest release.
   that cannot be read (`--skip-changelog`);
 - a stop for the state of the working tree or of the branch: changes that are
   not committed, a branch that is not the release branch, a bare repository
-  with a version tag;
+  with a version tag or with calver;
 - in monorepo mode, a stop that comes from the release of a package: a tag of
   a package that exists, a version file of a package that is not valid, a
   breaking change in a package with `scheme = "patch"`, two releases with the
