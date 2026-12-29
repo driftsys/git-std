@@ -36,6 +36,19 @@ pub(in crate::cli) fn latest_release(
     Ok(git::highest_version_tag(&tags, prefix))
 }
 
+/// Validate the files used for a project or root version before its first tag.
+pub(in crate::cli) fn check_base_files(
+    root: &Path,
+    config: &ProjectConfig,
+) -> Result<(), VersionFileFailure> {
+    check_readable(root, config, false)?;
+    if config.monorepo {
+        check_release_paths(root, config, &[], true)
+    } else {
+        check_project_paths(root, config)
+    }
+}
+
 /// Check that the bump can read the version files of the root and of all packages. A
 /// stable bump always writes, so also check that its files are valid before the plan,
 /// which can take the current version from them.
@@ -144,14 +157,17 @@ pub(super) fn check_project_paths(
 }
 
 /// The version of a project whose files all get the same version.
-pub(super) fn project_version(dir: &Path, config: &ProjectConfig) -> Option<semver::Version> {
+pub(in crate::cli) fn project_version(
+    dir: &Path,
+    config: &ProjectConfig,
+) -> Option<semver::Version> {
     let root = git::workdir(dir).ok()?;
     let custom = find_custom_version_files(&root, &config.version_files);
     highest(&root, &custom, &project_files(&root, config))
 }
 
 /// The version of the root in monorepo mode.
-pub(super) fn root_version(dir: &Path, config: &ProjectConfig) -> Option<semver::Version> {
+pub(in crate::cli) fn root_version(dir: &Path, config: &ProjectConfig) -> Option<semver::Version> {
     let root = git::workdir(dir).ok()?;
     let custom = find_custom_version_files(&root, &config.version_files);
     highest(&root, &custom, &written_packages(&root, config))

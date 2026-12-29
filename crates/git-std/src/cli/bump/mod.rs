@@ -8,6 +8,7 @@ pub(crate) mod monorepo;
 mod monorepo_options;
 mod monorepo_root;
 pub(crate) mod package_tags;
+mod patch;
 mod plan;
 mod push;
 mod release_section;
@@ -19,8 +20,11 @@ mod stable_config;
 mod version_facts;
 mod version_files;
 
-pub(in crate::cli) use current_version::{latest_release, written_packages};
-pub(in crate::cli) use plan::next_patch;
+pub(in crate::cli) use current_version::{
+    check_base_files, latest_release, project_version, root_version, written_packages,
+};
+pub(in crate::cli) use error::existing_tag_error;
+pub(in crate::cli) use patch::next_patch;
 
 use std::io::IsTerminal;
 

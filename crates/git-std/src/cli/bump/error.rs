@@ -41,20 +41,33 @@ pub(super) fn refuse_existing_tag<'a>(
     if opts.release_as.is_some() && (opts.no_tag || opts.no_commit) {
         return Ok(());
     }
-    let tags = git::collect_tags(dir).map_err(|error| git_failure(opts, error.to_string()))?;
+    match existing_tag_error(dir, names, opts.stable.is_some()) {
+        Ok(None) => Ok(()),
+        Ok(Some(message)) => Err(machine_or_human_error(opts, "GITSTD-BUMP-PLAN", message, 2)),
+        Err(error) => Err(git_failure(opts, error.to_string())),
+    }
+}
+
+/// Return the release error for the first planned tag that already exists.
+pub(in crate::cli) fn existing_tag_error<'a>(
+    dir: &Path,
+    names: impl IntoIterator<Item = &'a str>,
+    is_stable: bool,
+) -> Result<Option<String>, git::GitError> {
+    let tags = git::collect_tags(dir)?;
     for name in names {
         if tags.iter().any(|(_, tag)| tag == name) {
-            let advice = if opts.stable.is_some() {
+            let advice = if is_stable {
                 ""
             } else {
                 " (to continue after it, commit this version in the version files first)"
             };
             let message =
                 format!("tag '{name}' already exists, so this version is already released{advice}");
-            return Err(machine_or_human_error(opts, "GITSTD-BUMP-PLAN", message, 2));
+            return Ok(Some(message));
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 /// The content of the changelog in `path`, which is empty if the file does not
