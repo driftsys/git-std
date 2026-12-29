@@ -24,14 +24,16 @@ use crate::ui;
 pub struct VersionOptions {
     /// Print cargo-style describe string (distance + hash + dirty flag).
     pub describe: bool,
-    /// Compute and print the next version from conventional commits, or the
-    /// next patch version with `scheme = "patch"`.
+    /// Print the next version, as `git std bump` plans it: from the conventional
+    /// commits since the last tag, the next patch version with `scheme = "patch"`,
+    /// or from the date of today with `scheme = "calver"`.
     /// Stops with the message of `git std bump` in some states in which the bump
     /// stops: a fault of the configuration or of a version file, or a tag of
     /// this version that exists. The usage guide lists these states.
     /// In text mode, a tag is optional unless you add `--describe` or `--code`.
     pub next: bool,
-    /// Print the bump label (major/minor/patch/calver/none).
+    /// Print the bump label: major, minor or patch; calver with
+    /// `scheme = "calver"`; none if there is no release to make.
     /// Stops where `--next` stops.
     /// In text mode, a tag is optional unless you add `--describe` or `--code`.
     pub label: bool,

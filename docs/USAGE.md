@@ -578,18 +578,22 @@ Output goes to stdout. No `v` prefix.
 | Flag             | Description                                                           |
 | ---------------- | --------------------------------------------------------------------- |
 | `--describe`     | Cargo-style describe: `-dev.N` pre-release + `+hash[.dirty]` metadata |
-| `--next`         | Next version from conventional commits since the last tag             |
+| `--next`         | Next version, as `git std bump` plans it (see below per scheme)       |
 | `--label`        | Bump label (`major/minor/patch/calver/none`), accounting for pre-1.0  |
 | `--code`         | Integer version code                                                  |
 | `--format <fmt>` | Output format: `text` (default), `json`                               |
+
+With `scheme = "semver"`, `--next` comes from the conventional commits since
+the last tag, and `--label` is `none` if no commit gives a new version.
 
 With `scheme = "patch"`, `--next` is the next patch version and `--label` is
 `patch`, whatever the commits are. In monorepo mode, without a commit since the
 last root tag, `--next` is the current version and `--label` is `none`.
 
-With `scheme = "calver"`, the label is `calver`. In monorepo mode, without a
-commit since the last root tag, `--next` is the current version and `--label`
-is `none`.
+With `scheme = "calver"`, `--next` comes from the date of today and the latest
+version tag, not from the kind of the commits, and `--label` is `calver`. In
+monorepo mode, without a commit since the last root tag, `--next` is the
+current version and `--label` is `none`.
 
 If the history since the version tag is incomplete in a shallow clone,
 `--next`, `--label` and `--describe` stop with exit code `1` in text mode.
@@ -618,6 +622,8 @@ then check whether the tag of the next version already exists and stop if it
 does. Without a version tag, semver and patch also check the files when the
 label is `none`. In a bare repository with a version tag, only the regex and
 tag checks apply.
+Without a version tag in a bare repository, calver checks the `version_files`
+patterns if `.git-std.toml` is in the Git directory.
 
 With `--format json` and a version tag, the command exits with code `0` in
 these states, `next` and `label` are `null`, and `diagnostics` holds a warning.

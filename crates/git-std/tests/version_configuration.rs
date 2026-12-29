@@ -95,6 +95,30 @@ fn duplicate_names() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn unreadable_manifest_before_duplicate_names() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = project("semver", true, "names");
+    let package = repo.path().join("p/a");
+    fs::create_dir_all(&package).unwrap();
+    let manifest = package.join("Cargo.toml");
+    fs::write(&manifest, "[package]").unwrap();
+    fs::set_permissions(manifest, fs::Permissions::from_mode(0o000)).unwrap();
+
+    for (args, code) in [(["version", "--next"], 1), (["bump", "--dry-run"], 2)] {
+        let result = command(repo.path()).args(args).assert().code(code);
+        let error = String::from_utf8_lossy(&result.get_output().stderr);
+        assert!(
+            error.starts_with("error: cannot read p/a/Cargo.toml:"),
+            "{error}"
+        );
+        assert!(!error.contains("two packages have the name"), "{error}");
+    }
+}
+
 #[test]
 fn shared_tags() {
     agrees(

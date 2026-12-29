@@ -2496,13 +2496,13 @@ calver, it is the one of the newest tag of the repository.
 
 #### Flags
 
-| Flag             | Description                                                                                           |
-| ---------------- | ----------------------------------------------------------------------------------------------------- |
-| `--describe`     | Cargo-style describe: `-dev.N` pre-release + `+hash[.dirty]` metadata                                 |
-| `--next`         | Next version computed from conventional commits since the last tag (with the patch scheme, see below) |
-| `--label`        | Bump label (`major`/`minor`/`patch`/`calver`/`none`) accounting for pre-1.0                           |
-| `--code`         | Integer version code (see §2.8.1)                                                                     |
-| `--format <fmt>` | `text` (default) or `json`                                                                            |
+| Flag             | Description                                                                                                                                                             |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--describe`     | Cargo-style describe: `-dev.N` pre-release + `+hash[.dirty]` metadata                                                                                                   |
+| `--next`         | Next version, as `git std bump` plans it: from the conventional commits since the last tag (semver), the next patch version (patch), or from the date of today (calver) |
+| `--label`        | Bump label: `major`, `minor` or `patch`, accounting for pre-1.0; `calver` with calver; `none` if there is no release to make                                            |
+| `--code`         | Integer version code (see §2.8.1)                                                                                                                                       |
+| `--format <fmt>` | `text` (default) or `json`                                                                                                                                              |
 
 **Exit codes:** `0` = success, `1` = error, `2` = usage error, or an error with
 `--format json`.
@@ -2562,6 +2562,8 @@ scheme.
 | The tag of the next version exists, for example on another branch (section 2.3 step 6)                                                             | When the label is not `none` | `GITSTD-BUMP-PLAN`                    |
 
 In a bare repository with a version tag, only the regex and tag checks apply.
+Without a version tag in a bare repository, calver checks the `version_files`
+patterns if `.git-std.toml` is in the Git directory.
 
 Without a version tag, with semver and patch, the check of the version files
 of the project or the root is made also when the label is `none`, because the
@@ -2580,7 +2582,8 @@ because the version files can decide which tag is the latest release.
   a breaking change with `scheme = "patch"` (`--force`), and a `CHANGELOG.md`
   that cannot be read (`--skip-changelog`);
 - a stop for the state of the working tree or of the branch: changes that are
-  not committed, a branch that is not the release branch, a bare repository;
+  not committed, a branch that is not the release branch, a bare repository
+  with a version tag;
 - in monorepo mode, a stop that comes from the release of a package: a tag of
   a package that exists, a version file of a package that is not valid, a
   breaking change in a package with `scheme = "patch"`, two releases with the
@@ -2616,9 +2619,12 @@ not repeat this stop, because the version is the one that `git std bump
 --force` releases. In monorepo mode, without a commit since the last root tag,
 `--next` is the current version and the label is `none`.
 
-With `scheme = "calver"`, the label is `calver`. In monorepo mode, without a
-commit since the last root tag, `--next` is the current version and `--label`
-is `none`.
+With `scheme = "calver"`, `--next` does not depend on the kind of the commits.
+It is computed from the date of today and from the latest version tag: the
+first version of the current period, or the version with the next counter if
+the latest tag is in the current period. The label is `calver`. In monorepo
+mode, without a commit since the last root tag, `--next` is the current
+version and `--label` is `none`.
 
 #### `--format json` schema
 
