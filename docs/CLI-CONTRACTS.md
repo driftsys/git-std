@@ -69,8 +69,10 @@ stdout and the exit code do not change. `doctor` reports it with
 `GITSTD-DOCTOR-CHECK-FAILED`.
 
 A `version_files` entry whose `regex` does not compile or has no capture group
-is reported with the same codes by `bump`, `version` (except with calver) and
-`tag`.
+is reported with the same codes by `bump`, `version` with semver or patch, and
+`tag`. With calver and a version tag, `version --format json` reports the
+entry as a `GITSTD-IO-READ` warning when it plans the next version. The exit
+code is `0` and `next` and `label` are `null`.
 
 JSON failures contain an `exit_code` matching the process exit status and a
 `diagnostics` array with stable `code`, `severity`, and `message` fields.

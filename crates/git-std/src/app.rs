@@ -344,7 +344,9 @@ pub enum Command {
         describe: bool,
         /// Compute and print the next version from conventional commits, or the
         /// next patch version with `scheme = "patch"`.
-        /// Stops where `git std bump` cannot make this release.
+        /// Stops with the message of `git std bump` in some states in which the bump
+        /// stops: a fault of the configuration or of a version file, or a tag of
+        /// this version that exists. The usage guide lists these states.
         /// In text mode, a tag is optional unless you add `--describe` or `--code`.
         #[arg(long)]
         next: bool,

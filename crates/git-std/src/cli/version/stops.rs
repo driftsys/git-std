@@ -4,17 +4,57 @@ use std::path::Path;
 
 use super::{VersionOptions, print_error, print_json, print_text};
 use crate::app::OutputFormat;
-use crate::cli::bump::{check_base_files, check_readable, existing_tag_error};
-use crate::config::ProjectConfig;
+use crate::cli::bump::{
+    check_base_files, check_readable, check_workspace, existing_tag_error, require_packages,
+};
+use crate::config::{ProjectConfig, Scheme, check_version_file_patterns};
 use crate::contract::{Diagnostic, Severity};
 use crate::{git, ui};
 
-fn warning(code: &'static str, message: String) -> Diagnostic {
-    Diagnostic {
-        code,
-        severity: Severity::Warning,
-        message,
+/// A reason the bump cannot plan the requested version.
+pub(super) struct Stop {
+    pub(super) code: &'static str,
+    pub(super) message: String,
+}
+
+impl Stop {
+    fn read(message: String) -> Self {
+        Self {
+            code: "GITSTD-IO-READ",
+            message,
+        }
     }
+
+    fn plan(message: impl Into<String>) -> Self {
+        Self {
+            code: "GITSTD-BUMP-PLAN",
+            message: message.into(),
+        }
+    }
+
+    fn into_warning(self) -> Diagnostic {
+        Diagnostic {
+            code: self.code,
+            severity: Severity::Warning,
+            message: self.message,
+        }
+    }
+}
+
+/// Check the configuration even when no commit calls for a release.
+pub(super) fn check_configuration(root: Option<&Path>, config: &ProjectConfig) -> Result<(), Stop> {
+    // Semver and patch already checked the patterns before tag lookup.
+    if config.scheme == Scheme::Calver {
+        check_version_file_patterns(config).map_err(Stop::read)?;
+    }
+    if let Some(root) = root {
+        check_readable(root, config, false).map_err(|failure| Stop::read(failure.message(root)))?;
+        check_workspace(root, config).map_err(Stop::plan)?;
+        if config.monorepo {
+            require_packages(root, config).map_err(Stop::plan)?;
+        }
+    }
+    Ok(())
 }
 
 /// Check the files still to validate, then the proposed tag.
@@ -23,7 +63,7 @@ pub(super) fn release(
     root: Option<&Path>,
     config: &ProjectConfig,
     version: &str,
-) -> Result<Option<Diagnostic>, git::GitError> {
+) -> Result<Option<Stop>, git::GitError> {
     if let Some(root) = root
         && let Err(failure) = check_base_files(root, config)
     {
@@ -32,15 +72,17 @@ pub(super) fn release(
         } else {
             "GITSTD-IO-WRITE"
         };
-        return Ok(Some(warning(code, failure.message(root))));
+        return Ok(Some(Stop {
+            code,
+            message: failure.message(root),
+        }));
     }
     let tag = format!("{}{version}", config.versioning.tag_prefix);
-    Ok(existing_tag_error(dir, [tag.as_str()], false)?
-        .map(|message| warning("GITSTD-BUMP-PLAN", message)))
+    Ok(existing_tag_error(dir, [tag.as_str()], false)?.map(Stop::plan))
 }
 
 /// Keep current fields available when a release check stops the plan.
-pub(super) fn tagged(
+pub(super) fn plan_and_print_tagged_version(
     dir: &Path,
     config: &ProjectConfig,
     opts: &VersionOptions,
@@ -54,10 +96,8 @@ pub(super) fn tagged(
     let mut stop = None;
     if opts.next || opts.label || opts.format == OutputFormat::Json {
         let root = git::workdir(dir).ok();
-        if let Some(root) = root.as_deref()
-            && let Err(failure) = check_readable(root, config, false)
-        {
-            stop = Some(warning("GITSTD-IO-READ", failure.message(root)));
+        if let Err(failure) = check_configuration(root.as_deref(), config) {
+            stop = Some(failure);
         } else {
             let (proposed, level) = match plan() {
                 Ok(pair) => pair,
@@ -94,7 +134,14 @@ pub(super) fn tagged(
     match opts.format {
         OutputFormat::Text => print_text(opts, version, describe, next, label, code),
         OutputFormat::Json => {
-            print_json(version, describe, next, label, code, stop);
+            print_json(
+                version,
+                describe,
+                next,
+                label,
+                code,
+                stop.map(Stop::into_warning),
+            );
             0
         }
     }

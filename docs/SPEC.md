@@ -995,10 +995,11 @@ Rules:
   is not released or without `monorepo = true`, and if no file matches the
   `path`. It stops with exit code `2` and `GITSTD-IO-READ`, and names the entry,
   its package and the cause. The version files can decide which release is the
-  latest one (section 2.3), so `version` makes the same check. With calver, they
-  do not, and `version` does not check the entries. In the text format, its exit
-  code is `1`. `tag` refuses the commit. The other commands do not check the
-  entries.
+  latest one (section 2.3), so with semver and patch, `version` checks the
+  entries before it looks for a tag. With calver, `version` checks them only
+  when it plans the next version (section 2.10). In text mode, a failed check
+  gives exit code `1`. `tag` refuses the commit. The other commands do not
+  check the entries.
 - If a literal file doesn't exist, warn and skip (not an
   error).
 - If the regex doesn't match, warn and skip.
@@ -2544,29 +2545,46 @@ missing. The other stops are in the next subsection.
 #### Stops of `--next` and `--label`
 
 `--next` and `--label` give the release that `git std bump` without options
-plans for the project, or for the root in monorepo mode. In the states of this
-table, `git std bump` stops, and `--next` and `--label` stop too. In text mode,
+plans for the project, or for the root in monorepo mode. The two options
+make the same checks alone and together. In the states of this table,
+`git std bump` stops, and `--next` and `--label` stop too. In text mode,
 they print the message of the bump on stderr, print nothing on stdout and exit
-with code `1`. The table applies to all schemes with a version tag. Without a
-version tag, the exceptions below apply.
+with code `1`. The states apply with and without a version tag and with every
+scheme.
 
 | State                                                                                                                                              | Checked                      | Code                                  |
 | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------------- |
+| A `regex` of a `version_files` entry is not valid                                                                                                  | Always                       | `GITSTD-IO-READ`                      |
 | A version file of the root or of a package cannot be read, or a manifest that gives the packages is not valid                                      | Always                       | `GITSTD-IO-READ`                      |
+| `monorepo = true` and no package is found                                                                                                          | Always                       | `GITSTD-BUMP-PLAN`                    |
+| Two packages have the same name or the same tags                                                                                                   | Always                       | `GITSTD-BUMP-PLAN`                    |
 | A version file that the bump writes for the project or the root is not valid, is a symbolic link or is behind one, or has another case than in Git | When the label is not `none` | `GITSTD-IO-WRITE` or `GITSTD-IO-READ` |
 | The tag of the next version exists, for example on another branch (section 2.3 step 6)                                                             | When the label is not `none` | `GITSTD-BUMP-PLAN`                    |
+
+In a bare repository with a version tag, only the regex and tag checks apply.
 
 Without a version tag, with semver and patch, the check of the version files
 of the project or the root is made also when the label is `none`, because the
 base version comes from these files.
 
-Without a version tag, with calver, only `--next` checks the files. It checks
-the files of the project or the root after it computes the version.
-
 With `--format json` and a version tag, these states do not give an error
 document. The command exits with code `0`, `next` and `label` are `null`, and
 `diagnostics` holds one warning with the code of the table and the message of
-the bump.
+the bump. One exception: with semver and patch, a `regex` that is not valid
+stops every query, and JSON output is an error document with exit code `2`,
+because the version files can decide which tag is the latest release.
+
+`--next` and `--label` do not repeat these stops of `git std bump`:
+
+- a stop that an option of the bump removes without a change of the version:
+  a breaking change with `scheme = "patch"` (`--force`), and a `CHANGELOG.md`
+  that cannot be read (`--skip-changelog`);
+- a stop for the state of the working tree or of the branch: changes that are
+  not committed, a branch that is not the release branch, a bare repository;
+- in monorepo mode, a stop that comes from the release of a package: a tag of
+  a package that exists, a version file of a package that is not valid, a
+  breaking change in a package with `scheme = "patch"`, two releases with the
+  same tag, a release tag with the name of a directory.
 
 #### `--describe` format
 
@@ -2592,10 +2610,11 @@ With `scheme = "semver"`, when no bump-worthy commits exist, the label is
 `none`.
 
 With `scheme = "patch"`, `--next` is the next patch version and the label is
-`patch`, also without a commit and also with a breaking change: this is the
-version that `git std bump` plans (for a breaking change, with `--force`). In
-monorepo mode, without a commit since the last root tag, `--next` is the current
-version and the label is `none`.
+`patch`, also without a commit and also with a breaking change. With a
+breaking change, `git std bump` stops unless `--force` is given; `--next` does
+not repeat this stop, because the version is the one that `git std bump
+--force` releases. In monorepo mode, without a commit since the last root tag,
+`--next` is the current version and the label is `none`.
 
 With `scheme = "calver"`, the label is `calver`. In monorepo mode, without a
 commit since the last root tag, `--next` is the current version and `--label`

@@ -2,9 +2,7 @@
 
 use super::{VersionOptions, print_error, print_text};
 use crate::app::OutputFormat;
-use crate::cli::bump::{
-    check_base_files, check_readable, next_patch, project_version, root_version,
-};
+use crate::cli::bump::{check_base_files, next_patch, project_version, root_version};
 use crate::cli::incomplete_history::HINT;
 use crate::config::{ProjectConfig, Scheme};
 use crate::git;
@@ -38,20 +36,25 @@ pub(super) fn without_tag(
         Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string()),
     };
 
+    let root = match git::workdir(dir) {
+        Ok(root) => Some(root),
+        Err(_) if config.scheme == Scheme::Calver => None,
+        Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string()),
+    };
+    if let Err(stop) = super::stops::check_configuration(root.as_deref(), config) {
+        return print_error(opts, stop.code, stop.message);
+    }
+
     let (version, label) = if config.scheme == Scheme::Calver {
         match calver(config, None) {
             Ok(version) => (version, "calver".to_string()),
             Err(e) => return print_error(opts, "GITSTD-INVALID-ARGUMENT", e),
         }
     } else {
-        let workdir = match git::workdir(dir) {
-            Ok(root) => root,
-            Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string()),
-        };
-        if let Err(failure) = check_readable(&workdir, config, false)
-            .and_then(|()| check_base_files(&workdir, config))
+        if let Some(workdir) = root.as_deref()
+            && let Err(failure) = check_base_files(workdir, config)
         {
-            return print_error(opts, "GITSTD-IO-READ", failure.message(&workdir));
+            return print_error(opts, "GITSTD-IO-READ", failure.message(workdir));
         }
         let base = base_version(dir, config);
         match from_commits(dir, config, &base, &head, None) {
@@ -60,10 +63,9 @@ pub(super) fn without_tag(
         }
     };
     if label != "none" {
-        let root = (config.scheme == Scheme::Calver && opts.next)
-            .then(|| git::workdir(dir).ok())
-            .flatten();
-        match super::stops::release(dir, root.as_deref(), config, &version) {
+        // Semver and patch validated the base files before computing the version.
+        let unchecked = root.as_deref().filter(|_| config.scheme == Scheme::Calver);
+        match super::stops::release(dir, unchecked, config, &version) {
             Ok(Some(stop)) => return print_error(opts, stop.code, stop.message),
             Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string()),
             Ok(None) => {}

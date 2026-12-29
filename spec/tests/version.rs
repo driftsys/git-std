@@ -150,3 +150,19 @@ fn version_describe_at_tag() {
         "describe output at exact tag should not contain 'dev', got: {stdout}"
     );
 }
+
+#[test]
+fn limited_help() {
+    let output = Command::new(TestRepo::bin_path())
+        .args(["version", "--help"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let help = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        help.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .contains("in some states in which the bump stops")
+    );
+}

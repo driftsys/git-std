@@ -607,20 +607,26 @@ JSON output still require a version tag.
 Without a version tag, `--next` and `--label` fail in a shallow clone whose
 history is not complete, and without a commit.
 
-`--next` and `--label` stop with exit code `1` and the message of
-`git std bump` where the bump cannot make the release of the project (the
-root in a monorepo). They stop if a version file cannot be read or a
-manifest that gives the packages is not valid. When there is a release to
+`--next` and `--label` make the same checks alone and together. In text mode,
+they stop with exit code `1` and the message of `git std bump` if a
+`version_files` regex is not valid, a version file cannot be read, a manifest
+that gives the packages is not valid, `monorepo = true` without a package, or
+two packages have the same name or the same tags. When there is a release to
 make, they also stop if a version file of the project or root is not valid,
 is a symbolic link or is behind one, or has another case than in Git. They
 then check whether the tag of the next version already exists and stop if it
-does. With `--format json` and a version tag, the command exits with code
-`0` in these states, `next` and `label` are `null`, and `diagnostics` holds a
-warning.
+does. Without a version tag, semver and patch also check the files when the
+label is `none`. In a bare repository with a version tag, only the regex and
+tag checks apply.
 
-Without a version tag, semver and patch also check the files when the label
-is `none`. With calver and no tag, only `--next` checks the files of the
-project or the root.
+With `--format json` and a version tag, the command exits with code `0` in
+these states, `next` and `label` are `null`, and `diagnostics` holds a warning.
+With semver and patch, an invalid regex stops every query and JSON output is
+an error document with exit code `2`.
+
+A breaking change with `scheme = "patch"` does not stop `--next` or `--label`.
+The version is the one that `git std bump --force` releases. A stop that
+comes from the release of a package in a monorepo is not repeated.
 
 **Exit codes:** `0` = success, `1` = error, `2` = usage error, or an error with
 `--format json`.
