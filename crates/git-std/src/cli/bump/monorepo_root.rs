@@ -20,15 +20,12 @@ pub(super) struct RootPlan {
     pub(super) raw_commits: Vec<(String, String)>,
 }
 
-/// Compute the new root version with the scheme of the configuration.
-///
-/// Returns `None` if no commit since the last root tag gives a new version, or
-/// the exit code of a reported error.
-pub(super) fn plan_root(
+/// Resolve the root release once for the history check and the plan.
+pub(super) fn root_release(
     config: &ProjectConfig,
     opts: &BumpOptions,
     dir: &Path,
-) -> Result<Option<RootPlan>, i32> {
+) -> Result<Option<(String, String)>, i32> {
     let tag_prefix = &config.versioning.tag_prefix;
     let is_calver = config.scheme == Scheme::Calver;
     let latest = if is_calver {
@@ -38,9 +35,24 @@ pub(super) fn plan_root(
             .map_err(|error| git_error(opts, error))?
             .map(|(oid, version)| (oid, version.to_string()))
     };
+    Ok(latest)
+}
+
+/// Compute the new root version with the scheme of the configuration.
+///
+/// Returns `None` if no commit since the last root tag gives a new version, or
+/// the exit code of a reported error.
+pub(super) fn plan_root(
+    config: &ProjectConfig,
+    opts: &BumpOptions,
+    dir: &Path,
+    head_oid: &str,
+    latest: Option<(String, String)>,
+) -> Result<Option<RootPlan>, i32> {
+    let tag_prefix = &config.versioning.tag_prefix;
+    let is_calver = config.scheme == Scheme::Calver;
     let (tag_oid, prev_version) = latest.unzip();
-    let head_oid = git::head_oid(dir).map_err(|error| git_error(opts, error))?;
-    let raw_commits = git::walk_commits(dir, &head_oid, tag_oid.as_deref())
+    let raw_commits = git::walk_commits(dir, head_oid, tag_oid.as_deref())
         .map_err(|error| git_error(opts, error))?;
 
     let current_version = if is_calver {

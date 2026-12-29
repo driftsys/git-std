@@ -407,7 +407,7 @@ changelog, commit, and tag.
    in the history of `HEAD`. So a stable branch continues its own versions. A tag
    outside the history counts only if its version is not higher than the version
    in the version files of step 7, for example after a squash merge of a tagged
-   release branch or in a shallow clone. If no tag counts and the version files
+   release branch. If no tag counts and the version files
    contain no version or `0.0.0`, the highest tag of the repository is used. With
    calver, the newest tag of the repository is used.
 
@@ -565,6 +565,37 @@ changelog, commit, and tag.
     change no file, for example with `--skip-changelog` in a repository without
     a version file. Its commit is then empty.
 12. Create annotated tag: `<tag_prefix><version>`.
+
+**Shallow clone:** the bump reads the commits since the release tag, or all
+commits without a tag.
+A boundary commit is a commit whose parents the shallow clone hides; a root
+commit is not one. Without a tag, the history of `HEAD` must have no
+boundary commit. With a tag, all of these must hold in the clone:
+
+- the tag commit is in the history of `HEAD`, or that history has no
+  boundary commit;
+- each parent of a boundary commit of the range is in the history of the
+  tag and in the history of `HEAD`;
+- no parent of a boundary commit in the history of the tag is in the range;
+- each commit of the range descends from each boundary commit in the history
+  of the tag that has a parent outside that history;
+- the range of a package has no boundary commit.
+
+Having a parent object in the clone alone does not suffice.
+
+If the range is incomplete, the bump stops with exit code `1` and
+`GITSTD-HISTORY-INCOMPLETE` before any change, also with `--dry-run`.
+In a monorepo, the bump checks the root and every selected package.
+It must read each package's commits to know whether it has a release.
+
+The bump can stop although the clone has all commits since the tag: when the
+tag was fetched alone and the clone does not connect it to `HEAD`; when a
+merged branch starts before the tag and the clone hides the history of the
+tag below that point; for a package, when a boundary commit is in its range.
+A linear history that is cut at or below the tag commit is accepted.
+Fetch more history to include the missing parents.
+The bump cannot find a tag that the clone lacks when the
+commits are complete: fetch the tags.
 
 **Flags:**
 
@@ -1575,6 +1606,18 @@ commit footer parsing is unchanged.
 Generate or update the changelog from git commit history
 using `standard-changelog`.
 
+In a shallow clone, `git std changelog` stops with exit code `1` before
+printing or writing if the requested history is incomplete. `--package`
+checks the range since the package tag. `--range` with `--write` also checks
+unreleased commits when it rebuilds a generated "Unreleased" section.
+The check is the one of section 2.3, with the history of all tags in place
+of the history of the release tag, and without the test that the release tag
+is in the history of `HEAD`. `--range A..B` tests the commits of `B`. It can
+fail although all commits of the
+range are present, in the states that section 2.3 names. `--full` needs that
+the history of `HEAD` and of each tag that gets a section has no boundary
+commit.
+
 **Behaviour:**
 
 1. Read section mapping from `.git-std.toml`
@@ -2466,6 +2509,13 @@ calver, it is the one of the newest tag of the repository.
 Multiple flags may be combined. With `--format json` all fields are always
 included regardless of which other flags are set.
 
+If the history since the version tag is incomplete in a shallow clone,
+`--next`, `--label` and `--describe` stop with exit code `1` in text mode.
+JSON output gives `null` for all three fields and includes the
+`GITSTD-HISTORY-INCOMPLETE` warning.
+The check is the one of section 2.3. It can fail although all commits since
+the tag are present, in the states that section 2.3 names.
+
 #### Without a version tag
 
 On a branch with commits, use `--next`, `--label` or both in text mode.
@@ -2487,14 +2537,16 @@ the root version counts. Semver considers all commits in the history of
 
 In four states, `--next` and `--label` stop with exit code `1` and print
 nothing on stdout. Without a commit, the message is `no version tag found
-for this branch` (`no version tag found` with calver). In a shallow clone,
-the message is the same, with a hint to fetch the history and the tags,
-because both can be missing. With semver and patch, if `git std bump` cannot
+for this branch` (`no version tag found` with calver). In a shallow clone
+whose history is not complete, the message is the same, with a hint
+to fetch the history and the tags, because both can be missing.
+With semver and patch, if `git std bump` cannot
 read a version file of the project or of the root, or the file is not valid,
 the message is the one of the bump. If the tag of the next version already
 exists, for example on another branch, the message is the one of the bump
 (section 2.3 step 6); this check is not made when the label is `none`.
-With a version tag, these checks are not made.
+With a version tag, the command skips the version file check and the check
+for an existing tag of the next version.
 
 #### `--describe` format
 
@@ -2990,6 +3042,18 @@ lint:commits:
 - name: Validate commits
   if: github.event_name == 'pull_request'
   run: git std lint --range ${{ github.event.pull_request.base.sha }}..${{ github.sha }}
+```
+
+```yaml
+# GitHub Actions: version, bump and changelog need the history and the tags
+- uses: actions/checkout@v7
+  with:
+    fetch-depth: 0
+```
+
+```yaml
+# GitLab CI
+variables: { GIT_DEPTH: "0" }
 ```
 
 **JSON output for scripting:**

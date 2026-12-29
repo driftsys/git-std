@@ -97,8 +97,8 @@ pub fn tags_in_history(dir: &Path) -> Result<HashSet<String>, GitError> {
 /// Remove the semver tags with `prefix` that are not releases of this branch.
 ///
 /// A tag outside `history` counts only if `version_in_files` is not lower than
-/// its version: a squash merge can bring a release to the branch without its tag,
-/// and a shallow clone has only a part of the history. If no tag counts and the
+/// its version: a squash merge can bring a release to the branch without its tag.
+/// If no tag counts and the
 /// files have no version or 0.0.0, all tags stay.
 pub fn retain_releases(
     tags: &mut Vec<(String, String)>,

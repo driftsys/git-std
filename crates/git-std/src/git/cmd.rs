@@ -50,14 +50,40 @@ pub fn git_with_input(dir: &Path, args: &[&str], input: &str) -> Result<String, 
     Ok(text)
 }
 
-fn stdout(output: Output) -> Result<String, GitError> {
+/// Read raw commit objects while feeding IDs so neither pipe can fill and block Git.
+pub(super) fn git_batch(dir: &Path, ids: &str) -> Result<Vec<u8>, GitError> {
+    let mut child = Command::new("git")
+        .current_dir(dir)
+        .args(["cat-file", "--batch"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(not_run)?;
+    let mut stdin = child.stdin.take().expect("standard input is a pipe");
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(move || stdin.write_all(ids.as_bytes()));
+        let bytes = checked_stdout(child.wait_with_output().map_err(not_run)?)?;
+        writer
+            .join()
+            .expect("batch writer panicked")
+            .map_err(not_run)?;
+        Ok(bytes)
+    })
+}
+
+fn checked_stdout(output: Output) -> Result<Vec<u8>, GitError> {
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(GitError {
             message: stderr.trim().to_string(),
         });
     }
-    Ok(String::from_utf8_lossy(&output.stdout)
+    Ok(output.stdout)
+}
+
+fn stdout(output: Output) -> Result<String, GitError> {
+    Ok(String::from_utf8_lossy(&checked_stdout(output)?)
         .trim_end_matches(['\r', '\n'])
         .to_string())
 }

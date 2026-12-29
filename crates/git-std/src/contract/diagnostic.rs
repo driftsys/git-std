@@ -66,6 +66,11 @@ pub const DIAGNOSTIC_DEFINITIONS: &[DiagnosticDefinition] = &[
         explanation: "The requested bump violates the configured version policy.",
     },
     DiagnosticDefinition {
+        code: "GITSTD-HISTORY-INCOMPLETE",
+        class: "precondition",
+        explanation: "The shallow clone lacks history required for this command.",
+    },
+    DiagnosticDefinition {
         code: "GITSTD-BUMP-DIRTY",
         class: "precondition",
         explanation: "A mutating bump requires a clean working tree and index.",

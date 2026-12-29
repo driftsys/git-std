@@ -3,6 +3,7 @@ mod contract;
 mod current_version;
 pub(crate) mod detect;
 mod error;
+mod history;
 mod lifecycle;
 pub(crate) mod monorepo;
 mod monorepo_options;

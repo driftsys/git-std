@@ -35,6 +35,11 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
         }
     };
 
+    if let Err(code) =
+        super::history::check_project(dir, opts, config, "HEAD", current_version.as_ref())
+    {
+        return code;
+    }
     let cur_ver = current_version
         .as_ref()
         .map(|(_, v)| v.clone())

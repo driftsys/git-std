@@ -89,6 +89,11 @@ pub(super) fn run_calver(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
         }
     };
 
+    if let Err(code) =
+        super::history::check_project(dir, opts, config, &head_oid, current_tag.as_ref())
+    {
+        return code;
+    }
     let tag_oid = current_tag.as_ref().map(|(oid, _)| oid.as_str());
     let raw_commits = match git::walk_commits(dir, &head_oid, tag_oid) {
         Ok(c) => c,
@@ -163,6 +168,11 @@ pub(super) fn run_semver(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
         }
     };
 
+    if let Err(code) =
+        super::history::check_project(dir, opts, config, &head_oid, current_version.as_ref())
+    {
+        return code;
+    }
     let tag_oid = current_version.as_ref().map(|(oid, _)| oid.as_str());
     let raw_commits = match git::walk_commits(dir, &head_oid, tag_oid) {
         Ok(c) => c,

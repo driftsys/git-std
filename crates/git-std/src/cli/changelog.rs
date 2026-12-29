@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use standard_changelog::{ChangelogConfig, RepoHost};
 
 use crate::config::ProjectConfig;
-use crate::git;
+use crate::git::{self, shallow::Shallow};
 use crate::ui;
 
 /// Options for the changelog subcommand.
@@ -83,6 +83,34 @@ pub fn run(
     }
 }
 
+/// Report a cut range before rendering or writing any section.
+fn has_complete_history(
+    history: &Shallow,
+    dir: &Path,
+    tip: &str,
+    excluded: &[&str],
+    tag: impl FnOnce() -> Option<String>,
+) -> bool {
+    report_history(history.is_complete(dir, tip, excluded, false, None), tag)
+}
+
+fn report_history(
+    result: Result<bool, git::GitError>,
+    tag: impl FnOnce() -> Option<String>,
+) -> bool {
+    use crate::cli::incomplete_history::{HINT, message};
+
+    match result {
+        Ok(true) => return true,
+        Ok(false) => {
+            ui::error(&message(tag().as_deref()));
+            ui::hint(HINT);
+        }
+        Err(error) => ui::error(&error.to_string()),
+    }
+    false
+}
+
 /// Full regeneration: render all releases from git history.
 fn run_full(
     dir: &std::path::Path,
@@ -90,7 +118,20 @@ fn run_full(
     host: &RepoHost,
     opts: &ChangelogOptions,
 ) -> i32 {
-    let releases = match build_releases(dir, config, &opts.tag_prefix) {
+    let tags = match releases::release_tags(dir, &opts.tag_prefix) {
+        Ok(tags) => tags,
+        Err(error) => {
+            ui::error(&error.to_string());
+            return 1;
+        }
+    };
+    let ids: Vec<_> = tags.iter().map(|(id, _)| id.as_str()).collect();
+    let complete =
+        Shallow::read(dir).and_then(|history| history.is_full_history_complete(dir, &ids));
+    if !report_history(complete, || None) {
+        return 1;
+    }
+    let releases = match build_releases(dir, config, &tags, &ids) {
         Ok(r) => r,
         Err(e) => {
             ui::error(&e.to_string());
@@ -114,6 +155,13 @@ fn run_incremental(
     host: &RepoHost,
     opts: &ChangelogOptions,
 ) -> i32 {
+    if !report_history(
+        Shallow::read(dir)
+            .and_then(|history| history.is_complete(dir, "HEAD", &["--tags"], false, None)),
+        || None,
+    ) {
+        return 1;
+    }
     let release = match build_unreleased(dir, config, &opts.tag_prefix, &HashSet::new()) {
         Ok(Some(r)) => r,
         Ok(None) => {
