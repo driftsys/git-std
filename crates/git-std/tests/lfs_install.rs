@@ -115,6 +115,7 @@ mod unix {
             .mode();
         assert_ne!(mode & 0o111, 0, "managed shim must be executable");
     }
+
     #[test]
     fn explicit_install_requires_git_lfs_before_editing_hooks() {
         let repo = tempfile::tempdir().expect("repository");

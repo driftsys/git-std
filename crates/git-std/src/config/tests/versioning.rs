@@ -48,6 +48,7 @@ fn scheme_unknown_is_refused() {
     let problems = strict("scheme = \"unknown\"\n").unwrap_err();
     assert!(problems.starts_with("scheme must be "), "{problems}");
 }
+
 #[test]
 fn calver_format_default() {
     let config = parse_config(r#"types = ["feat"]"#);
@@ -153,6 +154,7 @@ fn version_files_missing_path_refused() {
     let problems = strict(content).unwrap_err();
     assert_eq!(problems, "version_files[1].path is required");
 }
+
 #[test]
 fn scheme_semver_explicit() {
     let config = parse_config("scheme = \"semver\"\n");

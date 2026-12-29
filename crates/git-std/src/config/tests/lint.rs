@@ -104,6 +104,7 @@ fn to_lint_config_strict_from_config() {
     assert_eq!(lint.scopes, Some(vec!["auth".into(), "release".into()]));
     assert!(lint.require_scope);
 }
+
 #[test]
 fn release_scope_always_allowed_with_explicit_list() {
     let dir = tempfile::tempdir().unwrap();

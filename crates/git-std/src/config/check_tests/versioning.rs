@@ -65,6 +65,7 @@ fn the_scheme_key_is_special_only_in_versioning() {
         "{found:?}"
     );
 }
+
 #[test]
 fn the_calver_format_is_checked_only_with_the_scheme_calver_at_the_root() {
     let versioning = "[versioning]\ncalver_format = \"YYYY.INVALID\"\n";

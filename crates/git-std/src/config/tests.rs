@@ -20,6 +20,7 @@ fn strict(content: &str) -> Result<ProjectConfig, String> {
 fn load(dir: &std::path::Path) -> Result<ProjectConfig, String> {
     super::load::load(dir, UnknownKeys::Stop).map(|loaded| loaded.config)
 }
+
 #[test]
 fn unknown_key_is_refused_or_reported() {
     let content = "strict = true\ntag_prefx = \"rel-\"\n";
@@ -84,6 +85,7 @@ fn load_names_the_file() {
         "invalid .git-std.toml: strict must be a boolean, found an integer"
     );
 }
+
 #[test]
 fn changelog_hidden_types() {
     let config = parse_config(
@@ -124,6 +126,7 @@ fn malformed_toml_is_an_error() {
     let error = strict("{{invalid toml content!!");
     assert!(error.is_err());
 }
+
 #[test]
 fn the_line_ends_of_a_changelog_title_are_normalized() {
     let config = parse_config("[changelog]\r\ntitle = \"\"\"\r\nA\r\n\r\nB\r\n\"\"\"\r\n");

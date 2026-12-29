@@ -184,6 +184,7 @@ fn an_unknown_key_is_named_by_its_path_with_the_version() {
         format!("unknown key tag_prefx (git-std {version} does not use it)")
     );
 }
+
 #[test]
 fn control_characters_are_escaped_and_an_odd_key_is_in_quotes() {
     let content = "\"\" = 1\n\"a\\nb\" = 1\n\"a.b\" = 1\nstrict = \"\\u001b[31m\\n\"\n";

@@ -57,6 +57,7 @@ mod unix {
         assert_eq!(std::fs::read(policy).expect("policy"), before);
         assert_eq!(std::fs::read(active).expect("shim"), custom);
     }
+
     /// A link is a script of the user, also if its target is a shim.
     #[test]
     fn install_refuses_a_linked_pre_push_hook() {
