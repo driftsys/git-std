@@ -22,7 +22,8 @@ mod version_facts;
 mod version_files;
 
 pub(in crate::cli) use current_version::{
-    check_base_files, latest_release, project_version, root_version, written_packages,
+    check_base_files, check_readable, latest_release, project_version, root_version,
+    written_packages,
 };
 pub(in crate::cli) use error::existing_tag_error;
 pub(in crate::cli) use patch::next_patch;

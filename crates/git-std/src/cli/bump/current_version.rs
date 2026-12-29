@@ -36,12 +36,11 @@ pub(in crate::cli) fn latest_release(
     Ok(git::highest_version_tag(&tags, prefix))
 }
 
-/// Validate the files used for a project or root version before its first tag.
+/// Validate the files written for a project or root release.
 pub(in crate::cli) fn check_base_files(
     root: &Path,
     config: &ProjectConfig,
 ) -> Result<(), VersionFileFailure> {
-    check_readable(root, config, false)?;
     if config.monorepo {
         check_release_paths(root, config, &[], true)
     } else {
@@ -52,7 +51,7 @@ pub(in crate::cli) fn check_base_files(
 /// Check that the bump can read the version files of the root and of all packages. A
 /// stable bump always writes, so also check that its files are valid before the plan,
 /// which can take the current version from them.
-pub(super) fn check_readable(
+pub(in crate::cli) fn check_readable(
     root: &Path,
     config: &ProjectConfig,
     is_stable: bool,

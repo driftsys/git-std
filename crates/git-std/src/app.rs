@@ -344,10 +344,12 @@ pub enum Command {
         describe: bool,
         /// Compute and print the next version from conventional commits, or the
         /// next patch version with `scheme = "patch"`.
+        /// Stops where `git std bump` cannot make this release.
         /// In text mode, a tag is optional unless you add `--describe` or `--code`.
         #[arg(long)]
         next: bool,
         /// Print the bump label (major/minor/patch/calver/none).
+        /// Stops where `--next` stops.
         /// In text mode, a tag is optional unless you add `--describe` or `--code`.
         #[arg(long)]
         label: bool,

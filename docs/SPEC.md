@@ -2535,18 +2535,38 @@ the root version counts. Semver considers all commits in the history of
 | Patch              | Increment patch by one  | `patch`                     |
 | Calver             | First in current period | `calver`                    |
 
-In four states, `--next` and `--label` stop with exit code `1` and print
-nothing on stdout. Without a commit, the message is `no version tag found
-for this branch` (`no version tag found` with calver). In a shallow clone
-whose history is not complete, the message is the same, with a hint
-to fetch the history and the tags, because both can be missing.
-With semver and patch, if `git std bump` cannot
-read a version file of the project or of the root, or the file is not valid,
-the message is the one of the bump. If the tag of the next version already
-exists, for example on another branch, the message is the one of the bump
-(section 2.3 step 6); this check is not made when the label is `none`.
-With a version tag, the command skips the version file check and the check
-for an existing tag of the next version.
+Without a commit, `--next` and `--label` stop with exit code `1` and the
+message `no version tag found for this branch` (`no version tag found` with
+calver). In a shallow clone whose history is not complete, the message is the
+same, with a hint to fetch the history and the tags, because both can be
+missing. The other stops are in the next subsection.
+
+#### Stops of `--next` and `--label`
+
+`--next` and `--label` give the release that `git std bump` without options
+plans for the project, or for the root in monorepo mode. In the states of this
+table, `git std bump` stops, and `--next` and `--label` stop too. In text mode,
+they print the message of the bump on stderr, print nothing on stdout and exit
+with code `1`. The table applies to all schemes with a version tag. Without a
+version tag, the exceptions below apply.
+
+| State                                                                                                                                              | Checked                      | Code                                  |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------------- |
+| A version file of the root or of a package cannot be read, or a manifest that gives the packages is not valid                                      | Always                       | `GITSTD-IO-READ`                      |
+| A version file that the bump writes for the project or the root is not valid, is a symbolic link or is behind one, or has another case than in Git | When the label is not `none` | `GITSTD-IO-WRITE` or `GITSTD-IO-READ` |
+| The tag of the next version exists, for example on another branch (section 2.3 step 6)                                                             | When the label is not `none` | `GITSTD-BUMP-PLAN`                    |
+
+Without a version tag, with semver and patch, the check of the version files
+of the project or the root is made also when the label is `none`, because the
+base version comes from these files.
+
+Without a version tag, with calver, only `--next` checks the files. It checks
+the files of the project or the root after it computes the version.
+
+With `--format json` and a version tag, these states do not give an error
+document. The command exits with code `0`, `next` and `label` are `null`, and
+`diagnostics` holds one warning with the code of the table and the message of
+the bump.
 
 #### `--describe` format
 
@@ -2594,8 +2614,9 @@ is `none`.
 ```
 
 Successful JSON output includes `version`, `describe`, `next`, `label` and
-`code`. Without `--describe`, `describe` is `null`. Without a version tag, the
-command returns an error document with
+`code`. Without `--describe`, `describe` is `null`.
+`next` and `label` are `null` in the states of "Stops of `--next` and
+`--label`". Without a version tag, the command returns an error document with
 `GITSTD-VERSION-NO-TAG` and exits with code `2`.
 
 #### §2.8.1 Version code (`--code`)

@@ -7,6 +7,7 @@
 mod code;
 mod history;
 mod next;
+mod stops;
 
 use code::{calver_code, semver_code};
 
@@ -25,9 +26,11 @@ pub struct VersionOptions {
     pub describe: bool,
     /// Compute and print the next version from conventional commits, or the
     /// next patch version with `scheme = "patch"`.
+    /// Stops where `git std bump` cannot make this release.
     /// In text mode, a tag is optional unless you add `--describe` or `--code`.
     pub next: bool,
     /// Print the bump label (major/minor/patch/calver/none).
+    /// Stops where `--next` stops.
     /// In text mode, a tag is optional unless you add `--describe` or `--code`.
     pub label: bool,
     /// Print the version code integer.
@@ -90,48 +93,20 @@ fn run_semver(config: &ProjectConfig, opts: &VersionOptions, dir: &Path) -> i32 
         None
     };
 
-    let (next_str, bump_label) = if opts.next || opts.label || opts.format == OutputFormat::Json {
-        let head = match git::head_oid(dir) {
-            Ok(head) => head,
-            Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string()),
-        };
-        match next::from_commits(dir, config, cur_ver, &head, Some(tag_oid)) {
-            Ok((n, l)) => (Some(n), Some(l)),
-            Err(e) => {
-                return print_error(opts, "GITSTD-GIT-OPERATION", e);
-            }
-        }
-    } else {
-        (None, None)
-    };
-
-    let code_val = if opts.code || opts.format == OutputFormat::Json {
-        Some(semver_code(cur_ver))
-    } else {
-        None
-    };
-
-    match opts.format {
-        OutputFormat::Json => {
-            print_json(
-                &version_str,
-                describe_str.as_deref(),
-                next_str.as_deref(),
-                bump_label.as_deref(),
-                code_val,
-                None,
-            );
-            0
-        }
-        OutputFormat::Text => print_text(
-            opts,
-            &version_str,
-            describe_str.as_deref(),
-            next_str.as_deref(),
-            bump_label.as_deref(),
-            code_val,
-        ),
-    }
+    stops::tagged(
+        dir,
+        config,
+        opts,
+        &version_str,
+        describe_str.as_deref(),
+        || Ok(semver_code(cur_ver)),
+        || {
+            let head = git::head_oid(dir)
+                .map_err(|e| print_error(opts, "GITSTD-GIT-OPERATION", e.to_string()))?;
+            next::from_commits(dir, config, cur_ver, &head, Some(tag_oid))
+                .map_err(|e| print_error(opts, "GITSTD-GIT-OPERATION", e))
+        },
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -167,61 +142,24 @@ fn run_calver(config: &ProjectConfig, opts: &VersionOptions, dir: &Path) -> i32 
         None
     };
 
-    let needs_plan = opts.next || opts.label || opts.format == OutputFormat::Json;
-    let has_release = if needs_plan {
-        match next::has_calver_release(dir, config, tag_oid) {
-            Ok(has_release) => has_release,
-            Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string()),
-        }
-    } else {
-        false
-    };
-    let bump_label = needs_plan.then_some(if has_release { "calver" } else { "none" });
-    let next_str = if opts.next || opts.format == OutputFormat::Json {
-        if !has_release {
-            Some(cur_ver.clone())
-        } else {
-            match next::calver(config, Some(cur_ver)) {
-                Ok(n) => Some(n),
-                Err(e) => return print_error(opts, "GITSTD-INVALID-ARGUMENT", e),
+    stops::tagged(
+        dir,
+        config,
+        opts,
+        cur_ver,
+        describe_str.as_deref(),
+        || calver_code(cur_ver),
+        || {
+            let has_release = next::has_calver_release(dir, config, tag_oid)
+                .map_err(|e| print_error(opts, "GITSTD-GIT-OPERATION", e.to_string()))?;
+            if !has_release {
+                return Ok((cur_ver.clone(), "none".to_string()));
             }
-        }
-    } else {
-        None
-    };
-
-    let code_val = if opts.code || opts.format == OutputFormat::Json {
-        match calver_code(cur_ver) {
-            Ok(c) => Some(c),
-            Err(e) => {
-                return print_error(opts, "GITSTD-INVALID-ARGUMENT", e);
-            }
-        }
-    } else {
-        None
-    };
-
-    match opts.format {
-        OutputFormat::Json => {
-            print_json(
-                cur_ver,
-                describe_str.as_deref(),
-                next_str.as_deref(),
-                bump_label,
-                code_val,
-                None,
-            );
-            0
-        }
-        OutputFormat::Text => print_text(
-            opts,
-            cur_ver,
-            describe_str.as_deref(),
-            next_str.as_deref(),
-            bump_label,
-            code_val,
-        ),
-    }
+            let version = next::calver(config, Some(cur_ver))
+                .map_err(|e| print_error(opts, "GITSTD-INVALID-ARGUMENT", e))?;
+            Ok((version, "calver".to_string()))
+        },
+    )
 }
 
 // ---------------------------------------------------------------------------

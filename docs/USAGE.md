@@ -604,10 +604,23 @@ branch with commits. Semver and patch start from the project version (the root
 version in a monorepo) or `0.0.0` if absent. Calver starts with the first
 version of the current period. The bare command, `--describe`, `--code` and
 JSON output still require a version tag.
-Without a version tag, `--next` and `--label` fail in a shallow clone
-whose history is not complete, without a commit, with a version file that
-`git std bump` refuses (semver and patch only), and when the tag of the next
-version already exists.
+Without a version tag, `--next` and `--label` fail in a shallow clone whose
+history is not complete, and without a commit.
+
+`--next` and `--label` stop with exit code `1` and the message of
+`git std bump` where the bump cannot make the release of the project (the
+root in a monorepo). They stop if a version file cannot be read or a
+manifest that gives the packages is not valid. When there is a release to
+make, they also stop if a version file of the project or root is not valid,
+is a symbolic link or is behind one, or has another case than in Git. They
+then check whether the tag of the next version already exists and stop if it
+does. With `--format json` and a version tag, the command exits with code
+`0` in these states, `next` and `label` are `null`, and `diagnostics` holds a
+warning.
+
+Without a version tag, semver and patch also check the files when the label
+is `none`. With calver and no tag, only `--next` checks the files of the
+project or the root.
 
 **Exit codes:** `0` = success, `1` = error, `2` = usage error, or an error with
 `--format json`.

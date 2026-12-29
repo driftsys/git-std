@@ -3,7 +3,7 @@
 use super::{VersionOptions, print_error, print_text};
 use crate::app::OutputFormat;
 use crate::cli::bump::{
-    check_base_files, existing_tag_error, next_patch, project_version, root_version,
+    check_base_files, check_readable, next_patch, project_version, root_version,
 };
 use crate::cli::incomplete_history::HINT;
 use crate::config::{ProjectConfig, Scheme};
@@ -48,7 +48,9 @@ pub(super) fn without_tag(
             Ok(root) => root,
             Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string()),
         };
-        if let Err(failure) = check_base_files(&workdir, config) {
+        if let Err(failure) = check_readable(&workdir, config, false)
+            .and_then(|()| check_base_files(&workdir, config))
+        {
             return print_error(opts, "GITSTD-IO-READ", failure.message(&workdir));
         }
         let base = base_version(dir, config);
@@ -58,9 +60,11 @@ pub(super) fn without_tag(
         }
     };
     if label != "none" {
-        let tag = format!("{}{version}", config.versioning.tag_prefix);
-        match existing_tag_error(dir, [tag.as_str()], false) {
-            Ok(Some(error)) => return print_error(opts, "GITSTD-BUMP-PLAN", error),
+        let root = (config.scheme == Scheme::Calver && opts.next)
+            .then(|| git::workdir(dir).ok())
+            .flatten();
+        match super::stops::release(dir, root.as_deref(), config, &version) {
+            Ok(Some(stop)) => return print_error(opts, stop.code, stop.message),
             Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string()),
             Ok(None) => {}
         }
