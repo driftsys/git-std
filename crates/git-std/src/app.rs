@@ -130,14 +130,13 @@ pub enum Command {
         prerelease: Option<String>,
         /// Force a specific version, or "patch"/"minor"/"major" to force that
         /// bump level even with no bump-worthy commits (e.g. a docs-only
-        /// release). In a monorepo, a bump without --stable
-        /// accepts only a level, together with --package.
+        /// release). In a monorepo, accepts only a level, together with --package.
         /// The patch scheme accepts only "patch".
         /// Not with --prerelease or --stable.
         #[arg(long)]
         release_as: Option<String>,
-        /// Use current version for initial changelog (no bump).
-        /// Not with --prerelease or --stable.
+        /// Use current version for initial changelog (no bump). The calver scheme
+        /// uses the current date instead. Not with --prerelease or --stable.
         #[arg(long)]
         first_release: bool,
         /// Confirm an intentional 0.x → 1.0 promotion (API-stability commitment).
