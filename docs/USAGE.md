@@ -621,13 +621,14 @@ is a symbolic link or is behind one, or has another case than in Git. They
 then check whether the tag of the next version already exists and stop if it
 does. Without a version tag, semver and patch also check the files when the
 label is `none`.
-With no tag, a label of `none` and an invalid root version file, the query
-stops, but `git std bump --dry-run` prints `no bump-worthy commits found` and
-exits with code `0`.
+With semver, no version tag, a label of `none` and a root version file that
+is not valid, the query stops, but `git std bump --dry-run` finds no commit
+that calls for a release and exits with code `0`.
 
 In a shallow clone with incomplete history, the query reports
-`the history since <tag> is not complete` (`GITSTD-HISTORY-INCOMPLETE`) before
-checking the workspace configuration, while the bump checks it first.
+`the history since <tag> is not complete` (`GITSTD-HISTORY-INCOMPLETE`) and
+not one of these states, where the bump reports the state. With semver and
+patch, a `version_files` pattern that is not valid is still reported first.
 
 In a bare repository with a version tag, only the regex and tag checks apply.
 Without a version tag in a bare repository, only the check of the

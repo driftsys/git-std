@@ -2558,8 +2558,9 @@ they print the message of the bump on stderr, print nothing on stdout and exit
 with code `1`. The states apply with and without a version tag and with every
 scheme.
 In a shallow clone with incomplete history, the query reports
-`the history since <tag> is not complete` (`GITSTD-HISTORY-INCOMPLETE`) before
-checking the workspace configuration, while the bump checks it first.
+`the history since <tag> is not complete` (`GITSTD-HISTORY-INCOMPLETE`) and
+not one of these states, where the bump reports the state. With semver and
+patch, a `version_files` pattern that is not valid is still reported first.
 
 | State                                                                                                                                              | Checked                      | Code                                  |
 | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------------- |
@@ -2579,9 +2580,9 @@ Git, because they read the version files.
 Without a version tag, with semver and patch, the check of the version files
 of the project or the root is made also when the label is `none`, because the
 base version comes from these files.
-With no tag, a label of `none` and an invalid root version file, the query
-stops, but `git std bump --dry-run` prints `no bump-worthy commits found` and
-exits with code `0`.
+With semver, no version tag, a label of `none` and a root version file that
+is not valid, the query stops, but `git std bump --dry-run` finds no commit
+that calls for a release and exits with code `0`.
 
 With `--format json` and a version tag, these states do not give an error
 document. The command exits with code `0`, `next` and `label` are `null`, and
