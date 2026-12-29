@@ -16,9 +16,10 @@ fn invalid_file(scheme: &str, name: &str, contents: &[u8]) -> tempfile::TempDir 
 }
 
 fn assert_refusal(dir: &Path, message: &str) {
-    for query in ["--next", "--label"] {
+    for query in [&["--next"][..], &["--label"], &["--next", "--label"]] {
         command(dir)
-            .args(["version", query])
+            .arg("version")
+            .args(query)
             .assert()
             .code(1)
             .stdout("")
@@ -63,9 +64,8 @@ fn a_version_file_that_is_not_valid_stops_the_patch_scheme() {
 }
 
 #[test]
-fn calver_does_not_read_the_version_files() {
-    let repo = invalid_file("calver", "Cargo.toml", BROKEN);
-    assert_eq!(stdout(repo.path(), &["version", "--label"]), "calver\n");
+fn calver_stops_for_a_version_file_that_is_not_valid() {
+    assert_file_error("calver", "Cargo.toml", BROKEN);
 }
 
 #[test]

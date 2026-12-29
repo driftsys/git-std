@@ -22,16 +22,44 @@ mod version_facts;
 mod version_files;
 
 pub(in crate::cli) use current_version::{
-    check_base_files, latest_release, project_version, root_version, written_packages,
+    check_base_files, check_readable, latest_release, project_version, root_version,
+    written_packages,
 };
 pub(in crate::cli) use error::existing_tag_error;
 pub(in crate::cli) use patch::next_patch;
 
 use std::io::IsTerminal;
+use std::path::Path;
 
 use crate::app::OutputFormat;
+use crate::config::{PackageConfig, ProjectConfig};
 use crate::contract::{Diagnostic, print_json_error};
 use crate::{git, ui};
+
+/// Check the workspace list and package tags before planning a bump.
+pub(in crate::cli) fn check_workspace(root: &Path, config: &ProjectConfig) -> Result<(), String> {
+    if let Some(manifest) = config.list_without_package(root) {
+        return Err(format!(
+            "monorepo = true but no packages found: \
+             the workspace list in {manifest} gives no package"
+        ));
+    }
+    shared_tags::check_shared_tags(root, config)
+}
+
+/// Resolve the packages required for a monorepo plan.
+pub(in crate::cli) fn require_packages(
+    root: &Path,
+    config: &ProjectConfig,
+) -> Result<Vec<PackageConfig>, &'static str> {
+    let packages = config.resolved_packages(root);
+    if packages.is_empty() {
+        return Err(
+            "monorepo = true but no packages found (configure [[packages]] or use a supported workspace layout)",
+        );
+    }
+    Ok(packages)
+}
 
 /// Options for the bump subcommand.
 pub struct BumpOptions {
@@ -212,15 +240,8 @@ pub fn run(config: &crate::config::ProjectConfig, opts: &BumpOptions) -> i32 {
         if let Err(failure) = current_version::check_readable(&workdir, config, is_stable) {
             return error::version_file_failure(opts, &workdir, &failure);
         }
-        if let Some(manifest) = config.list_without_package(&workdir) {
-            let message = format!(
-                "monorepo = true but no packages found: \
-                 the workspace list in {manifest} gives no package"
-            );
+        if let Err(message) = check_workspace(&workdir, config) {
             return error::machine_or_human_error(opts, "GITSTD-BUMP-PLAN", message, 2);
-        }
-        if let Err(code) = shared_tags::refuse_shared_tags(opts, &workdir, config) {
-            return code;
         }
     }
 

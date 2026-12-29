@@ -344,8 +344,9 @@ directories. A path ending in `**` matches no files.
 A `regex` that does not compile or has no capture group stops `git std bump`
 before any change, also with `--dry-run`, and also if no file has the `path` or
 if the entry is in a package that is not released. The error names the entry.
-`git std version` (except with calver) and `git std tag` refuse such an entry
-too.
+`git std tag` and every semver or patch query of `git std version` refuse such
+an entry too. With calver, `git std version` checks the entry only when it
+plans the next version for `--next`, `--label` or JSON output.
 
 An entry without a `path` or a `regex` is an error (see
 [Checks of the file](#checks-of-the-file)). A bump gives a warning for a `path`

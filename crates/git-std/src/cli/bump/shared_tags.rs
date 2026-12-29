@@ -19,6 +19,12 @@ pub(super) fn refuse_shared_tags(
     workdir: &Path,
     config: &ProjectConfig,
 ) -> Result<(), i32> {
+    check_shared_tags(workdir, config)
+        .map_err(|message| machine_or_human_error(opts, "GITSTD-BUMP-PLAN", message, 2))
+}
+
+/// Check package names and tag templates before planning releases.
+pub(super) fn check_shared_tags(workdir: &Path, config: &ProjectConfig) -> Result<(), String> {
     if !config.monorepo {
         return Ok(());
     }
@@ -43,7 +49,7 @@ pub(super) fn refuse_shared_tags(
                 first.name, first.path, second.name, second.path
             )
         };
-        return Err(machine_or_human_error(opts, "GITSTD-BUMP-PLAN", message, 2));
+        return Err(message);
     }
     Ok(())
 }

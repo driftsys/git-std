@@ -578,18 +578,22 @@ Output goes to stdout. No `v` prefix.
 | Flag             | Description                                                           |
 | ---------------- | --------------------------------------------------------------------- |
 | `--describe`     | Cargo-style describe: `-dev.N` pre-release + `+hash[.dirty]` metadata |
-| `--next`         | Next version from conventional commits since the last tag             |
+| `--next`         | Next version, as `git std bump` plans it (see below per scheme)       |
 | `--label`        | Bump label (`major/minor/patch/calver/none`), accounting for pre-1.0  |
 | `--code`         | Integer version code                                                  |
 | `--format <fmt>` | Output format: `text` (default), `json`                               |
+
+With `scheme = "semver"`, `--next` comes from the conventional commits since
+the last tag, and `--label` is `none` if no commit gives a new version.
 
 With `scheme = "patch"`, `--next` is the next patch version and `--label` is
 `patch`, whatever the commits are. In monorepo mode, without a commit since the
 last root tag, `--next` is the current version and `--label` is `none`.
 
-With `scheme = "calver"`, the label is `calver`. In monorepo mode, without a
-commit since the last root tag, `--next` is the current version and `--label`
-is `none`.
+With `scheme = "calver"`, `--next` comes from the date of today and the latest
+version tag, not from the kind of the commits, and `--label` is `calver`. In
+monorepo mode, without a commit since the last root tag, `--next` is the
+current version and `--label` is `none`.
 
 If the history since the version tag is incomplete in a shallow clone,
 `--next`, `--label` and `--describe` stop with exit code `1` in text mode.
@@ -604,10 +608,42 @@ branch with commits. Semver and patch start from the project version (the root
 version in a monorepo) or `0.0.0` if absent. Calver starts with the first
 version of the current period. The bare command, `--describe`, `--code` and
 JSON output still require a version tag.
-Without a version tag, `--next` and `--label` fail in a shallow clone
-whose history is not complete, without a commit, with a version file that
-`git std bump` refuses (semver and patch only), and when the tag of the next
-version already exists.
+Without a version tag, `--next` and `--label` fail in a shallow clone whose
+history is not complete, and without a commit.
+
+`--next` and `--label` make the same checks alone and together. In text mode,
+they stop with exit code `1` and the message of `git std bump` if a
+`version_files` regex is not valid, a version file cannot be read, a manifest
+that gives the packages is not valid, `monorepo = true` without a package, or
+two packages have the same name or the same tags. When there is a release to
+make, they also stop if a version file of the project or root is not valid,
+is a symbolic link or is behind one, or has another case than in Git. They
+then check whether the tag of the next version already exists and stop if it
+does. Without a version tag, semver and patch also check the files when the
+label is `none`.
+With semver, no version tag, a label of `none` and a root version file that
+is not valid, the query stops, but `git std bump --dry-run` finds no commit
+that calls for a release and exits with code `0`.
+
+In a shallow clone with incomplete history, the query reports
+`the history since <tag> is not complete` (`GITSTD-HISTORY-INCOMPLETE`) and
+not one of these states, where the bump reports the state. With semver and
+patch, a `version_files` pattern that is not valid is still reported first.
+
+In a bare repository with a version tag, only the regex and tag checks apply.
+Without a version tag in a bare repository, only the check of the
+`version_files` patterns applies, if `.git-std.toml` is in the Git directory.
+Calver then prints the version. Semver and patch stop with the message of
+Git, because they read the version files.
+
+With `--format json` and a version tag, the command exits with code `0` in
+these states, `next` and `label` are `null`, and `diagnostics` holds a warning.
+With semver and patch, an invalid regex stops every query and JSON output is
+an error document with exit code `2`.
+
+A breaking change with `scheme = "patch"` does not stop `--next` or `--label`.
+The version is the one that `git std bump --force` releases. A stop that
+comes from the release of a package in a monorepo is not repeated.
 
 **Exit codes:** `0` = success, `1` = error, `2` = usage error, or an error with
 `--format json`.

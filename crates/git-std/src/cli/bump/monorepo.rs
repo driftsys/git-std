@@ -77,15 +77,10 @@ pub(super) fn plan_monorepo_bump(
         }
     };
 
-    let all_packages = config.resolved_packages(&workdir);
-    if all_packages.is_empty() {
-        return machine_or_human_error(
-            opts,
-            "GITSTD-BUMP-PLAN",
-            "monorepo = true but no packages found (configure [[packages]] or use a supported workspace layout)",
-            2,
-        );
-    }
+    let all_packages = match super::require_packages(&workdir, config) {
+        Ok(packages) => packages,
+        Err(message) => return machine_or_human_error(opts, "GITSTD-BUMP-PLAN", message, 2),
+    };
 
     let head_oid = match git::head_oid(dir) {
         Ok(oid) => oid,

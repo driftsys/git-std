@@ -995,10 +995,11 @@ Rules:
   is not released or without `monorepo = true`, and if no file matches the
   `path`. It stops with exit code `2` and `GITSTD-IO-READ`, and names the entry,
   its package and the cause. The version files can decide which release is the
-  latest one (section 2.3), so `version` makes the same check. With calver, they
-  do not, and `version` does not check the entries. In the text format, its exit
-  code is `1`. `tag` refuses the commit. The other commands do not check the
-  entries.
+  latest one (section 2.3), so with semver and patch, `version` checks the
+  entries before it looks for a tag. With calver, `version` checks them only
+  when it plans the next version (section 2.10). In text mode, a failed check
+  gives exit code `1`. `tag` refuses the commit. The other commands do not
+  check the entries.
 - If a literal file doesn't exist, warn and skip (not an
   error).
 - If the regex doesn't match, warn and skip.
@@ -1112,8 +1113,10 @@ compared with npm 11.17.0 and yarn 4.19.0:
   braces without a comma or in other braces, a class such as `[[:alpha:]]`, `..`
   after a wildcard, an exclusion with `\` or with `/.` at its end, or a pattern
   that is not valid. This also holds with `--dry-run` and `--stable`. List the
-  packages in `[[packages]]` then. The other commands do not use such an entry
-  and print no message.
+  packages in `[[packages]]` then. `version --next` and `version --label` stop
+  with exit code `1` and name the entry. With a version tag,
+  `version --format json` reports the same message as a warning. The other
+  commands ignore the entry without a message.
 - `git std tag` refuses the release commit with "unsafe release source path" if
   an entry that is not an exclusion has a `\` or the name `..`, such as
   `packages\*` or `x/../packages/*`, although the bump accepts this entry.
@@ -1190,10 +1193,12 @@ are not known. The name of a member is not known if this applies to the
 member. In both cases the bump stops with exit code `2` before it changes any
 file, and names the manifest. This also holds with `--dry-run`, `--stable` and
 `--package`, and for a member that has no new commit. Without `--stable`, the
-bump reads the manifests again after a `pre-bump` hook. The other commands do
-not name the manifest: they use the directory name of such a Deno member, and
-leave out such an npm member. So `git std changelog --package` and `git std tag`
-refuse the name of this npm member as unknown.
+bump reads the manifests again after a `pre-bump` hook. `version --next` and
+`version --label` also stop and name the manifest. With a version tag,
+`version --format json` names it in a warning. The other commands use the
+directory name of such a Deno member and leave out such an npm member. So
+`git std changelog --package` and `git std tag` refuse the name of this npm
+member as unknown.
 
 These manifests do not cause this stop:
 
@@ -1227,7 +1232,9 @@ releases write the same files, and each one gets its own tag and changelog
 section. A package can have the name of the root, because the tags of the root
 do not have its name.
 
-The other commands do not have these stops. For two packages with the same name,
+`version --next` and `version --label` also stop in both cases. With a version
+tag, `version --format json` reports a warning. The other commands do not have
+these stops. For two packages with the same name,
 `git std changelog --package` uses the first one. `git std tag` refuses a
 release commit that contains the same name twice, or in which two packages would
 get the same tag.
@@ -2495,13 +2502,13 @@ calver, it is the one of the newest tag of the repository.
 
 #### Flags
 
-| Flag             | Description                                                                                           |
-| ---------------- | ----------------------------------------------------------------------------------------------------- |
-| `--describe`     | Cargo-style describe: `-dev.N` pre-release + `+hash[.dirty]` metadata                                 |
-| `--next`         | Next version computed from conventional commits since the last tag (with the patch scheme, see below) |
-| `--label`        | Bump label (`major`/`minor`/`patch`/`calver`/`none`) accounting for pre-1.0                           |
-| `--code`         | Integer version code (see §2.8.1)                                                                     |
-| `--format <fmt>` | `text` (default) or `json`                                                                            |
+| Flag             | Description                                                                                                                                                             |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--describe`     | Cargo-style describe: `-dev.N` pre-release + `+hash[.dirty]` metadata                                                                                                   |
+| `--next`         | Next version, as `git std bump` plans it: from the conventional commits since the last tag (semver), the next patch version (patch), or from the date of today (calver) |
+| `--label`        | Bump label: `major`, `minor` or `patch`, accounting for pre-1.0; `calver` with calver; `none` if there is no release to make                                            |
+| `--code`         | Integer version code (see §2.8.1)                                                                                                                                       |
+| `--format <fmt>` | `text` (default) or `json`                                                                                                                                              |
 
 **Exit codes:** `0` = success, `1` = error, `2` = usage error, or an error with
 `--format json`.
@@ -2535,18 +2542,67 @@ the root version counts. Semver considers all commits in the history of
 | Patch              | Increment patch by one  | `patch`                     |
 | Calver             | First in current period | `calver`                    |
 
-In four states, `--next` and `--label` stop with exit code `1` and print
-nothing on stdout. Without a commit, the message is `no version tag found
-for this branch` (`no version tag found` with calver). In a shallow clone
-whose history is not complete, the message is the same, with a hint
-to fetch the history and the tags, because both can be missing.
-With semver and patch, if `git std bump` cannot
-read a version file of the project or of the root, or the file is not valid,
-the message is the one of the bump. If the tag of the next version already
-exists, for example on another branch, the message is the one of the bump
-(section 2.3 step 6); this check is not made when the label is `none`.
-With a version tag, the command skips the version file check and the check
-for an existing tag of the next version.
+Without a commit, `--next` and `--label` stop with exit code `1` and the
+message `no version tag found for this branch` (`no version tag found` with
+calver). In a shallow clone whose history is not complete, the message is the
+same, with a hint to fetch the history and the tags, because both can be
+missing. The other stops are in the next subsection.
+
+#### Stops of `--next` and `--label`
+
+`--next` and `--label` give the release that `git std bump` without options
+plans for the project, or for the root in monorepo mode. The two options
+make the same checks alone and together. In the states of this table,
+`git std bump` stops, and `--next` and `--label` stop too. In text mode,
+they print the message of the bump on stderr, print nothing on stdout and exit
+with code `1`. The states apply with and without a version tag and with every
+scheme.
+In a shallow clone with incomplete history, the query reports
+`the history since <tag> is not complete` (`GITSTD-HISTORY-INCOMPLETE`) and
+not one of these states, where the bump reports the state. With semver and
+patch, a `version_files` pattern that is not valid is still reported first.
+
+| State                                                                                                                                              | Checked                      | Code                                  |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------------- |
+| A `regex` of a `version_files` entry is not valid                                                                                                  | Always                       | `GITSTD-IO-READ`                      |
+| A version file of the root or of a package cannot be read, or a manifest that gives the packages is not valid                                      | Always                       | `GITSTD-IO-READ`                      |
+| `monorepo = true` and no package is found                                                                                                          | Always                       | `GITSTD-BUMP-PLAN`                    |
+| Two packages have the same name or the same tags                                                                                                   | Always                       | `GITSTD-BUMP-PLAN`                    |
+| A version file that the bump writes for the project or the root is not valid, is a symbolic link or is behind one, or has another case than in Git | When the label is not `none` | `GITSTD-IO-WRITE` or `GITSTD-IO-READ` |
+| The tag of the next version exists, for example on another branch (section 2.3 step 6)                                                             | When the label is not `none` | `GITSTD-BUMP-PLAN`                    |
+
+In a bare repository with a version tag, only the regex and tag checks apply.
+Without a version tag in a bare repository, only the check of the
+`version_files` patterns applies, if `.git-std.toml` is in the Git directory.
+Calver then prints the version. Semver and patch stop with the message of
+Git, because they read the version files.
+
+Without a version tag, with semver and patch, the check of the version files
+of the project or the root is made also when the label is `none`, because the
+base version comes from these files.
+With semver, no version tag, a label of `none` and a root version file that
+is not valid, the query stops, but `git std bump --dry-run` finds no commit
+that calls for a release and exits with code `0`.
+
+With `--format json` and a version tag, these states do not give an error
+document. The command exits with code `0`, `next` and `label` are `null`, and
+`diagnostics` holds one warning with the code of the table and the message of
+the bump. One exception: with semver and patch, a `regex` that is not valid
+stops every query, and JSON output is an error document with exit code `2`,
+because the version files can decide which tag is the latest release.
+
+`--next` and `--label` do not repeat these stops of `git std bump`:
+
+- a stop that an option of the bump removes without a change of the version:
+  a breaking change with `scheme = "patch"` (`--force`), and a `CHANGELOG.md`
+  that cannot be read (`--skip-changelog`);
+- a stop for the state of the working tree or of the branch: changes that are
+  not committed, a branch that is not the release branch, a bare repository
+  with a version tag or with calver;
+- in monorepo mode, a stop that comes from the release of a package: a tag of
+  a package that exists, a version file of a package that is not valid, a
+  breaking change in a package with `scheme = "patch"`, two releases with the
+  same tag, a release tag with the name of a directory.
 
 #### `--describe` format
 
@@ -2572,14 +2628,18 @@ With `scheme = "semver"`, when no bump-worthy commits exist, the label is
 `none`.
 
 With `scheme = "patch"`, `--next` is the next patch version and the label is
-`patch`, also without a commit and also with a breaking change: this is the
-version that `git std bump` plans (for a breaking change, with `--force`). In
-monorepo mode, without a commit since the last root tag, `--next` is the current
-version and the label is `none`.
+`patch`, also without a commit and also with a breaking change. With a
+breaking change, `git std bump` stops unless `--force` is given; `--next` does
+not repeat this stop, because the version is the one that `git std bump
+--force` releases. In monorepo mode, without a commit since the last root tag,
+`--next` is the current version and the label is `none`.
 
-With `scheme = "calver"`, the label is `calver`. In monorepo mode, without a
-commit since the last root tag, `--next` is the current version and `--label`
-is `none`.
+With `scheme = "calver"`, `--next` does not depend on the kind of the commits.
+It is computed from the date of today and from the latest version tag: the
+first version of the current period, or the version with the next counter if
+the latest tag is in the current period. The label is `calver`. In monorepo
+mode, without a commit since the last root tag, `--next` is the current
+version and `--label` is `none`.
 
 #### `--format json` schema
 
@@ -2594,8 +2654,9 @@ is `none`.
 ```
 
 Successful JSON output includes `version`, `describe`, `next`, `label` and
-`code`. Without `--describe`, `describe` is `null`. Without a version tag, the
-command returns an error document with
+`code`. Without `--describe`, `describe` is `null`.
+`next` and `label` are `null` in the states of "Stops of `--next` and
+`--label`". Without a version tag, the command returns an error document with
 `GITSTD-VERSION-NO-TAG` and exits with code `2`.
 
 #### §2.8.1 Version code (`--code`)
