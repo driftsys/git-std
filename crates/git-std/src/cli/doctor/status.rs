@@ -75,7 +75,7 @@ pub(super) fn build_status_section(root: &Path) -> (Vec<ToolVersion>, Vec<Hint>)
 
     // git-lfs (only when .gitattributes has filter=lfs). The error is reported
     // here only, although the hooks section reads the files too.
-    let has_lfs = super::lfs::has_declarations(root).unwrap_or_else(|error| {
+    let has_lfs = crate::cli::lfs::has_declarations(root).unwrap_or_else(|error| {
         hints.push(Hint(error.to_string()));
         false
     });

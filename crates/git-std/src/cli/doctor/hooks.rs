@@ -8,19 +8,19 @@ use crate::cli::hook::{HookScript, LIFECYCLE_HOOKS};
 // ── Hooks section ─────────────────────────────────────────────────────────────
 
 fn has_lfs_in_gitattributes(root: &Path) -> bool {
-    super::lfs::has_declarations(root).unwrap_or(false)
+    crate::cli::lfs::has_declarations(root).unwrap_or(false)
 }
 
 pub(super) fn build_hooks_section(root: &Path) -> (Vec<HookEntry>, Vec<Hint>) {
     let hooks_dir = root.join(".githooks");
     let mut hints = Vec::new();
     if has_lfs_in_gitattributes(root) {
-        match super::lfs::upload_state(root) {
-            super::lfs::UploadState::Managed => {}
-            super::lfs::UploadState::Custom => hints.push(Hint(
+        match crate::cli::lfs::upload_state(root) {
+            crate::cli::lfs::UploadState::Managed => {}
+            crate::cli::lfs::UploadState::Custom => hints.push(Hint(
                 "custom pre-push hook: LFS upload integration is unverified".to_owned(),
             )),
-            super::lfs::UploadState::Missing => hints.push(Hint(
+            crate::cli::lfs::UploadState::Missing => hints.push(Hint(
                 "LFS uploads are not enabled — run 'git std lfs install'".to_owned(),
             )),
         }

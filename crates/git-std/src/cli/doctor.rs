@@ -14,7 +14,6 @@ use std::path::Path;
 
 use standard_githooks::HookCommand;
 
-use super::lfs;
 use crate::app::OutputFormat;
 use crate::contract::{Diagnostic, print_json_error};
 use crate::git::workdir;
