@@ -1,5 +1,0 @@
-# Without the configuration of this repository.
-fs.sandbox = true
-bin.name = "git-std"
-args = ["lint", "--format", "json", "feat: add login"]
-status = "success"

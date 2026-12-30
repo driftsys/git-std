@@ -1,6 +1,0 @@
-# Without the configuration of this repository.
-fs.sandbox = true
-bin.name = "git-std"
-args = ["lint", "--", "--version"]
-status = "failed"
-env.add.GIT_STD_NO_UPDATE_CHECK = "1"

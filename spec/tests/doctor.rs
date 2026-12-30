@@ -1,12 +1,17 @@
 #[path = "../support/mod.rs"]
 mod support;
+#[path = "../support/text.rs"]
+mod text;
 
 use snapbox::cmd::Command;
 use support::TestRepo;
+use text::assert_text;
 
 #[test]
-fn trycmd_doctor() {
-    trycmd::TestCases::new().case("tests/cmd/doctor/*.toml");
+fn doctor_help() {
+    assert_text(Command::new(TestRepo::bin_path()).args(["doctor", "--help"]))
+        .success()
+        .stdout_eq(snapbox::file!["cmd/doctor/help.stdout"]);
 }
 
 /// `doctor` exits 0 in a fully-configured git repo (no problems).

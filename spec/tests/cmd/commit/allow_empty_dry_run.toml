@@ -1,3 +1,0 @@
-bin.name = "git-std"
-args = ["commit", "--dry-run", "--type", "fix", "--scope", "deps", "-m", "update libssl", "--allow-empty"]
-status = "success"
