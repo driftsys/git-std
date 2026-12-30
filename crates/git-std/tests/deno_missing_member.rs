@@ -136,9 +136,38 @@ fn tag_checks_existing_member_version() {
 }
 
 #[test]
-fn tag_accepts_missing_member_with_other_name() {
-    let repo = release(r#"["./old/thing","./apps/web"]"#, "1.4.3");
-    succeeds(repo.path(), &["tag", "HEAD", "--dry-run"]);
+fn tag_ignores_missing_members_files_and_patterns() {
+    for entry in ["./old/thing", "./deno.json", "gone/*", "!gone"] {
+        let repo = release(&format!(r#"["{entry}","./apps/web"]"#), "1.4.3");
+        let output = succeeds(repo.path(), &["tag", "HEAD", "--dry-run"]);
+        let planned = text(&output.stderr);
+        assert_eq!(planned.matches("Would create").count(), 2, "{planned}");
+        assert!(planned.contains("Would create web@1.4.3"), "{planned}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn tag_accepts_linked_directory_in_the_repository_only() {
+    for (target, code) in [("docs", 0), ("..", 1)] {
+        let repo = repository(&[
+            (".git-std.toml", CONFIG),
+            ("deno.json", r#"{"workspace":["alias"],"version":"1.0.1"}"#),
+            ("docs/README.md", ""),
+        ]);
+        let path = repo.path();
+        std::os::unix::fs::symlink(target, path.join("alias")).unwrap();
+        git(path, &["add", "alias"]);
+        let release = "chore(release): v1.0.1, alias@0.1.0";
+        git(path, &["commit", "-m", release]);
+        let output = std_command(path, &["tag", "HEAD", "--dry-run"]);
+        assert_eq!(output.status.code(), Some(code), "{output:?}");
+        let expected = match code {
+            0 => "Would create alias@0.1.0",
+            _ => "unknown release package",
+        };
+        assert!(text(&output.stderr).contains(expected), "{output:?}");
+    }
 }
 
 #[test]

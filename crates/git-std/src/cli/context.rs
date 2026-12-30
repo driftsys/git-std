@@ -184,7 +184,7 @@ struct WorkspaceGroup {
 
 struct CommitConfig {
     types: Vec<String>,
-    /// `None` means no scopes configured — omit the Scopes line.
+    /// `None` means no scopes configured, or none found in monorepo mode: omit the Scopes line.
     scopes_line: Option<String>,
     refs_required: Vec<String>,
     /// Suggested type based on staged files. `None` means no confident suggestion.

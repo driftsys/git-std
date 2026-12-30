@@ -21,6 +21,9 @@ const NON_SCOPE_DIRS: &[&str] = &[
 /// Return the first staged file's top-level directory that doesn't match any
 /// entry in `resolved_scopes`.
 ///
+/// A file below a directory that has the name of a scope, such as `libs/web/`
+/// for the scope `web`, matches that scope.
+///
 /// Ignores root-level files (no directory component), dotfiles/dot-directories,
 /// the [`SCOPE_DIRS`] parents (`crates`/`packages`/`modules` themselves aren't
 /// scopes — their children are), and [`NON_SCOPE_DIRS`].
@@ -35,7 +38,8 @@ pub fn unmatched_scope_dir(files: &[String], resolved_scopes: &[String]) -> Opti
         if SCOPE_DIRS.contains(&top) || NON_SCOPE_DIRS.contains(&top) {
             continue;
         }
-        if resolved_scopes.iter().any(|s| s == top) {
+        let mut directories = file.split('/').rev().skip(1);
+        if directories.any(|name| resolved_scopes.iter().any(|scope| scope == name)) {
             continue;
         }
         return Some(top.to_string());
@@ -113,6 +117,14 @@ mod tests {
     fn none_when_top_dir_already_a_resolved_scope() {
         let files = vec!["api/src/main.rs".to_string()];
         assert_eq!(unmatched_scope_dir(&files, &["api".into()]), None);
+    }
+
+    #[test]
+    fn none_below_a_directory_with_the_name_of_a_scope() {
+        let hint = |file: &str| unmatched_scope_dir(&[file.to_string()], &["web".into()]);
+        assert_eq!(hint("libs/web/src/main.ts"), None);
+        assert_eq!(hint("libs/web"), Some("libs".to_string()));
+        assert_eq!(hint("libs/api/web.ts"), Some("libs".to_string()));
     }
 
     #[test]

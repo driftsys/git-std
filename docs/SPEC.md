@@ -1183,11 +1183,13 @@ compared with npm 11.17.0 and yarn 4.19.0:
 `deno.json` or `deno.jsonc`, an entry with `*` or `?`, or with `!` at its start,
 is a pattern or an exclusion. Each other entry is a path. It is a package if
 its directory exists, also without a manifest. An entry for a path that is
-missing or is a file is ignored without a message, and its name is no commit
-scope. `git std tag` decides this with the directories of the release commit. It
+missing or is a file is ignored without a message, and adds no commit scope.
+`git std tag` decides this with the directories of the release commit. It
 cannot see the directories inside a submodule and takes each path there as a
-package. It refuses a release commit with an entry for a path outside the
-repository. The rules were compared with Deno 2.9.8:
+package. It refuses a release commit with an entry that leaves the repository
+with `..` or starts with `/`. It ignores an entry that is a link to a directory
+outside the repository, and refuses a release commit that names this package.
+The rules were compared with Deno 2.9.8:
 
 - `*` and `?` match inside one directory name. `**` as a whole name matches any
   number of levels, also none. Letter case is ignored for ASCII letters.
@@ -1210,8 +1212,8 @@ repository. The rules were compared with Deno 2.9.8:
   its directory. The name in a `package.json` is not used.
 - If neither Cargo nor npm gives a member, and a list with entries gives no
   package, step 3 is not used and the bump stops with "no packages found" and
-  exit code `2`, also with `--stable`. This includes a list in which each path
-  entry names a missing directory. For an empty list, step 3 is used.
+  exit code `2`, also with `--stable`. This includes a list that has only path
+  entries for missing directories. For an empty list, step 3 is used.
 
 A `deno.json` or `deno.jsonc` can have comments, trailing commas and the other
 extensions that Deno accepts. A `package.json` must be strict JSON. Each of them
@@ -1329,14 +1331,15 @@ update, or create its tags with `git tag`. If the tag of the package has the new
 name, the next bump continues from it. If it has the old name, the next bump
 stops and shows the command for the missing tag.
 
-The old name is still a commit scope. With discovered packages, the name
-of the directory of each package is a commit scope beside the name of
-the package. So is the name of each directory in `crates/`, `packages/`,
-`modules/` or `libs/` that has a version file, also if a workspace list
-decides the packages or excludes this directory. This holds for each
-form of `scopes`. If `[[packages]]` lists the packages, only the names of
-the directories in `crates/`, `packages/` and `modules/` are scopes, and
-only if `scopes` is not an explicit list.
+The old name is still a commit scope if it is the name of the directory. With
+discovered packages, the name of the directory of each package is a commit scope
+beside the name of the package. So is the name of each directory in `crates/`,
+`packages/`, `modules/` or `libs/` that has a version file, also if a workspace
+list decides the packages or excludes this directory. This holds for each form
+of `scopes`. If `[[packages]]` lists the packages, the names of their
+directories are not added. The names of the directories in `crates/`,
+`packages/` and `modules/` are then scopes only if `scopes` is not an explicit
+list.
 
 **Per-package bump algorithm:**
 
@@ -3200,7 +3203,8 @@ git std lint --range main..HEAD --format json
    `scopes = "auto"` (discover from `crates/*/`, `packages/*/`,
    `modules/*/` directory names), or `scopes = ["auth", "api"]`
    (explicit allowlist). In monorepo mode, discovered package names and
-   directory scopes are included for each form of `scopes`.
+   directory scopes are included for each form of `scopes`. If
+   `[[packages]]` lists the packages, only their names are included.
    In `"auto"` mode, a meta-scope
    (`default_scope`, defaulting to `"root"`) is appended to the
    discovered list and proactively suggested when staged changes

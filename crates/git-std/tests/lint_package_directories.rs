@@ -192,10 +192,63 @@ fn context_lists_both_names() {
             ("package.json", NPM),
             ("libs/web/package.json", WEB),
         ]);
+        std::fs::write(repo.path().join("libs/web/index.js"), "").unwrap();
+        git(repo.path(), &["add", "."]);
         let output = std_command(repo.path(), &["--context"]);
         assert!(output.status.success(), "{output:?}");
         let rendered = text(&output.stdout);
         let line = rendered.lines().find(|line| line.starts_with("Scopes:"));
         assert_eq!(line, Some(expected), "{rendered}");
+        assert!(!rendered.contains("Staged path"), "{rendered}");
+    }
+}
+
+/// `web` is the directory of a package, and the others are directories with a version file.
+#[test]
+fn each_source_of_directory_scopes_in_each_form() {
+    for scopes in ["", "scopes=['ci']\n", "scopes='auto'\n"] {
+        let config = format!("{scopes}{CONFIG}");
+        let repo = repository(&[
+            (".git-std.toml", config.as_str()),
+            ("package.json", r#"{"workspaces":["apps/*"]}"#),
+            ("apps/web/package.json", WEB),
+            ("apps/unlisted/VERSION", "1.0.0"),
+            ("crates/in-crates/VERSION", "1.0.0"),
+            ("packages/in-packages/VERSION", "1.0.0"),
+            ("modules/in-modules/VERSION", "1.0.0"),
+            ("libs/in-libs/VERSION", "1.0.0"),
+        ]);
+        for (scope, code) in [
+            ("web", 0),
+            ("in-crates", 0),
+            ("in-packages", 0),
+            ("in-modules", 0),
+            ("in-libs", 0),
+            ("unlisted", 1),
+        ] {
+            let message = format!("fix({scope}): change");
+            let output = std_command(repo.path(), &["lint", &message]);
+            assert_eq!(output.status.code(), Some(code), "{config}{output:?}");
+        }
+    }
+}
+
+#[test]
+fn context_scopes_line_without_strict_and_without_scopes() {
+    let config = "monorepo = true\n";
+    let files = [
+        (".git-std.toml", config),
+        ("package.json", NPM),
+        ("libs/web/package.json", WEB),
+    ];
+    for (files, expected) in [
+        (&files[..], Some("Scopes: @s/web, root, web (optional)")),
+        (&files[..1], None),
+    ] {
+        let repo = repository(files);
+        let output = std_command(repo.path(), &["--context"]);
+        let rendered = text(&output.stdout);
+        let line = rendered.lines().find(|line| line.starts_with("Scopes:"));
+        assert_eq!(line, expected, "{rendered}");
     }
 }

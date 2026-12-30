@@ -45,7 +45,8 @@ description: Author a conventional commit for staged changes using git std — u
   are discovered from `crates/*`, `packages/*`, `modules/*`. With monorepo
   mode, discovered package names and directory names are also scopes, as are
   directories with version files in `crates/`, `packages/`, `modules/` and
-  `libs/`.
+  `libs/`. If `[[packages]]` lists the packages, their directory names are not
+  added.
   A meta-scope (`default_scope`, `"root"` unless overridden) is also appended
   to the discovered list for root-only or cross-cutting commits.
 - If `--context` warned about an unmatched scope path, **don't silently fall

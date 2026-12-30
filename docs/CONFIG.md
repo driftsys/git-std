@@ -208,7 +208,8 @@ Default types: `feat`, `fix`, `docs`, `style`, `refactor`,
 
 **Scopes behavior:**
 
-- **Not set** (default) — any scope accepted outside monorepo mode
+- **Not set** (default) — any scope accepted, except with
+  both `strict` and `monorepo`
 - **`scopes = "auto"`** — discover scopes from workspace
   layout (`crates/*`, `packages/*`, `modules/*`)
 - **`scopes = ["auth", "api"]`** — explicit allowlist
@@ -224,7 +225,8 @@ for a scope only if `scopes` is set.
 
 With `scopes = "auto"`, if staged changes touch a top-level
 directory that doesn't match any discovered scope (e.g. a new
-folder outside `crates/`, `packages/`, `modules/`), both
+folder outside `crates/`, `packages/`, `modules/`), and no directory
+on the path of the file has the name of a scope, both
 `git std --context` and the interactive `git std commit` scope
 prompt surface a hint — the prompt offers an "other" choice to
 type the new scope directly, and `.git-std.toml` can be updated
