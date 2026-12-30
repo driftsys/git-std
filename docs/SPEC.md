@@ -395,7 +395,9 @@ This replaces the previous behavior that allowed unrelated staged changes.
 A `.git-std.toml` that cannot be used (section 3.1) is checked first: the bump
 ends with exit code `2` and `GITSTD-IO-READ`, also if the same edit made the tree
 dirty or changed an input of `--expect-plan`. The same holds for a `regex` in
-`version_files` that is not valid (section 2.3.2).
+`version_files` that is not valid (section 2.3.2). The checks of the options
+with `--stable`, and of `--minor` without it, come before the checks of the
+regex and of the working tree.
 
 Calculate the next version from conventional commits
 since the last tag, update version files, generate
@@ -616,14 +618,17 @@ commits are complete: fetch the tags.
 | `--minor`                | Use minor bump (instead of major) when advancing main after `--stable`. Needs `--stable`                                                                                                                                                       |
 
 **Options that cannot be combined:** each of the following stops the bump
-with exit code `2` before any change, also with `--dry-run`:
+with exit code `2` before any change, also with `--dry-run`. If another check
+comes first, such as the one for uncommitted changes, the bump stops with the
+message and the exit code of that check:
 
 - `--prerelease` with `--release-as`. For a prerelease of an exact version,
   give the full version: `--release-as 2.0.0-rc.1`.
 - `--prerelease` with `--first-release`.
 - `--stable` with `--release-as`, `--prerelease` or `--first-release`.
 - `--minor` without `--stable`.
-- With `scheme = "patch"`: `--release-as` with any value other than `patch`.
+- In a single project with `scheme = "patch"`: `--release-as` with any value
+  other than `patch`, in any letter case.
 
 `--release-as` takes priority over `--first-release`: the release has the
 version of `--release-as`.

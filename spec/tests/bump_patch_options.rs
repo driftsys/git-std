@@ -105,6 +105,15 @@ fn first_release_checks_existing_tag() {
 }
 
 #[test]
+fn first_release_uses_the_tag_and_not_the_version_file() {
+    let mut repo = project("3.0.0\n");
+    repo.create_tag("v1.0.0");
+    repo.add_commit("fix: one");
+    let text = bump(&repo, &["--first-release", "--dry-run"], 2);
+    assert!(text.contains("tag 'v1.0.0' already exists"), "{text}");
+}
+
+#[test]
 fn breaking_change_precedes_tag_check() {
     let mut repo = tagged();
     repo.add_commit("feat!: remove API");
@@ -112,6 +121,8 @@ fn breaking_change_precedes_tag_check() {
     assert!(
         text.contains("breaking change not allowed on patch-only branch (use --force to override)")
     );
+    let text = bump(&repo, &["--first-release", "--force"], 2);
+    assert!(text.contains("tag 'v1.0.0' already exists"), "{text}");
 }
 
 #[test]

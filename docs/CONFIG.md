@@ -198,13 +198,13 @@ Default types: `feat`, `fix`, `docs`, `style`, `refactor`,
   within the same period, resets on period change. No
   `--prerelease`.
 - **`patch`** — increments only the patch number and never touches
-  major/minor. `--release-as` takes priority over `--first-release`.
-  With `--first-release` alone, the bump releases the current version.
-  If a release tag of this version exists, the bump stops with exit code `2`.
-  Breaking changes require `--force` except for an initial release without a
-  release tag or the first release of a package in a monorepo. Intended for
-  maintenance/LTS branches. No `--prerelease`.
-  `--release-as` accepts only `patch`.
+  major/minor. In a single project, `--release-as` accepts only `patch` and
+  takes priority over `--first-release`. With `--first-release` alone, the
+  bump releases the current version. If a release tag of this version exists,
+  the bump stops with exit code `2`. In monorepo mode, `--first-release` is
+  refused. Breaking changes require `--force`, except with `--first-release`
+  alone if there is no release tag, and for the first release of a package in
+  a monorepo. Intended for maintenance/LTS branches. No `--prerelease`.
 
 **Scopes behavior:**
 

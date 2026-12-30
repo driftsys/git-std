@@ -171,7 +171,8 @@ count.
 | `--expect-plan <id>`    | Apply only if current inputs reproduce a prior dry-run plan ID                                                                                                                                       |
 
 An option that cannot be used with another one stops the bump with exit code
-`2` before any change. `--release-as` takes priority over `--first-release`.
+`2` before any change, if no other check stops it first. `--release-as` takes
+priority over `--first-release`.
 For a prerelease of an exact version, give the full version:
 `git std bump --release-as 2.0.0-rc.1`.
 

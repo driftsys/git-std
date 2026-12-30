@@ -14,7 +14,8 @@ use super::{BumpOptions, FinalizeContext};
 /// Parse a `--release-as` value as a semver bump level.
 ///
 /// Returns `Some(level)` for `"patch"`, `"minor"`, `"major"` (case-insensitive).
-/// Returns `None` for anything else (treated as an exact version string).
+/// Returns `None` for anything else: semver and calver take it as an exact version, and
+/// the patch scheme refuses it.
 pub(super) fn parse_release_level(s: &str) -> Option<standard_version::BumpLevel> {
     match s.to_ascii_lowercase().as_str() {
         "patch" => Some(standard_version::BumpLevel::Patch),

@@ -122,9 +122,15 @@ fn refused_stable_changes_nothing() {
         }
         let before = repo.snapshot_state();
         let branches = repo.git(&["branch", "--list"]);
-        refused(&repo, &["--stable", "--prerelease", "--yes"], PRE);
-        assert_eq!(repo.snapshot_state(), before);
-        assert_eq!(repo.git(&["branch", "--list"]), branches);
+        for (args, message) in [
+            (&["--prerelease"][..], PRE),
+            (&["--release-as", "2.0.0"], RELEASE),
+            (&["--first-release"], FIRST),
+        ] {
+            refused(&repo, &[&["--stable", "--yes"], args].concat(), message);
+            assert_eq!(repo.snapshot_state(), before);
+            assert_eq!(repo.git(&["branch", "--list"]), branches);
+        }
         assert!(repo.git(&["branch", "--list", "stable-v1.0"]).is_empty());
     }
 }
