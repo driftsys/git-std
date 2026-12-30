@@ -30,6 +30,12 @@ pub enum VersionFileError {
     /// A user-supplied regex pattern is invalid or has no capture groups.
     #[error("invalid regex: {0}")]
     InvalidRegex(String),
+    /// The first capture group does not cover the version being replaced.
+    #[error("the first capture group of the regex does not capture the whole version")]
+    PartialCapture,
+    /// The first capture group captures text outside the version.
+    #[error("the first capture group of the regex captures '{0}', which is not a version")]
+    NotAVersion(String),
 }
 
 // ---------------------------------------------------------------------------

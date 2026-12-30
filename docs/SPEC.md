@@ -691,10 +691,11 @@ stop the bump, unless an entry updates it, and stays as it is. For a valid
 one, see step 11. A symbolic link in place of a version file that the bump
 writes stops the bump, also if Git ignores the link.
 
-The bump checks the files again after a `pre-bump` hook, and then stops before
-it writes a version. It also stops then if the hook removed the version from a
-file that the built-in update or the package manager would write. The hook can
-remove the whole file, or let a crate inherit its version.
+The bump repeats its manifest and path checks after a `pre-bump` hook, and
+then stops before it writes a version if one fails. It also stops then if the
+hook removed the version from a file that the built-in update or the package
+manager would write. The hook can remove the whole file, or let a crate inherit
+its version.
 
 The bump also stops at such a manifest of a crate that has no version or
 inherits it, although it possibly has nothing to write there. It does not stop
@@ -1047,6 +1048,42 @@ Rules:
 - If a literal file doesn't exist, warn and skip (not an
   error).
 - If the regex doesn't match, warn and skip.
+- If the write of an entry would damage the file, the bump stops with
+  exit code `2` and `GITSTD-IO-WRITE`, for example with `cannot update
+  meta.txt: the first capture group of the regex does not capture the
+  whole version`. The bump stops in these four cases:
+
+  - After the write, the new version at the start of the first group is
+    directly followed by an ASCII digit, and the pattern does not capture
+    exactly the new version at that place.
+  - The current version is known, the content at the start of the first
+    group starts with it, the group is shorter than the current version,
+    and the whole new version does not already stand at that place in the
+    content. The match must also end before the end of the current version,
+    or the rest of the current version after the group must start with `.`
+    or a digit. So `([0-9.]+)-dev` can keep `-dev`.
+    A version stands whole when no ASCII letter, digit, `.`, `-` or `+`
+    follows it directly.
+  - The current version is known, and the first group starts inside it,
+    after its first character, as in `1\.0\.(\d+)`. This does not count if a
+    digit, or `.` and a digit, follows the current version, or if the current
+    or the new version starts at the group.
+  - The current version is known, the first group is not empty and does
+    not start with an ASCII digit, the pattern does not match the updated
+    content with its first group at the same place, and the original
+    content from the start of the group to the end of the match contains
+    the current version.
+
+  The current version is the one of the last release tag or, without a tag,
+  the one in the version files, if it is a valid semver version. Without a
+  current version, only the first rule applies.
+  An empty group, as in `version = ""`, is allowed.
+  The bump checks this before it changes any file, also with `--dry-run`
+  and `--stable`. It checks each entry again with the first rule directly
+  before writing the file, including changes made by a `pre-bump` hook. For
+  a version file that a built-in update or a package manager writes in this
+  release, except a `VERSION` file, it checks only then, and the files that
+  were written before stay changed. A lock file is checked before any change.
 - If the regex matches, but Git tracks the file only with a path that
   differs in case from the one of the entry, the bump stops with exit code
   `2` before it changes any file, for example with `cannot update App.txt:
@@ -2651,6 +2688,7 @@ patch, a `version_files` pattern that is not valid is still reported first.
 | `monorepo = true` and no package is found                                                                                                          | Always                       | `GITSTD-BUMP-PLAN`                    |
 | Two packages have the same name, or tag prefixes of packages or the root cannot be told apart                                                      | Always                       | `GITSTD-BUMP-PLAN`                    |
 | A version file that the bump writes for the project or the root is not valid, is a symbolic link or is behind one, or has another case than in Git | When the label is not `none` | `GITSTD-IO-WRITE` or `GITSTD-IO-READ` |
+| A `version_files` entry of the project or the root would damage its file, and the bump finds this before the write (section 2.3.2)                 | When the label is not `none` | `GITSTD-IO-WRITE`                     |
 | The tag of the next version exists, is invalid, or collides by letter case (section 2.3 step 6)                                                    | When the label is not `none` | `GITSTD-BUMP-PLAN`                    |
 
 In a bare repository with a version tag, only the regex and tag checks apply.
@@ -2686,8 +2724,9 @@ because the version files can decide which tag is the latest release.
 - in monorepo mode, a stop that comes from the release of a package: a tag of
   a package that exists, is invalid, or collides by letter case with an
   existing tag or directory below `refs/tags` (section 2.3 step 6), a version
-  file of a package that is not valid, two packages in one directory with
-  different new versions, a breaking change in a package with
+  file of a package that is not valid, a `version_files` entry of a package
+  that would damage its file, two packages in one directory with different new
+  versions, a breaking change in a package with
   `scheme = "patch"`, two releases with the same tag or tags that collide by
   letter case (section 2.3.3), a release tag with the name of a directory.
 

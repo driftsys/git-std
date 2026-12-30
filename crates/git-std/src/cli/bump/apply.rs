@@ -8,7 +8,7 @@ use crate::contract::ContractMetadata;
 use crate::git;
 use crate::ui;
 
-use super::current_version::{check_project_paths, project_files};
+use super::current_version::{check_project_paths, project_files, project_version};
 use super::error::{
     lifecycle_failure, machine_or_human_error, plan_diverged, read_changelog, refuse_existing_tag,
     version_file_failure,
@@ -85,6 +85,19 @@ pub(super) fn finalize_bump(
     }
 
     if let Err(failure) = check_project_paths(workdir, config) {
+        return version_file_failure(opts, workdir, &failure);
+    }
+
+    // Without a release tag, the files give the current version.
+    let current = ctx.prev_version.map(String::from);
+    let current = current.or_else(|| Some(project_version(dir, config)?.to_string()));
+    if let Err(failure) = crate::ecosystem::check_pattern_writes(
+        workdir,
+        &custom_files,
+        &packages,
+        current.as_deref(),
+        new_version,
+    ) {
         return version_file_failure(opts, workdir, &failure);
     }
 

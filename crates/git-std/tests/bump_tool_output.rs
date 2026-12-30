@@ -167,6 +167,37 @@ fn a_tool_does_not_run_for_a_manifest_without_a_version() {
     }
 }
 
+#[test]
+fn non_utf8_manifest_without_version_is_untouched() {
+    for prefix in ["", "a/"] {
+        let config = if prefix.is_empty() {
+            "monorepo = false\n"
+        } else {
+            "monorepo = true\n[[packages]]\nname = 'a'\npath = 'a'\n"
+        };
+        let repo = repository(&[(".git-std.toml", config)]);
+        let path = repo.path();
+        let package = format!("{prefix}package.json");
+        let version = format!("{prefix}VERSION");
+        std::fs::create_dir_all(path.join(prefix)).unwrap();
+        let bytes = b"{\"name\": \"caf\xe9\"}\n";
+        std::fs::write(path.join(&package), bytes).unwrap();
+        std::fs::write(path.join(&version), "1.0.0\n").unwrap();
+        git(path, &["add", "."]);
+        git(path, &["commit", "-m", "feat: add manifest"]);
+        let tools = [(
+            "npm",
+            "[ \"$1\" = version ] || exit 0\necho '{\"version\":\"9.9.9\"}' > package.json\n",
+        )];
+        bump_with(path, &["--skip-changelog"], &tools);
+        assert_eq!(std::fs::read(path.join(&package)).unwrap(), bytes);
+        assert_eq!(
+            git(path, &["show", "--name-only", "--format=", "HEAD"]),
+            format!("{version}\n")
+        );
+    }
+}
+
 /// npm reads a manifest with a byte order mark, which some Windows editors write.
 #[test]
 fn a_tool_runs_for_a_manifest_that_starts_with_a_byte_order_mark() {

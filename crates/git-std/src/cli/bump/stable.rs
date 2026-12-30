@@ -112,6 +112,16 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
     if let Err(failure) = check_project_paths(&workdir, config) {
         return version_file_failure(opts, &workdir, &failure);
     }
+    let custom_files = config::find_custom_version_files(&workdir, &config.version_files);
+    if let Err(failure) = crate::ecosystem::check_pattern_writes(
+        &workdir,
+        &custom_files,
+        &super::current_version::project_files(&workdir, config),
+        Some(&cur_ver.to_string()),
+        &new_version.to_string(),
+    ) {
+        return version_file_failure(opts, &workdir, &failure);
+    }
     if !opts.skip_changelog
         && let Err(code) = read_changelog(opts, &workdir, &workdir.join("CHANGELOG.md"))
     {

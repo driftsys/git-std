@@ -45,6 +45,7 @@ pub(super) fn without_tag(
         return print_error(opts, stop.code, stop.message);
     }
 
+    let mut current = None;
     let (version, label) = if config.scheme == Scheme::Calver {
         match calver(config, None) {
             Ok(version) => (version, "calver".to_string()),
@@ -56,16 +57,17 @@ pub(super) fn without_tag(
         {
             return print_error(opts, "GITSTD-IO-READ", failure.message(workdir));
         }
-        let base = base_version(dir, config);
+        current = base_version(dir, config);
+        let zero = semver::Version::new(0, 0, 0);
+        let base = current.clone().unwrap_or(zero);
         match from_commits(dir, config, &base, &head, None) {
             Ok(plan) => plan,
             Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e),
         }
     };
     if label != "none" {
-        // Semver and patch validated the base files before computing the version.
-        let unchecked = root.as_deref().filter(|_| config.scheme == Scheme::Calver);
-        match super::stops::release(dir, unchecked, config, &version) {
+        let current = current.map(|version| version.to_string());
+        match super::stops::release(dir, root.as_deref(), config, current.as_deref(), &version) {
             Ok(Some(stop)) => return print_error(opts, stop.code, stop.message),
             Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string()),
             Ok(None) => {}
@@ -75,13 +77,12 @@ pub(super) fn without_tag(
 }
 
 /// Use the same files as the bump before the first release.
-fn base_version(dir: &Path, config: &ProjectConfig) -> semver::Version {
+fn base_version(dir: &Path, config: &ProjectConfig) -> Option<semver::Version> {
     if config.monorepo {
         root_version(dir, config)
     } else {
         project_version(dir, config)
     }
-    .unwrap_or_else(|| semver::Version::new(0, 0, 0))
 }
 
 /// The next version and the bump label, as `git std bump` plans them.
