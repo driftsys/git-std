@@ -79,7 +79,7 @@ fn a_tracked_file_that_also_matches_gitignore_stops_the_bump() {
     }
 }
 
-/// The bump would write it, and Git would then refuse to add it to the release.
+/// The bump would write it.
 #[test]
 fn an_ignored_file_that_an_entry_updates_stops_the_bump() {
     let entry = "[[version_files]]\npath = \"package.json\"\nregex = '\"version\": \"(.*?)\"'\n";
