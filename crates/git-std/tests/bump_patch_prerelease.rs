@@ -120,7 +120,10 @@ fn prerelease_is_refused_before_a_breaking_change() {
 }
 
 #[test]
-fn stable_ignores_prerelease_on_a_patch_branch() {
+fn stable_refuses_prerelease_on_a_patch_branch() {
     let repo = repository();
-    bump(repo.path(), &["--stable", "--prerelease", "--dry-run"]).success();
+    bump(repo.path(), &["--stable", "--prerelease", "--dry-run"])
+        .code(2)
+        .stdout("")
+        .stderr("error: --prerelease cannot be used with --stable\n");
 }

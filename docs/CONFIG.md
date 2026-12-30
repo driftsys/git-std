@@ -197,12 +197,14 @@ Default types: `feat`, `fix`, `docs`, `style`, `refactor`,
   `calver_format` (default `YYYY.MM.PATCH`). Patch increments
   within the same period, resets on period change. No
   `--prerelease`.
-- **`patch`** — always increments patch only, never touches
-  major/minor. Breaking changes rejected unless `--force` is
-  used. Without a release tag, `--first-release` keeps the
-  version in the version files. The first release of a package
-  in a monorepo does not need `--force`. Intended for
-  maintenance/LTS branches. No `--prerelease`.
+- **`patch`** — increments only the patch number and never touches
+  major/minor. In a single project, `--release-as` accepts only `patch` and
+  takes priority over `--first-release`. With `--first-release` alone, the
+  bump releases the current version. If a release tag of this version exists,
+  the bump stops with exit code `2`. In monorepo mode, `--first-release` is
+  refused. Breaking changes require `--force`, except with `--first-release`
+  alone if there is no release tag, and for the first release of a package in
+  a monorepo. Intended for maintenance/LTS branches. No `--prerelease`.
 
 **Scopes behavior:**
 

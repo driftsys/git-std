@@ -141,6 +141,19 @@ pub fn run(config: &crate::config::ProjectConfig, opts: &BumpOptions) -> i32 {
             "--stable does not expose the versioned JSON bump contract",
         );
     }
+    if opts.stable.is_some() {
+        if opts.release_as.is_some() {
+            return unsupported_contract(opts, "--release-as cannot be used with --stable");
+        }
+        if opts.prerelease.is_some() {
+            return unsupported_contract(opts, "--prerelease cannot be used with --stable");
+        }
+        if opts.first_release {
+            return unsupported_contract(opts, "--first-release cannot be used with --stable");
+        }
+    } else if opts.minor {
+        return unsupported_contract(opts, "--minor needs --stable");
+    }
     if opts.expect_plan.is_some() && config.monorepo {
         return unsupported_contract(
             opts,

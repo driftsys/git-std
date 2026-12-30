@@ -124,16 +124,19 @@ pub enum Command {
         /// Print the full plan without writing anything.
         #[arg(long)]
         dry_run: bool,
-        /// Bump as pre-release (e.g. `2.0.0-rc.1`). Uses default tag from config if no value given.
+        /// Bump as pre-release (e.g. `2.0.0-rc.1`). Uses default tag from config
+        /// if no value given. Not with --release-as, --first-release or --stable.
         #[arg(long, num_args = 0..=1, default_missing_value = "")]
         prerelease: Option<String>,
         /// Force a specific version, or "patch"/"minor"/"major" to force that
         /// bump level even with no bump-worthy commits (e.g. a docs-only
-        /// release). In a monorepo, a bump without --stable
-        /// accepts only a level, together with --package.
+        /// release). In a monorepo, accepts only a level, together with --package.
+        /// The patch scheme accepts only "patch".
+        /// Not with --prerelease or --stable.
         #[arg(long)]
         release_as: Option<String>,
-        /// Use current version for initial changelog (no bump).
+        /// Use current version for initial changelog (no bump). The calver scheme
+        /// uses the current date instead. Not with --prerelease or --stable.
         #[arg(long)]
         first_release: bool,
         /// Confirm an intentional 0.x → 1.0 promotion (API-stability commitment).
@@ -159,6 +162,7 @@ pub enum Command {
         #[arg(long, num_args = 0..=1, default_missing_value = "")]
         stable: Option<String>,
         /// Use minor bump (instead of major) when advancing main after --stable.
+        /// Needs --stable.
         #[arg(long)]
         minor: bool,
         /// Output format.

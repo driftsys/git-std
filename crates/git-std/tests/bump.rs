@@ -97,7 +97,11 @@ fn bump_help_shows_flags() {
         "--minor",
         "--push",
     ] {
-        assert!(stdout.contains(flag), "bump help should list '{flag}' flag");
+        let is_listed = stdout.lines().any(|line| {
+            let line = line.trim_start();
+            line.strip_prefix("-S, ").unwrap_or(line).starts_with(flag)
+        });
+        assert!(is_listed, "bump help should list '{flag}' flag");
     }
 }
 

@@ -14,7 +14,8 @@ use super::{BumpOptions, FinalizeContext};
 /// Parse a `--release-as` value as a semver bump level.
 ///
 /// Returns `Some(level)` for `"patch"`, `"minor"`, `"major"` (case-insensitive).
-/// Returns `None` for anything else (treated as an exact version string).
+/// Returns `None` for anything else: semver and calver take it as an exact version, and
+/// the patch scheme refuses it.
 pub(super) fn parse_release_level(s: &str) -> Option<standard_version::BumpLevel> {
     match s.to_ascii_lowercase().as_str() {
         "patch" => Some(standard_version::BumpLevel::Patch),
@@ -142,6 +143,26 @@ pub(super) fn run_calver(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
 
 /// Run the standard semver bump path.
 pub(super) fn run_semver(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
+    if opts.prerelease.is_some() {
+        if opts.release_as.is_some() {
+            return machine_or_human_error(
+                opts,
+                "GITSTD-INVALID-ARGUMENT",
+                "--prerelease cannot be used with --release-as (for a prerelease of an exact \
+                 version, give the full version, for example --release-as 2.0.0-rc.1)",
+                2,
+            );
+        }
+        if opts.first_release {
+            return machine_or_human_error(
+                opts,
+                "GITSTD-INVALID-ARGUMENT",
+                "--prerelease cannot be used with --first-release",
+                2,
+            );
+        }
+    }
+
     let dir = std::path::Path::new(".");
 
     let tag_prefix = &config.versioning.tag_prefix;
@@ -274,9 +295,7 @@ pub(super) fn run_semver(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
         );
     }
 
-    let bump_reason = if opts.first_release {
-        "first release".to_string()
-    } else if let Some(ref forced) = opts.release_as {
+    let bump_reason = if let Some(ref forced) = opts.release_as {
         if let Some(level) = parse_release_level(forced) {
             let level_name = match level {
                 standard_version::BumpLevel::Patch => "patch",
@@ -287,6 +306,8 @@ pub(super) fn run_semver(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
         } else {
             format!("forced as {forced}")
         }
+    } else if opts.first_release {
+        "first release".to_string()
     } else if let Some(level) = standard_version::determine_bump(&parsed) {
         let is_pre1 = cur_ver.major == 0;
         let reason = match (level, is_pre1) {
