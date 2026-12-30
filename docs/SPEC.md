@@ -395,9 +395,10 @@ This replaces the previous behavior that allowed unrelated staged changes.
 A `.git-std.toml` that cannot be used (section 3.1) is checked first: the bump
 ends with exit code `2` and `GITSTD-IO-READ`, also if the same edit made the tree
 dirty or changed an input of `--expect-plan`. The same holds for a `regex` in
-`version_files` that is not valid (section 2.3.2). The checks of the options
-with `--stable`, and of `--minor` without it, come before the checks of the
-regex and of the working tree.
+`version_files` that is not valid (section 2.3.2). Three checks of the
+options come before the checks of the regex and of the working tree: the options
+that `--stable` refuses, `--minor` without `--stable`, and the options that
+monorepo mode does not support.
 
 Calculate the next version from conventional commits
 since the last tag, update version files, generate
@@ -1018,12 +1019,13 @@ Rules:
   before any change, also with `--dry-run` and `--stable`, for a package that
   is not released or without `monorepo = true`, and if no file matches the
   `path`. It stops with exit code `2` and `GITSTD-IO-READ`, and names the entry,
-  its package and the cause. The version files can decide which release is the
-  latest one (section 2.3), so with semver and patch, `version` checks the
-  entries before it looks for a tag. With calver, `version` checks them only
-  when it plans the next version (section 2.10). In text mode, a failed check
-  gives exit code `1`. `tag` refuses the commit. The other commands do not
-  check the entries.
+  its package and the cause. If one of the three checks of the options that come
+  first refuses the command, the bump reports that error instead. The version
+  files can decide which release is the latest one (section 2.3), so with semver
+  and patch, `version` checks the entries before it looks for a tag. With
+  calver, `version` checks them only when it plans the next version (section
+  2.10). In text mode, a failed check gives exit code `1`. `tag` refuses the
+  commit. The other commands do not check the entries.
 - If a literal file doesn't exist, warn and skip (not an
   error).
 - If the regex doesn't match, warn and skip.
