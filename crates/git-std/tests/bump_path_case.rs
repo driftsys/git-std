@@ -269,22 +269,6 @@ fn a_file_system_that_keeps_the_names_apart_does_not_stop_the_bump() {
     }
 }
 
-/// The path of the package has another case, and not the one of the entry. The release
-/// commit does not contain the file (#808).
-#[test]
-fn the_path_of_a_package_does_not_stop_the_bump() {
-    if !ignores_case() {
-        return;
-    }
-    let config = PACKAGE_A.replace("path = \"a\"", "path = \"A\"")
-        + &entry("packages.version_files", "app.txt");
-    let repo = repository(&[(".git-std.toml", &config), ("a/app.txt", CONTENT)]);
-    let args = ["bump", "--package", "a", "--release-as", "patch"];
-    succeeds(repo.path(), &args);
-    let tags = git(repo.path(), &["tag", "--points-at", "HEAD"]);
-    assert!(tags.lines().any(|tag| tag == "a@1.0.1"), "{tags}");
-}
-
 /// Some file systems open a name in both Unicode forms.
 #[test]
 fn an_accented_letter_in_another_unicode_form_does_not_stop_the_bump() {

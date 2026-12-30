@@ -242,6 +242,14 @@ pub fn try_sync(root: &Path, lock_file: &str, tool: &str, args: &[&str]) -> Sync
 // Registry
 // ---------------------------------------------------------------------------
 
+/// Whether `name` is the name of a version file that git-std finds without configuration.
+pub(crate) fn is_version_file(name: &str) -> bool {
+    let ecosystems = all_ecosystems();
+    ecosystems
+        .iter()
+        .any(|eco| eco.version_files().contains(&name))
+}
+
 /// Return all known ecosystems in detection priority order.
 fn all_ecosystems() -> Vec<Box<dyn Ecosystem>> {
     vec![

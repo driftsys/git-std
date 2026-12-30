@@ -1092,14 +1092,12 @@ Rules:
   which can differ from the name on the disk, and also checks the files
   that a glob matches. An entry counts only if the bump gives its project
   or package a new version. Entries of a package do not count with
-  `--stable`. This can only happen on a file system that ignores case, such
-  as the default one of macOS or Windows. Only the builds for macOS and
-  Windows find the difference. The one for Linux does not, for example in
-  WSL.
-- The bump does not check the case of the `path` of a package. If Git tracks
-  the directory with another case, the bump does not stop, but the release
-  commit does not contain the changes of the version files of the package,
-  and `git std tag` refuses it (#808).
+  `--stable`. This happens on a file system that ignores case, such as the
+  default one of macOS or Windows, also for a Linux build, for example in WSL.
+  On Unix, two names are one file if the device and the inode are equal, so a
+  hard link with another case stops the bump too.
+- The case of the `path` of a package is checked for each package, listed
+  or discovered (section 2.3.3).
 - Multiple `[[version_files]]` entries are supported.
 
 #### 2.3.3 Monorepo Mode
@@ -1174,9 +1172,9 @@ compared with npm 11.17.0 and yarn 4.19.0:
   a wildcard before the first `**`, such as `Sub` in `apps/*/Sub/*`, is not
   compared with the names in the directory: the operating system looks it up, as
   for an entry without a wildcard. Write it exactly as Git tracks it: with
-  another letter case on macOS or Windows, git-std finds the package but not its
-  commits. After `**`, a name must have the exact letter case of the directory
-  on every system.
+  another letter case on macOS or Windows, the bump stops, unless another entry
+  gives the directory with the letter case of the disk. After `**`, a name must
+  have the exact letter case of the directory on every system.
 - An exclusion can also match the text of another entry and then removes this
   entry, as in npm: `packages/**`, `!packages/*` gives nothing. It does not do
   this if a later entry matches the exclusion.
@@ -1255,8 +1253,9 @@ The rules were compared with Deno 2.9.8:
   and `.git` are not searched. With `"vendor": true` in the root manifest,
   `vendor` in the root is not searched either.
 - Write the part before the first wildcard exactly as Git tracks it. With
-  another letter case or through a link, git-std can find a package but not its
-  commits.
+  another letter case, the bump stops, unless another entry gives the directory
+  with the letter case of the disk. Through a link, git-std can find a package
+  but not its commits.
 - An exclusion removes only directories that patterns give, not a path entry.
   Its position in the list has no effect. `!x` removes `x` and not the
   directories below it; `!x/**` removes both. `!x` without a wildcard needs the
@@ -1304,6 +1303,21 @@ UTF-8 and has a version, the bump stops with an error.
 
 **Names and tags of the packages:**
 
+The path of a package must have the letter case with which Git tracks the
+directory. If Git tracks no file below the path as written, but tracks
+the same directory with another letter case, the bump stops with exit
+code `2` before it changes any file, for example with `the package 'a'
+has the path 'Pkg', but Git tracks the directory as 'pkg' (write the path
+as Git tracks it in the workspace list or in [[packages]], or rename the
+directory)`. This also holds with `--dry-run`, `--stable` and
+`--package`, and for a package without a new commit. `version --next` and
+`version --label` stop too. On a file system that keeps the two names
+apart, the path names another directory, and there is no stop. If a
+workspace list gives one directory with two spellings, as in
+`packages/Core`, `packages/*`, the package counts once, with the spelling
+of the disk if an entry has it. A link is not a spelling of its target,
+and two spellings of a path through a link are not merged.
+
 Two packages cannot have the same name, whether they are discovered or listed in
 `[[packages]]`. The bump stops with exit code `2` before it changes any file,
 and names both directories. It also stops if two packages with different names
@@ -1327,7 +1341,7 @@ case, or whose names have a directory part that differs only in letter case,
 as `Web/v1.0.1` and `web/v2.0.1`, on a file system that ignores letter case,
 the bump stops too, except with `--no-tag` or `--no-commit`.
 
-Of two `[[packages]]` entries with the same name and the same directory, only
+Of two `[[packages]]` entries with the same name and the same path, only
 the first counts. If the names are different, both packages are released,
 and each one gets its own tag and changelog section. If the directory has a
 built-in version file, both releases write it, so the bump stops with exit
@@ -1358,8 +1372,8 @@ tag with the name of the directory:
 - The commit of the tag contains the directory of the package.
 - The package has no release tag with its own name. Or the version of the tag is
   higher than the one of each release tag with the name of the package, and the
-  version files of the package have the version of the tag. This second case
-  does not apply to calver.
+  version files of the package have the version of the tag and confirm the
+  release as described below. This second case does not apply to calver.
 
 The order in which the tags with the two names were made has no effect. The stop
 also holds with `--dry-run`, and with `--package` also for a package that is not
@@ -1377,37 +1391,42 @@ selected, or if no package has the given name. There is no stop:
 
 To continue from the last release, add a tag with the name of the package to the
 commit of the tag, and push this tag by its name. The message shows the command
-if the version files of the package have the version of the tag. It shows none
-if this is true for two of the named packages and the same tag, if the new tag
-exists, or if the new tag has a character other than ASCII letters, digits and
-`@/._+-`. On a file system that ignores letter case, the message also omits
-the command if the two tags differ only in letter case and advises giving the
-package the name of its directory in its manifest or in `[[packages]]`.
+if the version files of the package have the version of the tag and confirm
+the release as described below. It shows none if this is true for two of the
+named packages and the same tag, if the new tag exists, or if the new tag has a
+character other than ASCII letters, digits and `@/._+-`. On a file system that
+ignores letter case, the message also omits the command if the two tags differ
+only in letter case and advises giving the package the name of its directory
+in its manifest or in `[[packages]]`.
 
-If the last names of two directories are the same, the tags with this name are
-searched for each of the two packages. A tag outside the history counts for a
-package only if its version is not higher than the version in the files of this
-package (section 2.3).
+If the last names of two directories are the same and no package has this
+name, the tags with this name are searched for each of the two packages. If a
+package has this name, the tags are its tags, and there is no stop for the
+other package. A tag outside the history counts for a package only if its
+version is not higher than the version in the files of this package
+(section 2.3).
 
 The tag can also be from another package that has or had a directory with the
 same name. If that package has a tag with its own name and the same version on
 the same commit, the version files confirm nothing: a package with own release
 tags does not stop the bump, and there is no command for one without. A package
-that was in the repository at that time and has no release yet still stops the
-bump. List all packages in `[[packages]]` in this case. The bump does not find
-the old tags, and does not stop, if a renamed package is now in another
-directory, or if the old name is not the name of its directory. An example is a
-package with the tags of the name in its `deno.json` that now has the name in
-its `package.json`. In these cases, add a tag with the new name to the commit of
-the last release before the bump.
+that was moved counts if its present directory is not in the commit of the tag,
+and a version file in another directory with the same last name, such as
+`package.json`, contains its name in this commit. A package that was deleted is
+not recognised. A package that was in the repository at that time and has no
+release yet still stops the bump. List all packages in `[[packages]]` in this
+case. The bump does not find the old tags for the renamed package itself, and
+does not stop for it, if it is now in another directory, or if the old name is
+not the name of its directory. An example is a package with the tags of the name
+in its `deno.json` that now has the name in its `package.json`. In these cases,
+add a tag with the new name to the commit of the last release before the bump.
 
 `git std tag` refuses a release commit of an older version of git-std that
 contains a name that no package has any more, such as `web` in this example,
 with "unknown release package", and creates no tag. Tag such a commit before the
 update, or create its tags with `git tag`. If the tag of the package has the new
-name, the next bump continues from it. If it has the old name, the next bump
-stops and shows the command for the missing tag. The message has no command if
-the names differ only in letter case and the file system ignores it.
+name, the next bump continues from it. If it has the old name, the stop and
+the command for the missing tag follow the rules above.
 
 The old name is still a commit scope if it is the name of the directory. With
 discovered packages, the name of the directory of each package is a commit scope
@@ -2686,6 +2705,7 @@ patch, a `version_files` pattern that is not valid is still reported first.
 | A `regex` of a `version_files` entry is not valid                                                                                                  | Always                       | `GITSTD-IO-READ`                      |
 | A version file of the root or of a package cannot be read, or a manifest that gives the packages is not valid                                      | Always                       | `GITSTD-IO-READ`                      |
 | `monorepo = true` and no package is found                                                                                                          | Always                       | `GITSTD-BUMP-PLAN`                    |
+| The path of a package has another letter case than in Git                                                                                          | Always                       | `GITSTD-BUMP-PLAN`                    |
 | Two packages have the same name, or tag prefixes of packages or the root cannot be told apart                                                      | Always                       | `GITSTD-BUMP-PLAN`                    |
 | A version file that the bump writes for the project or the root is not valid, is a symbolic link or is behind one, or has another case than in Git | When the label is not `none` | `GITSTD-IO-WRITE` or `GITSTD-IO-READ` |
 | A `version_files` entry of the project or the root would damage its file, and the bump finds this before the write (section 2.3.2)                 | When the label is not `none` | `GITSTD-IO-WRITE`                     |

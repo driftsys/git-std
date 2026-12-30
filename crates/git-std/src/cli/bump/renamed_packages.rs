@@ -87,9 +87,9 @@ impl Renamed {
     }
 }
 
-/// The packages without the name of their directory that have a release tag with this name
-/// on a commit with the directory. A package with a release under its own name is only one
-/// of them if its version files have the higher version of the tag.
+/// Packages with a release tag named after their directory on a commit with
+/// that directory, if no package has this name. A package with its own release tag counts only if its
+/// version files confirm the higher version of the directory tag.
 fn find_renamed(
     workdir: &Path,
     config: &ProjectConfig,
@@ -131,8 +131,24 @@ fn find_renamed(
         let is_taken = pairs.iter().any(|(other, d)| {
             d.name == directory.name && tags.has(&commit, &(prefix(&other.name) + version))
         });
-        let is_in_files = has_version(workdir, config, package, version) && !is_taken;
+        let mut is_in_files = has_version(workdir, config, package, version) && !is_taken;
         if has_release && !is_in_files || !has_directory(workdir, &commit, package)? {
+            continue;
+        }
+        // A moved package may also have had this directory name.
+        if is_in_files {
+            for other in packages {
+                if other.name != package.name
+                    && tags.has(&commit, &(prefix(&other.name) + version))
+                    && !has_directory(workdir, &commit, other)?
+                    && had_directory_named(workdir, &commit, &directory.name, other, package)?
+                {
+                    is_in_files = false;
+                    break;
+                }
+            }
+        }
+        if has_release && !is_in_files {
             continue;
         }
         renamed.push(Renamed {
@@ -177,12 +193,16 @@ fn has_version(
         .is_some_and(|(in_files, version)| in_files.cmp_precedence(&version).is_eq())
 }
 
+/// The path of the directory of `package` as Git lists it.
+fn directory_path(package: &PackageConfig) -> String {
+    let path = crate::config::without_dots(Path::new(&package.path));
+    let names = path.iter().filter_map(|name| name.to_str());
+    names.collect::<Vec<_>>().join("/")
+}
+
 /// Whether `commit` has the directory of `package`.
 fn has_directory(workdir: &Path, commit: &str, package: &PackageConfig) -> Result<bool, GitError> {
-    // For a path with `/` at its end, Git gives the directories below it.
-    let names = Path::new(&package.path).components();
-    let names: Vec<_> = names.filter_map(|name| name.as_os_str().to_str()).collect();
-    let path = names.join("/");
+    let path = directory_path(package);
     let args = [
         "ls-tree",
         "-d",
@@ -193,6 +213,31 @@ fn has_directory(workdir: &Path, commit: &str, package: &PackageConfig) -> Resul
         &path,
     ];
     Ok(!git(workdir, &args)?.is_empty())
+}
+
+/// Whether `owner` had a directory with the last name `name` in `commit`, other than the one
+/// of `package`: a version file there contains its name.
+fn had_directory_named(
+    workdir: &Path,
+    commit: &str,
+    name: &str,
+    owner: &PackageConfig,
+    package: &PackageConfig,
+) -> Result<bool, GitError> {
+    let path = directory_path(package);
+    let args = ["ls-tree", "-r", "--name-only", "--full-tree", "-z", commit];
+    let files = git(workdir, &args)?;
+    let mut manifests = files.split_terminator('\0').filter(|file| {
+        file.rsplit_once('/').is_some_and(|(directory, file)| {
+            directory != path
+                && directory.rsplit('/').next() == Some(name)
+                && crate::ecosystem::is_version_file(file)
+        })
+    });
+    Ok(manifests.any(|file| {
+        let content = git(workdir, &["show", &format!("{commit}:{file}")]);
+        content.is_ok_and(|content| content.contains(&owner.name))
+    }))
 }
 
 /// The commands that add the missing tags. There is none for a package whose release is not

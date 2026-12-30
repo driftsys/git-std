@@ -21,10 +21,12 @@ use super::npm_workspace;
 /// here, because its version is the one of the root.
 pub fn discover_packages(root: &Path) -> Vec<PackageConfig> {
     let mut packages = discover_members(root, &mut ManifestReader::default());
-    // Two patterns can match one directory.
+    // Two patterns can match one directory, or two entries can spell it
+    // with different letter case.
     let mut seen = std::collections::HashSet::new();
     packages
         .retain(|package| !is_root(package) && seen.insert(without_dots(Path::new(&package.path))));
+    super::letter_case::merge_spellings(root, &mut packages);
     packages
 }
 
