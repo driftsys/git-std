@@ -208,19 +208,25 @@ Default types: `feat`, `fix`, `docs`, `style`, `refactor`,
 
 **Scopes behavior:**
 
-- **Not set** (default) — no scope validation, any scope accepted
+- **Not set** (default) — any scope accepted, except with
+  both `strict` and `monorepo`
 - **`scopes = "auto"`** — discover scopes from workspace
   layout (`crates/*`, `packages/*`, `modules/*`)
 - **`scopes = ["auth", "api"]`** — explicit allowlist
 
-When scopes is set (either `"auto"` or an array) and
-`--strict` is used, a scope is required and must be in the
-resolved list. For `git std commit`, the resolved scopes
-populate the interactive scope prompt.
+With `monorepo = true` and discovered packages, the names of the
+packages, the names of their directories, and the names of the
+directories with a version file in `crates/`, `packages/`, `modules/`
+and `libs/` are scopes too, also with an explicit list.
+
+When the resolved scope list is non-empty and strict mode is enabled,
+a scope is required and must be in the resolved list. `git std commit` asks
+for a scope only if `scopes` is set.
 
 With `scopes = "auto"`, if staged changes touch a top-level
 directory that doesn't match any discovered scope (e.g. a new
-folder outside `crates/`, `packages/`, `modules/`), both
+folder outside `crates/`, `packages/`, `modules/`), and no directory
+on the path of the file has the name of a scope, both
 `git std --context` and the interactive `git std commit` scope
 prompt surface a hint — the prompt offers an "other" choice to
 type the new scope directly, and `.git-std.toml` can be updated
@@ -403,7 +409,8 @@ case.
 The `workspace` list of a `deno.json` is used if neither
 Cargo nor npm gives a member. In it, the patterns `*`, `?`
 and `**` and exclusions such as `!packages/old` select the
-packages. A directory with only a `package.json` is a
+packages. An entry without a wildcard for a directory that does not
+exist is ignored. A directory with only a `package.json` is a
 package too, with the name of its directory. If a list with
 entries gives no package, the bump stops, also with
 `--stable`: the subdirectories are not searched for version
@@ -480,12 +487,10 @@ tag, for example:
 git tag @s/web@1.4.2 d38e6d1dfe21c0f0ca1e235ddf6c79fe70eb8d89
 ```
 
-The name of the directory is then still a commit scope only
-if the directory is directly in `crates/`, `packages/` or
-`modules/`. For another directory, `scopes = ["web"]` keeps
-this scope. Such a list replaces the names of the
-directories in these three, so add the ones that you use as
-scopes. The names of the packages stay scopes.
+The name of the directory stays a commit scope beside the new name, for
+each form of `scopes`. If you list the packages in `[[packages]]`, only
+the names of directories in `crates/`, `packages/` and `modules/` stay
+scopes, and only without an explicit list of `scopes`.
 
 `git std changelog` does not stop: until the tag is added,
 `--package` and `--full` list the commits of the package

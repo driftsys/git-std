@@ -21,6 +21,9 @@ const NON_SCOPE_DIRS: &[&str] = &[
 /// Return the first staged file's top-level directory that doesn't match any
 /// entry in `resolved_scopes`.
 ///
+/// A file below a directory that has the name of a scope, such as `libs/web/`
+/// for the scope `web`, matches that scope.
+///
 /// Ignores root-level files (no directory component), dotfiles/dot-directories,
 /// the [`SCOPE_DIRS`] parents (`crates`/`packages`/`modules` themselves aren't
 /// scopes — their children are), and [`NON_SCOPE_DIRS`].
@@ -35,7 +38,8 @@ pub fn unmatched_scope_dir(files: &[String], resolved_scopes: &[String]) -> Opti
         if SCOPE_DIRS.contains(&top) || NON_SCOPE_DIRS.contains(&top) {
             continue;
         }
-        if resolved_scopes.iter().any(|s| s == top) {
+        let mut directories = file.split('/').rev().skip(1);
+        if directories.any(|name| resolved_scopes.iter().any(|scope| scope == name)) {
             continue;
         }
         return Some(top.to_string());
@@ -46,12 +50,18 @@ pub fn unmatched_scope_dir(files: &[String], resolved_scopes: &[String]) -> Opti
 /// Return the candidate scope name for a staged file path, or `None` for a
 /// root-level file (no directory component).
 ///
-/// For files under a [`SCOPE_DIRS`] parent (e.g. `crates/api/...`), the
+/// For a file below a directory with the name of a resolved scope, the candidate
+/// is that scope. For other files under a [`SCOPE_DIRS`] parent (e.g. `crates/api/...`), the
 /// candidate is the child directory name (`api`) — the actual discovered
 /// scope. For any other top-level directory, the candidate is that
 /// directory name itself.
-fn candidate_scope(file: &str) -> Option<String> {
+fn candidate_scope(file: &str, resolved_scopes: &[String]) -> Option<String> {
     let (top, rest) = file.split_once('/')?;
+    let (directories, _) = file.rsplit_once('/')?;
+    let mut directories = directories.split('/');
+    if let Some(scope) = directories.find(|name| resolved_scopes.iter().any(|s| s == name)) {
+        return Some(scope.to_string());
+    }
     if SCOPE_DIRS.contains(&top) {
         let (child, _) = rest.split_once('/').unwrap_or((rest, ""));
         if child.is_empty() {
@@ -71,14 +81,14 @@ fn candidate_scope(file: &str) -> Option<String> {
 ///
 /// A mix of root-level files and exactly one matched scope is *not*
 /// flagged — the single matched scope is still the more accurate choice.
-pub fn meta_scope_suggested(files: &[String]) -> bool {
+pub fn meta_scope_suggested(files: &[String], resolved_scopes: &[String]) -> bool {
     if files.is_empty() {
         return false;
     }
     let mut candidates: Vec<String> = Vec::new();
     let mut any_root_level = false;
     for file in files {
-        match candidate_scope(file) {
+        match candidate_scope(file, resolved_scopes) {
             Some(c) => {
                 if !candidates.contains(&c) {
                     candidates.push(c);
@@ -116,6 +126,14 @@ mod tests {
     }
 
     #[test]
+    fn none_below_a_directory_with_the_name_of_a_scope() {
+        let hint = |file: &str| unmatched_scope_dir(&[file.to_string()], &["web".into()]);
+        assert_eq!(hint("libs/web/src/main.ts"), None);
+        assert_eq!(hint("libs/web"), Some("libs".to_string()));
+        assert_eq!(hint("libs/api/web.ts"), Some("libs".to_string()));
+    }
+
+    #[test]
     fn some_when_top_dir_not_a_resolved_scope() {
         let files = vec!["services/foo/main.rs".to_string()];
         assert_eq!(
@@ -145,13 +163,13 @@ mod tests {
 
     #[test]
     fn meta_scope_not_suggested_when_no_files() {
-        assert!(!meta_scope_suggested(&[]));
+        assert!(!meta_scope_suggested(&[], &[]));
     }
 
     #[test]
     fn meta_scope_suggested_when_all_root_level() {
         let files = vec!["README.md".to_string(), ".git-std.toml".to_string()];
-        assert!(meta_scope_suggested(&files));
+        assert!(meta_scope_suggested(&files, &[]));
     }
 
     #[test]
@@ -160,13 +178,23 @@ mod tests {
             "crates/api/src/main.rs".to_string(),
             "crates/auth/src/lib.rs".to_string(),
         ];
-        assert!(meta_scope_suggested(&files));
+        assert!(meta_scope_suggested(&files, &[]));
+    }
+
+    #[test]
+    fn meta_scope_suggested_when_spanning_scopes_in_other_directories() {
+        let scopes = ["api".to_string(), "web".to_string()];
+        for parent in ["libs", "apps", "deep/apps"] {
+            let files = ["web/src/a.js", "api/b.js"].map(|file| format!("{parent}/{file}"));
+            assert!(meta_scope_suggested(&files, &scopes), "{parent}");
+            assert!(!meta_scope_suggested(&files[..1], &scopes), "{parent}");
+        }
     }
 
     #[test]
     fn meta_scope_not_suggested_for_single_matched_scope() {
         let files = vec!["crates/api/src/main.rs".to_string()];
-        assert!(!meta_scope_suggested(&files));
+        assert!(!meta_scope_suggested(&files, &[]));
     }
 
     #[test]
@@ -175,6 +203,6 @@ mod tests {
             "README.md".to_string(),
             "crates/api/src/main.rs".to_string(),
         ];
-        assert!(!meta_scope_suggested(&files));
+        assert!(!meta_scope_suggested(&files, &[]));
     }
 }

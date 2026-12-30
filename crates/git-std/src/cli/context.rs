@@ -184,7 +184,7 @@ struct WorkspaceGroup {
 
 struct CommitConfig {
     types: Vec<String>,
-    /// `None` means no scopes configured — omit the Scopes line.
+    /// `None` means no scopes configured, or none found in monorepo mode: omit the Scopes line.
     scopes_line: Option<String>,
     refs_required: Vec<String>,
     /// Suggested type based on staged files. `None` means no confident suggestion.
@@ -303,6 +303,15 @@ fn build_commit_config(cfg: &ProjectConfig, repo_root: &Path, files: &[String]) 
     let types = cfg.types.clone();
 
     let scopes_line = match &cfg.scopes {
+        _ if cfg.monorepo => {
+            let scopes = cfg.resolved_scopes(repo_root, None);
+            let q = if cfg.strict {
+                "(required, strict)"
+            } else {
+                "(optional)"
+            };
+            (!scopes.is_empty()).then(|| format!("{} {q}", scopes.join(", ")))
+        }
         ScopesConfig::None => None,
         ScopesConfig::Auto => {
             let q = if cfg.strict {
@@ -329,7 +338,7 @@ fn build_commit_config(cfg: &ProjectConfig, repo_root: &Path, files: &[String]) 
             let meta = cfg.meta_scope(repo_root);
             let meta_scope_hint = if scope_hint.is_none()
                 && resolved.iter().any(|s| s == &meta)
-                && config::meta_scope_suggested(files)
+                && config::meta_scope_suggested(files, &resolved)
             {
                 Some(meta)
             } else {

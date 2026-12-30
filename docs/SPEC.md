@@ -286,8 +286,8 @@ Validate one or more commit messages against the conventional commit specificati
 2. If `--strict` flag or `strict = true` in config:
    the subject line (first line) does not exceed 100
    characters, and the type must be in the known types list
-   (from `.git-std.toml` or defaults). If `scopes` is
-   defined, a scope is required and must be in that list.
+   (from `.git-std.toml` or defaults). If the resolved scope list is
+   non-empty, a scope is required and must be in that list.
 3. Body, if present, is separated from subject by a blank line.
 4. Footer tokens (`BREAKING CHANGE:`, `Refs:`, etc.)
    follow the conventional commit footer spec.
@@ -312,12 +312,12 @@ code is `2`, as for a `--file` that cannot be read.
 
 **Flags:**
 
-| Flag              | Description                                                                                 |
-| ----------------- | ------------------------------------------------------------------------------------------- |
-| `--file <path>`   | Read message from file                                                                      |
-| `--range <range>` | Validate all commits in a git revision range                                                |
-| `--strict`        | Enforce: known type, header of at most 100 characters, known scope (if `scopes` is defined) |
-| `--format <fmt>`  | Output format: `text` (default), `json`, `sarif`                                            |
+| Flag              | Description                                                               |
+| ----------------- | ------------------------------------------------------------------------- |
+| `--file <path>`   | Read message from file                                                    |
+| `--range <range>` | Validate all commits in a git revision range                              |
+| `--strict`        | Enforce known types, header of at most 100 characters and resolved scopes |
+| `--format <fmt>`  | Output format: `text` (default), `json`, `sarif`                          |
 
 **Exit codes:** `0` = all valid, `1` = one or more invalid, or the `--range`
 is empty while its inverse direction has commits, `2` = usage or I/O error
@@ -1181,8 +1181,15 @@ compared with npm 11.17.0 and yarn 4.19.0:
 
 **Patterns in a Deno workspace:** in the `workspace` list of the root
 `deno.json` or `deno.jsonc`, an entry with `*` or `?`, or with `!` at its start,
-is a pattern or an exclusion. Each other entry is a path, and it is a package
-also without a manifest. The rules were compared with Deno 2.9.8:
+is a pattern or an exclusion. Each other entry is a path. It is a package if
+its directory exists, also without a manifest. An entry for a path that is
+missing or is a file is ignored without a message, and adds no commit scope.
+`git std tag` decides this with the directories of the release commit. It
+cannot see the directories inside a submodule and takes each path there as a
+package. It refuses a release commit with an entry that leaves the repository
+with `..` or starts with `/`. It ignores an entry that is a link to a directory
+outside the repository, and refuses a release commit that names this package.
+The rules were compared with Deno 2.9.8:
 
 - `*` and `?` match inside one directory name. `**` as a whole name matches any
   number of levels, also none. Letter case is ignored for ASCII letters.
@@ -1205,7 +1212,8 @@ also without a manifest. The rules were compared with Deno 2.9.8:
   its directory. The name in a `package.json` is not used.
 - If neither Cargo nor npm gives a member, and a list with entries gives no
   package, step 3 is not used and the bump stops with "no packages found" and
-  exit code `2`, also with `--stable`. For an empty list, step 3 is used.
+  exit code `2`, also with `--stable`. This includes a list that has only path
+  entries for missing directories. For an empty list, step 3 is used.
 
 A `deno.json` or `deno.jsonc` can have comments, trailing commas and the other
 extensions that Deno accepts. A `package.json` must be strict JSON. Each of them
@@ -1323,11 +1331,15 @@ update, or create its tags with `git tag`. If the tag of the package has the new
 name, the next bump continues from it. If it has the old name, the next bump
 stops and shows the command for the missing tag.
 
-The old name is still a commit scope only if it is the name of a directory in
-`crates/`, `packages/` or `modules/`. For a package in another directory,
-`scopes = ["web"]` keeps the old scope. Such a list replaces the names of these
-directories, so add the ones that you use as scopes. The names of the packages
-stay scopes.
+The old name is still a commit scope if it is the name of the directory. With
+discovered packages, the name of the directory of each package is a commit scope
+beside the name of the package. So is the name of each directory in `crates/`,
+`packages/`, `modules/` or `libs/` that has a version file, also if a workspace
+list decides the packages or excludes this directory. This holds for each form
+of `scopes`. If `[[packages]]` lists the packages, the names of their
+directories are not added. The names of the directories in `crates/`,
+`packages/` and `modules/` are then scopes only if `scopes` is not an explicit
+list.
 
 **Per-package bump algorithm:**
 
@@ -2975,7 +2987,7 @@ text is not valid TOML, so the commands stop.
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `scheme`                    | `semver`                                                                                                           |
 | `types`                     | `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `chore`, `ci`, `build`, `revert`                       |
-| `scopes`                    | None (no scope validation)                                                                                         |
+| `scopes`                    | None (no scope validation outside monorepo mode)                                                                   |
 | `default_scope`             | `"root"` (meta-scope suggested for root-only or cross-cutting commits when `scopes = "auto"` or `monorepo = true`) |
 | `strict`                    | `false`                                                                                                            |
 | `monorepo`                  | `false`                                                                                                            |
@@ -3187,10 +3199,13 @@ git std lint --range main..HEAD --format json
    Right layering?
 
 2. ~~**Scope auto-discovery.**~~ **Implemented.**
-   Three-way: not set (default, no validation),
+   Three-way: not set (default, no validation outside monorepo mode),
    `scopes = "auto"` (discover from `crates/*/`, `packages/*/`,
    `modules/*/` directory names), or `scopes = ["auth", "api"]`
-   (explicit allowlist). In `"auto"` mode, a meta-scope
+   (explicit allowlist). In monorepo mode, discovered package names and
+   directory scopes are included for each form of `scopes`. If
+   `[[packages]]` lists the packages, only their names are included.
+   In `"auto"` mode, a meta-scope
    (`default_scope`, defaulting to `"root"`) is appended to the
    discovered list and proactively suggested when staged changes
    are root-only or span two or more discovered scopes — this

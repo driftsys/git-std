@@ -249,14 +249,16 @@ impl ProjectConfig {
     ///
     /// Returns the explicit list, auto-discovered names, or an empty vec.
     /// When `monorepo = true`, package names are always appended to the
-    /// scope list.
+    /// scope list. With discovered packages, their directory names and the
+    /// names of directories with version files under the four scan directories
+    /// are appended as well, including with an explicit scope list.
     ///
     /// When scopes are discovered rather than explicitly listed (`scopes =
     /// "auto"`, or `monorepo = true`) and the result is non-empty, the
     /// [meta-scope](Self::meta_scope) is appended too — an escape hatch for
     /// commits that don't cleanly belong to one discovered scope (root-only
-    /// changes, or changes spanning multiple packages). Not applied to an
-    /// explicit `scopes = [...]` list, which is already a curated set.
+    /// changes, or changes spanning multiple packages). Outside monorepo mode,
+    /// an explicit `scopes = [...]` list is used as given.
     ///
     /// When `packages` is `Some`, uses the provided list instead of discovering
     /// the packages again. The [member in the root](Self::root_member) is still
@@ -285,6 +287,14 @@ impl ProjectConfig {
                 }
             };
             let mut names: Vec<_> = pkgs.iter().map(|pkg| pkg.name.clone()).collect();
+            if self.packages.is_empty() {
+                names.extend(pkgs.iter().filter_map(|package| {
+                    Path::new(&package.path)
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                }));
+                names.extend(workspace::scanned_directory_names(repo_root));
+            }
             names.extend(self.root_member(repo_root).map(|root| root.name));
             // Commits still happen in these packages.
             let excluded = self.excluded_packages(repo_root).into_iter();

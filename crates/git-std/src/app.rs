@@ -112,7 +112,8 @@ pub enum Command {
         /// Validate all commits in a git revision range.
         #[arg(long, short, conflicts_with = "message", conflicts_with = "file")]
         range: Option<String>,
-        /// Reject types/scopes not in `.git-std.toml` and require scope if scopes are defined.
+        /// Reject unknown types and scopes and require a scope when scopes
+        /// are resolved.
         #[arg(long)]
         strict: bool,
         /// Output format.

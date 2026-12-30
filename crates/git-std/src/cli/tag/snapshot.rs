@@ -160,7 +160,7 @@ pub(super) fn inspect(
         }
         refused.insert(path, reason);
     }
-    validate_workspace_paths(writer.directory.path())?;
+    validate_workspace_paths(writer.directory.path(), &tree)?;
     let snapshot = Snapshot {
         directory: writer.directory,
         paths: writer.paths,
@@ -232,7 +232,7 @@ impl Writer<'_> {
 }
 
 // Validate discovery inputs before existing workspace discovery can follow them.
-fn validate_workspace_paths(root: &Path) -> Result<()> {
+fn validate_workspace_paths(root: &Path, tree: &Tree) -> Result<()> {
     let cargo = root.join("Cargo.toml");
     if cargo.exists() {
         let manifest = std::fs::read_to_string(cargo)?
@@ -282,7 +282,18 @@ fn validate_workspace_paths(root: &Path) -> Result<()> {
                         package_path(path)?;
                     }
                 } else {
-                    package_path(member)?;
+                    let path = package_path(member)?;
+                    // A pattern or an exclusion names no directory.
+                    if !path.is_empty()
+                        && !member.starts_with('!')
+                        && !path.contains(['*', '?'])
+                        && matches!(
+                            tree.resolve(&path)?,
+                            Target::Directory(_) | Target::Submodule
+                        )
+                    {
+                        std::fs::create_dir_all(root.join(path))?;
+                    }
                 }
             }
         }

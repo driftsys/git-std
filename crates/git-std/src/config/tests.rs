@@ -1,3 +1,4 @@
+mod directory_scopes;
 mod lint;
 mod monorepo;
 mod scopes;
