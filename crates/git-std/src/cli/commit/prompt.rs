@@ -79,7 +79,7 @@ pub(super) fn prompt_scope(config: &ProjectConfig) -> Result<Option<String>> {
                 } else {
                     let meta = config.meta_scope(&root);
                     if discovered.iter().any(|s| s == &meta)
-                        && crate::config::meta_scope_suggested(&staged)
+                        && crate::config::meta_scope_suggested(&staged, &discovered)
                     {
                         crate::ui::hint(&format!(
                             "staged files touch root-level or multiple scopes — consider `{meta}`"

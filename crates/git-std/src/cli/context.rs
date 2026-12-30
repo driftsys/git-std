@@ -338,7 +338,7 @@ fn build_commit_config(cfg: &ProjectConfig, repo_root: &Path, files: &[String]) 
             let meta = cfg.meta_scope(repo_root);
             let meta_scope_hint = if scope_hint.is_none()
                 && resolved.iter().any(|s| s == &meta)
-                && config::meta_scope_suggested(files)
+                && config::meta_scope_suggested(files, &resolved)
             {
                 Some(meta)
             } else {
