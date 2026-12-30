@@ -1,4 +1,5 @@
 //! The members of a Deno workspace, with the rules of Deno 2.9.8.
+//! Path entries for missing directories and files are ignored.
 
 use std::path::{Path, PathBuf};
 
@@ -26,7 +27,7 @@ pub(super) fn root_manifest(root: &Path) -> Option<&'static str> {
 ///
 /// `None` if there is no such file, if it cannot be read or parsed, if it has no such list,
 /// or if the list is empty or has an entry that is not a string. Another list can give no
-/// package.
+/// package. A path entry gives a package only if its directory exists.
 pub(super) fn members(root: &Path, manifests: &mut ManifestReader) -> Option<Vec<PackageConfig>> {
     let manifest = manifests.json(&root.join(root_manifest(root)?))?;
     let workspace = manifest.get("workspace")?;
@@ -52,7 +53,9 @@ pub(super) fn members(root: &Path, manifests: &mut ManifestReader) -> Option<Vec
     let mut packages = Vec::new();
     for entry in entries.iter().filter(|entry| !entry.starts_with('!')) {
         if !has_wildcard(entry) {
-            packages.push(package(root, entry, manifests));
+            if root.join(entry).is_dir() {
+                packages.push(package(root, entry, manifests));
+            }
         } else if let Some(pattern) = MemberPattern::new(entry) {
             let mut directories = Vec::new();
             walk(

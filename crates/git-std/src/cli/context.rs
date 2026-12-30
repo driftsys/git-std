@@ -303,6 +303,15 @@ fn build_commit_config(cfg: &ProjectConfig, repo_root: &Path, files: &[String]) 
     let types = cfg.types.clone();
 
     let scopes_line = match &cfg.scopes {
+        _ if cfg.monorepo => {
+            let scopes = cfg.resolved_scopes(repo_root, None);
+            let q = if cfg.strict {
+                "(required, strict)"
+            } else {
+                "(optional)"
+            };
+            (!scopes.is_empty()).then(|| format!("{} {q}", scopes.join(", ")))
+        }
         ScopesConfig::None => None,
         ScopesConfig::Auto => {
             let q = if cfg.strict {

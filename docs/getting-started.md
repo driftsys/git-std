@@ -86,8 +86,7 @@ git std lint "feat: add login"
 git std lint --range main..HEAD
 ```
 
-Use `--strict` to enforce types and scopes from
-`.git-std.toml`.
+Use `--strict` to enforce the resolved types and scopes.
 
 ## Preview changelog
 

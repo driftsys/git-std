@@ -156,3 +156,13 @@ fn a_pattern_does_not_follow_a_link_to_a_directory() {
 
     assert_eq!(packages(project.path()), ["a mods/shared"]);
 }
+
+#[test]
+fn missing_paths_and_files_are_ignored() {
+    check(&[
+        (r#"["mods/gone", "mods/a"]"#, &[A]),
+        (r#"["mods/gone"]"#, &[]),
+        (r#"["./mods/gone/", "mods/web"]"#, &[WEB]),
+        (r#"["mods/docs/README.md", "mods/a"]"#, &[A]),
+    ]);
+}

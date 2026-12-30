@@ -118,10 +118,25 @@ const VERSION_FILE_NAMES: &[&str] = &[
 ];
 
 /// Discover packages by scanning subdirectories for version files.
-///
-/// Looks one level deep in common workspace directories (`crates/`, `packages/`,
-/// `modules/`) and falls back to any top-level subdirectory containing a version file.
 fn discover_plain(root: &Path) -> Vec<PackageConfig> {
+    let mut packages = scan_directories(root);
+    remove_excluded_crates(root, &mut packages);
+    npm_workspace::remove_excluded(root, &mut packages);
+    packages.sort_by(|a, b| a.name.cmp(&b.name));
+    packages
+}
+
+/// Directory names from the version-file scan, including excluded packages.
+pub fn scanned_directory_names(root: &Path) -> Vec<String> {
+    scan_directories(root)
+        .into_iter()
+        .map(|package| package.name)
+        .collect()
+}
+
+/// Scan direct subdirectories of `crates/`, `packages/`, `modules/` and
+/// `libs/`.
+fn scan_directories(root: &Path) -> Vec<PackageConfig> {
     let mut packages = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
@@ -134,9 +149,6 @@ fn discover_plain(root: &Path) -> Vec<PackageConfig> {
         }
     }
 
-    remove_excluded_crates(root, &mut packages);
-    npm_workspace::remove_excluded(root, &mut packages);
-    packages.sort_by(|a, b| a.name.cmp(&b.name));
     packages
 }
 

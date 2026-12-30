@@ -44,7 +44,7 @@ read or is not valid UTF-8.
 | ----------------- | --------------------------------------------------- |
 | `--file <path>`   | Read message from file                              |
 | `--range <range>` | Validate all commits in a git revision range        |
-| `--strict`        | Enforce types/scopes from `.git-std.toml`           |
+| `--strict`        | Enforce resolved types and scopes                   |
 | `--format <fmt>`  | Output format: `text` (default), `json`, or `sarif` |
 
 **Exit codes:** `0` = valid, `1` = invalid, or an empty `--range` whose
