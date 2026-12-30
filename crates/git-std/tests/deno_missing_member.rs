@@ -146,6 +146,31 @@ fn tag_ignores_missing_members_files_and_patterns() {
     }
 }
 
+#[test]
+fn tag_does_not_know_missing_members_and_patterns() {
+    for (entry, name) in [
+        ("./old/thing", "thing"),
+        ("gone/*", "*"),
+        ("!gone", "!gone"),
+    ] {
+        let list = format!(r#"{{"workspace":["{entry}","./apps/web"],"version":"1.0.1"}}"#);
+        let repo = repository(&[
+            (".git-std.toml", CONFIG),
+            ("deno.json", &list),
+            ("apps/web/deno.json", "{}"),
+        ]);
+        let release = format!("chore(release): v1.0.1, {name}@0.1.0");
+        git(repo.path(), &["commit", "--allow-empty", "-m", &release]);
+        let output = std_command(repo.path(), &["tag", "HEAD", "--dry-run"]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let error = text(&output.stderr);
+        assert!(
+            error.contains("unknown release package"),
+            "{entry}: {error}"
+        );
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn tag_accepts_linked_directory_in_the_repository_only() {

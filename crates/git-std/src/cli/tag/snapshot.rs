@@ -285,7 +285,7 @@ fn validate_workspace_paths(root: &Path, tree: &Tree) -> Result<()> {
                     let path = package_path(member)?;
                     // A pattern or an exclusion names no directory.
                     if !path.is_empty()
-                        && !path.starts_with('!')
+                        && !member.starts_with('!')
                         && !path.contains(['*', '?'])
                         && matches!(
                             tree.resolve(&path)?,

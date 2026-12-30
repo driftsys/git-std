@@ -50,13 +50,13 @@ pub fn unmatched_scope_dir(files: &[String], resolved_scopes: &[String]) -> Opti
 /// Return the candidate scope name for a staged file path, or `None` for a
 /// root-level file (no directory component).
 ///
-/// For files under a [`SCOPE_DIRS`] parent (e.g. `crates/api/...`), the
+/// For files under a [`SCOPE_DIRS`] parent (e.g. `crates/api/...`) or `libs`, the
 /// candidate is the child directory name (`api`) — the actual discovered
 /// scope. For any other top-level directory, the candidate is that
 /// directory name itself.
 fn candidate_scope(file: &str) -> Option<String> {
     let (top, rest) = file.split_once('/')?;
-    if SCOPE_DIRS.contains(&top) {
+    if SCOPE_DIRS.contains(&top) || top == "libs" {
         let (child, _) = rest.split_once('/').unwrap_or((rest, ""));
         if child.is_empty() {
             None
@@ -173,6 +173,13 @@ mod tests {
             "crates/auth/src/lib.rs".to_string(),
         ];
         assert!(meta_scope_suggested(&files));
+    }
+
+    #[test]
+    fn meta_scope_suggested_when_spanning_multiple_libs() {
+        let files = vec!["libs/web/a.js".to_string(), "libs/api/b.js".to_string()];
+        assert!(meta_scope_suggested(&files));
+        assert!(!meta_scope_suggested(&files[..1]));
     }
 
     #[test]
