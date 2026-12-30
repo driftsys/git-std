@@ -453,8 +453,13 @@ An entry without a `name` or a `path` is an error (see
 Each package needs its own name, also if the packages are
 discovered. If two packages have the same name, or the same
 tags because `tag_template` has no `{name}`, the bump stops
-with exit code `2`. To give a discovered package another
-name:
+with exit code `2`. A package tag prefix cannot equal the root
+`tag_prefix`. When `tag_template` ends with `{version}`, a prefix
+cannot be another prefix followed by the start of a valid semver
+version if the shorter prefix uses semver or patch, for example
+`core` and `core2` with `{name}{version}`. The exception is a
+longer prefix with calver whose versions are not valid semver. To give a discovered
+package another name:
 
 - for an npm or Cargo member, change `name` in its manifest;
 - for a Deno member, set `name` in its `deno.json`;
@@ -487,6 +492,10 @@ tag, for example:
 git tag @s/web@1.4.2 d38e6d1dfe21c0f0ca1e235ddf6c79fe70eb8d89
 ```
 
+On a file system that ignores letter case, the message omits the command if
+the old and new tags differ only in letter case. Give the package the name of
+its directory in its manifest or here in `[[packages]]`.
+
 The name of the directory stays a commit scope beside the new name, for
 each form of `scopes`. If you list the packages in `[[packages]]`, only
 the names of directories in `crates/`, `packages/` and `modules/` stay
@@ -498,7 +507,9 @@ since its last tag with the new name as unreleased, or all
 its commits if there is no such tag.
 
 If an entry is repeated with the same name and path, only
-the first one counts.
+the first one counts. If two packages in the same directory have
+different names, the bump stops before any change if both would
+write different versions in the same built-in version file.
 
 ## Inferred settings
 

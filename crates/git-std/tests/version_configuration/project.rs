@@ -35,6 +35,12 @@ pub(super) fn project(scheme: &str, tagged: bool, state: &str) -> tempfile::Temp
         "tags" => {
             "monorepo=true\n[versioning]\ntag_template='v{version}'\n[[packages]]\nname='a'\npath='p/a'\n[[packages]]\nname='b'\npath='q/b'"
         }
+        "root_tags" => {
+            "monorepo=true\n[versioning]\ntag_template='v{version}'\n[[packages]]\nname='a'\npath='p/a'"
+        }
+        "prefix_tags" => {
+            "monorepo=true\n[versioning]\ntag_template='{name}{version}'\n[[packages]]\nname='v2'\npath='p/a'"
+        }
         "manifest" => {
             fs::write(dir.join("Cargo.toml"), "[workspace").unwrap();
             "monorepo=true"

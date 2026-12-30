@@ -266,3 +266,19 @@ fn bare_tag() {
     git(bare.path(), &["tag", "-d", "v1.0.1"]);
     assert_eq!(stdout(bare.path(), &["version", "--next"]), "1.0.1\n");
 }
+
+#[test]
+fn ambiguous_root_tags() {
+    for (state, message) in [
+        (
+            "root_tags",
+            "the package 'a' (p/a) and the root would have the same tags",
+        ),
+        (
+            "prefix_tags",
+            "the tags of the package 'v2' (p/a) would also count as releases of the root",
+        ),
+    ] {
+        same_stop(project("semver", true, state).path(), message);
+    }
+}

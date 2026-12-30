@@ -10,6 +10,7 @@ mod mutate;
 mod query;
 pub(crate) mod shallow;
 mod tag;
+mod tag_case;
 
 pub use cmd::GitError;
 pub use history::{Commit, history};
@@ -28,6 +29,9 @@ pub use query::{
 };
 pub use tag::{
     collect_commit_tags, collect_tags, find_latest_calver_tag, highest_version_tag,
-    retain_releases, tagged_history, tags_in_history,
+    is_valid_tag_name, retain_releases, tagged_history, tags_in_history,
 };
 pub(crate) mod release_refs;
+pub use tag_case::{
+    CaseCollision, case_collision, collision_directories, ignores_letter_case, tag_directory_error,
+};

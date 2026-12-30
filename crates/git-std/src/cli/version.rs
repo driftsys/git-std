@@ -29,7 +29,10 @@ pub struct VersionOptions {
     /// or from the date of today with `scheme = "calver"`.
     /// Stops with the message of `git std bump` in some states in which the bump
     /// stops: a fault of the configuration or of a version file, or a tag of
-    /// this version that exists. The usage guide lists these states.
+    /// this version that exists, is invalid or differs only in letter case
+    /// from an existing tag, or whose directory below refs/tags has another
+    /// letter case, on a file system that ignores letter case.
+    /// The usage guide lists these states.
     /// In text mode, a tag is optional unless you add `--describe` or `--code`.
     pub next: bool,
     /// Print the bump label: major, minor or patch; calver with

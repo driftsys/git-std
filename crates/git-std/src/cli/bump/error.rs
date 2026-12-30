@@ -31,7 +31,7 @@ pub(super) fn git_failure(opts: &BumpOptions, message: impl Into<String>) -> i32
     machine_or_human_error(opts, "GITSTD-GIT-OPERATION", message, 2)
 }
 
-/// Report a version whose tag exists already, for example on another branch, and
+/// Report a version whose planned tag cannot be created, and
 /// return the exit code. Not with `--release-as` if the bump creates no tag.
 pub(super) fn refuse_existing_tag<'a>(
     dir: &Path,
@@ -41,21 +41,34 @@ pub(super) fn refuse_existing_tag<'a>(
     if opts.release_as.is_some() && (opts.no_tag || opts.no_commit) {
         return Ok(());
     }
-    match existing_tag_error(dir, names, opts.stable.is_some()) {
+    match planned_tag_error(
+        dir,
+        names,
+        opts.stable.is_some(),
+        !(opts.no_tag || opts.no_commit),
+    ) {
         Ok(None) => Ok(()),
         Ok(Some(message)) => Err(machine_or_human_error(opts, "GITSTD-BUMP-PLAN", message, 2)),
         Err(error) => Err(git_failure(opts, error.to_string())),
     }
 }
 
-/// Return the release error for the first planned tag that already exists.
-pub(in crate::cli) fn existing_tag_error<'a>(
+/// Return the release error for the first planned tag that fails a check.
+pub(in crate::cli) fn planned_tag_error<'a>(
     dir: &Path,
     names: impl IntoIterator<Item = &'a str>,
     is_stable: bool,
+    creates_tags: bool,
 ) -> Result<Option<String>, git::GitError> {
     let tags = git::collect_tags(dir)?;
+    let ignores_case = creates_tags && git::ignores_letter_case(dir);
     for name in names {
+        if creates_tags && !git::is_valid_tag_name(dir, name)? {
+            return Ok(Some(format!(
+                "'{name}' is not a valid tag name (change the name of the package, \
+                 versioning.tag_template or versioning.tag_prefix)"
+            )));
+        }
         if tags.iter().any(|(_, tag)| tag == name) {
             let advice = if is_stable {
                 ""
@@ -65,6 +78,21 @@ pub(in crate::cli) fn existing_tag_error<'a>(
             let message =
                 format!("tag '{name}' already exists, so this version is already released{advice}");
             return Ok(Some(message));
+        }
+        if ignores_case {
+            if let Some((_, tag)) = tags
+                .iter()
+                .find(|(_, tag)| git::case_collision(name, tag) == Some(git::CaseCollision::Name))
+            {
+                return Ok(Some(format!(
+                    "tag '{name}' cannot be created: the tag '{tag}' exists, and this file \
+                     system ignores letter case (change the name of the package, \
+                     versioning.tag_template or versioning.tag_prefix)"
+                )));
+            }
+            if let Some(message) = git::tag_directory_error(dir, name) {
+                return Ok(Some(message));
+            }
         }
     }
     Ok(None)

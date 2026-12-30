@@ -16,6 +16,7 @@ mod release_section;
 mod renamed_packages;
 mod result;
 mod shared_tags;
+mod shared_version_file;
 mod stable;
 mod stable_config;
 mod version_facts;
@@ -25,7 +26,7 @@ pub(in crate::cli) use current_version::{
     check_base_files, check_readable, latest_release, project_version, root_version,
     written_packages,
 };
-pub(in crate::cli) use error::existing_tag_error;
+pub(in crate::cli) use error::planned_tag_error;
 pub(in crate::cli) use patch::next_patch;
 
 use std::io::IsTerminal;

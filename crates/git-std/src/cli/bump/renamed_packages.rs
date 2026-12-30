@@ -30,8 +30,9 @@ pub(super) fn refuse_renamed_packages(
     if !config.packages.is_empty() {
         return Ok(());
     }
+    let ignores_case = crate::git::ignores_letter_case(workdir);
     let result = find_renamed(workdir, config, packages)
-        .and_then(|renamed| Ok((tag_commands(workdir, &renamed)?, renamed)));
+        .and_then(|renamed| Ok((tag_commands(workdir, &renamed, ignores_case)?, renamed)));
     let (commands, renamed) =
         result.map_err(|error| git_failure(opts, format!("cannot read tags: {error}")))?;
     if renamed.is_empty() {
@@ -45,18 +46,32 @@ pub(super) fn refuse_renamed_packages(
         true => ". ".to_string(),
         false => format!(":\n  {}\n", commands.join("\n  ")),
     };
-    let message = format!(
+    let mut message = format!(
         "a release tag has the name of a directory and not the name of the package in it: {}. \
          If it is the last release of the package, add a tag with the name of the package to \
          the same commit and push this tag by its name{commands}Otherwise, list all packages \
          in [[packages]]",
         names.join(", ")
     );
+    if ignores_case {
+        for package in renamed
+            .iter()
+            .filter(|package| package.has_case_collision())
+        {
+            message.push_str(&format!(
+                ". On this file system, the tag '{}' cannot be added beside '{}', because \
+                 they differ only in letter case: give the package '{}' the name '{}', \
+                 in its manifest or in [[packages]]",
+                package.own_tag, package.tag, package.name, package.directory_name
+            ));
+        }
+    }
     Err(machine_or_human_error(opts, "GITSTD-BUMP-PLAN", message, 2))
 }
 
 struct Renamed {
     name: String,
+    directory_name: String,
     /// The tag with the name of the directory.
     tag: String,
     commit: String,
@@ -64,6 +79,12 @@ struct Renamed {
     own_tag: String,
     /// Whether the version files of the package have the version of the tag.
     is_in_files: bool,
+}
+
+impl Renamed {
+    fn has_case_collision(&self) -> bool {
+        self.own_tag != self.tag && self.own_tag.to_lowercase() == self.tag.to_lowercase()
+    }
 }
 
 /// The packages without the name of their directory that have a release tag with this name
@@ -116,6 +137,7 @@ fn find_renamed(
         }
         renamed.push(Renamed {
             name: package.name.clone(),
+            directory_name: directory.name.clone(),
             own_tag: prefix(&package.name) + version,
             tag,
             commit,
@@ -174,8 +196,13 @@ fn has_directory(workdir: &Path, commit: &str, package: &PackageConfig) -> Resul
 }
 
 /// The commands that add the missing tags. There is none for a package whose release is not
-/// sure, or if a shell would read a character of the tag.
-fn tag_commands(workdir: &Path, renamed: &[Renamed]) -> Result<Vec<String>, GitError> {
+/// sure, if a shell would read a character of the tag, or if the two names
+/// differ only in letter case on a file system that ignores letter case.
+fn tag_commands(
+    workdir: &Path,
+    renamed: &[Renamed],
+    ignores_case: bool,
+) -> Result<Vec<String>, GitError> {
     let mut commands = Vec::new();
     let sure: Vec<_> = renamed.iter().filter(|r| r.is_in_files).collect();
     for package in &sure {
@@ -186,6 +213,7 @@ fn tag_commands(workdir: &Path, renamed: &[Renamed]) -> Result<Vec<String>, GitE
         let is_shared = sure.iter().filter(|r| r.tag == package.tag).count() > 1;
         let reference = format!("refs/tags/{own_tag}");
         if !is_shared
+            && !(ignores_case && package.has_case_collision())
             && own_tag.chars().all(is_plain)
             && !git_success(workdir, &["show-ref", "--verify", "--quiet", &reference])?
         {

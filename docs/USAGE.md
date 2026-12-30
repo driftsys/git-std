@@ -626,12 +626,15 @@ history is not complete, and without a commit.
 they stop with exit code `1` and the message of `git std bump` if a
 `version_files` regex is not valid, a version file cannot be read, a manifest
 that gives the packages is not valid, `monorepo = true` without a package, or
-two packages have the same name or the same tags. When there is a release to
+two packages have the same name, or the tag prefixes of packages or the root
+cannot be told apart. When there is a release to
 make, they also stop if a version file of the project or root is not valid,
 is a symbolic link or is behind one, or has another case than in Git. They
-then check whether the tag of the next version already exists and stop if it
-does. Without a version tag, semver and patch also check the files when the
-label is `none`.
+then stop if the tag of the next version already exists, Git refuses its name,
+or an existing tag differs only in letter case or a directory part of the
+planned tag is on disk below `refs/tags` in another letter case, on a file
+system that ignores letter case. Without a version tag, semver and patch also
+check the files when the label is `none`.
 With semver, no version tag, a label of `none` and a root version file that
 is not valid, the query stops, but `git std bump --dry-run` finds no commit
 that calls for a release and exits with code `0`.

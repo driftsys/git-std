@@ -85,6 +85,9 @@ fn a_calver_tag_of_a_package_with_a_longer_name_does_not_count() {
         assert_sections(&text, &[("Unreleased", "two")]);
         let start = format!("{first}...HEAD");
         assert_eq!(link(&text, "Unreleased"), Some(start.as_str()), "{text}");
+        let [plan, _] = succeeds(dir, &["bump", "--dry-run", "--format", "json"]);
+        let plan: serde_json::Value = serde_json::from_str(&plan).unwrap();
+        assert_eq!(plan["packages"][0]["previous_version"], "2026.01.0");
         succeeds(dir, &["bump"]);
         let released = sections(&read(dir, "core/CHANGELOG.md"));
         assert_eq!(released[0].1, ["two"], "{released:?}");
