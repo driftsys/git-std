@@ -5,7 +5,8 @@ use std::path::Path;
 use super::{VersionOptions, print_error, print_json, print_text};
 use crate::app::OutputFormat;
 use crate::cli::bump::{
-    check_base_files, check_readable, check_workspace, planned_tag_error, require_packages,
+    check_base_files, check_base_pattern_writes, check_readable, check_workspace,
+    planned_tag_error, require_packages,
 };
 use crate::config::{ProjectConfig, Scheme, check_version_file_patterns};
 use crate::contract::{Diagnostic, Severity};
@@ -62,10 +63,12 @@ pub(super) fn release(
     dir: &Path,
     root: Option<&Path>,
     config: &ProjectConfig,
+    current: Option<&str>,
     version: &str,
 ) -> Result<Option<Stop>, git::GitError> {
     if let Some(root) = root
         && let Err(failure) = check_base_files(root, config)
+            .and_then(|()| check_base_pattern_writes(root, config, current, version))
     {
         let code = if failure.is_read() {
             "GITSTD-IO-READ"
@@ -104,7 +107,7 @@ pub(super) fn plan_and_print_tagged_version(
                 Err(exit) => return exit,
             };
             if level != "none" {
-                stop = match release(dir, root.as_deref(), config, &proposed) {
+                stop = match release(dir, root.as_deref(), config, Some(version), &proposed) {
                     Ok(stop) => stop,
                     Err(e) => return print_error(opts, "GITSTD-GIT-OPERATION", e.to_string()),
                 };

@@ -39,7 +39,7 @@ fn lock_file_in(dir: &Path) -> Option<(&'static str, Pm)> {
 
 /// Whether `dir` has a `package.json` without a version.
 pub(super) fn has_manifest_without_version(dir: &Path) -> bool {
-    std::fs::read_to_string(dir.join("package.json")).is_ok_and(|content| has_no_version(&content))
+    dir.join("package.json").is_file() && has_no_version(&read_lossy(&dir.join("package.json")))
 }
 
 /// Whether the `package.json` with `content` has no version. This can also be known for
@@ -266,4 +266,20 @@ fn write_without(
         "{path}: {cause} \u{2014} using built-in version update{advice}"
     ));
     native_write(root, &JsonVersionFile, new_version)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn manifest_without_version_in_non_utf8() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("package.json");
+        assert!(!has_manifest_without_version(dir.path()));
+        std::fs::write(&path, b"{\"name\":\"caf\xe9\"}").unwrap();
+        assert!(has_manifest_without_version(dir.path()));
+        std::fs::write(&path, b"{\"name\":\"caf\xe9\",\"version\":\"1.0.0\"}").unwrap();
+        assert!(!has_manifest_without_version(dir.path()));
+    }
 }

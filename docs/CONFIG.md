@@ -371,10 +371,19 @@ These entries are in addition to auto-detected version files (e.g.
 `Cargo.toml`). An entry for a plain `VERSION` file replaces its built-in update,
 if the pattern matches the content.
 
-The capture group must contain the whole version, also a pre-release or build
-part. A `regex` that captures only `1.1.0` of `1.1.0-rc.0` leaves the old
-`-rc.0` behind the new version. Only if the whole new version already stands
-there does the file stay as it is.
+The capture group must contain the whole version, also a pre-release or
+build part. The bump stops before it changes any file if the write would
+join two numbers, as in `1.1.01.0.0`, or if the file holds the current
+version and the group captures only a part of it: a `regex` that captures
+only `1.1.0` of `1.1.0-rc.0` would keep `-rc.0`. Text after the version
+that is not a part of it, such as `-alpine`, stays. Only if the whole new
+version already stands there does the file stay as it is. The bump also
+stops if the group is on a text before the current version, as in
+`(version): (.*)` or `(v\d+\.\d+\.\d+)`. The bump does not find a group
+on another value, such as `port: (\d+)`, or a partial capture in a file
+that does not hold the current version. For a version file that a built-in
+update or a package manager also writes in this release, except `VERSION`,
+the check happens at the write and finds only joined numbers.
 
 ### `[[packages]]`
 

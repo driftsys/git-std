@@ -274,3 +274,55 @@ fn parse(version: &str) -> Option<semver::Version> {
     version.build = semver::BuildMetadata::EMPTY;
     Some(version)
 }
+
+/// Check the custom writes of the packages and root that get new versions. Without a current
+/// version from a release tag, the version files give it.
+pub(super) fn check_pattern_writes(
+    root: &Path,
+    config: &ProjectConfig,
+    versions: &[(&str, Option<&str>, &str)],
+    release_of_root: Option<(Option<&str>, &str)>,
+) -> Result<(), VersionFileFailure> {
+    let packages = written_packages(root, config);
+    for package in config.resolved_packages(root) {
+        if let Some((_, current, version)) =
+            versions.iter().find(|(name, _, _)| *name == package.name)
+        {
+            let dir = root.join(&package.path);
+            let current = current.map(String::from);
+            let current =
+                current.or_else(|| Some(package_version(root, &package, config)?.to_string()));
+            ecosystem::check_pattern_writes(
+                &dir,
+                &custom_files(&dir, &package),
+                &packages,
+                current.as_deref(),
+                version,
+            )?;
+        }
+    }
+    if let Some((current, version)) = release_of_root {
+        check_base_pattern_writes(root, config, current, version)?;
+    }
+    Ok(())
+}
+
+/// Check custom writes for a project or root release, but not for `--stable`, which gives
+/// the packages of a monorepo a new version too. Without a current version from a
+/// release tag, the version files give it.
+pub(in crate::cli) fn check_base_pattern_writes(
+    root: &Path,
+    config: &ProjectConfig,
+    current: Option<&str>,
+    version: &str,
+) -> Result<(), VersionFileFailure> {
+    let packages = if config.monorepo {
+        written_packages(root, config)
+    } else {
+        project_files(root, config)
+    };
+    let files = find_custom_version_files(root, &config.version_files);
+    let current = current.map(String::from);
+    let current = current.or_else(|| Some(highest(root, &files, &packages)?.to_string()));
+    ecosystem::check_pattern_writes(root, &files, &packages, current.as_deref(), version)
+}

@@ -224,6 +224,27 @@ pub(super) fn plan_monorepo_bump(
         return code;
     }
 
+    let versions: Vec<_> = package_plans
+        .iter()
+        .map(|plan| {
+            (
+                plan.name.as_str(),
+                plan.current_version.as_deref(),
+                plan.new_version.as_str(),
+            )
+        })
+        .collect();
+    if let Err(failure) = super::current_version::check_pattern_writes(
+        &workdir,
+        config,
+        &versions,
+        root_plan
+            .as_ref()
+            .map(|plan| (plan.current_version.as_deref(), plan.new_version.as_str())),
+    ) {
+        return version_file_failure(opts, &workdir, &failure);
+    }
+
     // Find a changelog that cannot be read before the bump changes anything.
     if !opts.skip_changelog {
         let packages = package_plans.iter().map(|plan| workdir.join(&plan.path));

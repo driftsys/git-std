@@ -80,6 +80,73 @@ impl RegexVersionFile {
             .collect()
     }
 
+    /// Check whether replacing the first capture group would damage the file.
+    pub fn check_write(
+        &self,
+        content: &str,
+        current_version: Option<&str>,
+        new_version: &str,
+    ) -> Result<(), VersionFileError> {
+        let Some(captures) = self.pattern.captures(content) else {
+            return Ok(());
+        };
+        let Some(group) = captures.get(1) else {
+            return Ok(());
+        };
+        let start = group.start();
+        let end = captures.get(0).expect("a match has group zero").end();
+        let updated = self.write_version(content, new_version)?;
+        let same_place = self
+            .pattern
+            .captures(&updated)
+            .and_then(|caps| caps.get(1))
+            .filter(|capture| capture.start() == start);
+        if updated[start..]
+            .strip_prefix(new_version)
+            .is_some_and(|after| after.starts_with(|c: char| c.is_ascii_digit()))
+            && !same_place.is_some_and(|capture| capture.as_str() == new_version)
+        {
+            return Err(VersionFileError::PartialCapture);
+        }
+        if let Some(current) = current_version {
+            // A pattern can name the rest on purpose, as in `([0-9.]+)-dev`, but not a number.
+            let is_rest_kept = |rest: &str| {
+                end < start + current.len()
+                    || rest.starts_with(|c: char| c == '.' || c.is_ascii_digit())
+            };
+            if content[start..].starts_with(current)
+                && current.get(group.len()..).is_some_and(is_rest_kept)
+                && !content[start..]
+                    .strip_prefix(new_version)
+                    .is_some_and(|after| !after.starts_with(is_version_text))
+            {
+                return Err(VersionFileError::PartialCapture);
+            }
+            // The group can also start inside the current version, as in `1\.0\.(\d+)`.
+            let first = start.saturating_sub(current.len().saturating_sub(1));
+            let is_inside = |place: usize| {
+                let text = content.get(place..);
+                text.and_then(|text| text.strip_prefix(current))
+                    .is_some_and(|rest| !continues_number(rest))
+            };
+            if !content[start..].starts_with(current)
+                && !content[start..].starts_with(new_version)
+                && (first..start).any(is_inside)
+            {
+                return Err(VersionFileError::PartialCapture);
+            }
+            let old = group.as_str();
+            if !old.is_empty()
+                && !old.starts_with(|c: char| c.is_ascii_digit())
+                && same_place.is_none()
+                && content[start..end].contains(current)
+            {
+                return Err(VersionFileError::NotAVersion(old.to_string()));
+            }
+        }
+        Ok(())
+    }
+
     /// Return updated content with the first capture group replaced by
     /// `new_version`, preserving all surrounding text.
     ///
@@ -103,7 +170,6 @@ impl RegexVersionFile {
 
         let group = caps.get(1).ok_or(VersionFileError::NoVersionField)?;
 
-        let is_version_text = |c: char| c.is_ascii_alphanumeric() || ".-+".contains(c);
         let after = content[group.start()..].strip_prefix(new_version);
         if new_version.len() > group.len()
             && after.is_some_and(|after| !after.starts_with(is_version_text))
@@ -118,6 +184,15 @@ impl RegexVersionFile {
 
         Ok(result)
     }
+}
+
+fn continues_number(rest: &str) -> bool {
+    let rest = rest.strip_prefix('.').unwrap_or(rest);
+    rest.starts_with(|c: char| c.is_ascii_digit())
+}
+
+fn is_version_text(c: char) -> bool {
+    c.is_ascii_alphanumeric() || ".-+".contains(c)
 }
 
 // ---------------------------------------------------------------------------
@@ -340,3 +415,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod write_check_tests;

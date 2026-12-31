@@ -158,3 +158,140 @@ pub(super) fn read_member(
     }
     file_io::read_candidate(path, &CargoVersionFile)
 }
+
+/// Check the custom writes in configuration order before changing files.
+pub(crate) fn check_pattern_writes(
+    root: &Path,
+    custom_files: &[CustomVersionFile],
+    packages: &PackageVersions,
+    current_version: Option<&str>,
+    new_version: &str,
+) -> Result<(), VersionFileFailure> {
+    let built_in: std::collections::HashSet<_> = dry_run_version_files(root, &[], packages)
+        .into_iter()
+        .filter(|file| {
+            let dir = file.path.parent().unwrap_or(root);
+            dir == root || !packages.contains(dir)
+        })
+        .map(|file| super::packages::canonical(&file.path))
+        .collect();
+    let mut updated_files = std::collections::HashMap::new();
+    for file in custom_files {
+        let path = root.join(&file.path);
+        let canonical = super::packages::canonical(&path);
+        if !path.ends_with("VERSION") && built_in.contains(&canonical) {
+            continue;
+        }
+        let Ok(content) = updated_files
+            .remove(&canonical)
+            .map_or_else(|| std::fs::read_to_string(&path), Ok)
+        else {
+            continue;
+        };
+        let Ok(engine) = RegexVersionFile::new(file) else {
+            continue;
+        };
+        engine
+            .check_write(&content, current_version, new_version)
+            .map_err(|error| VersionFileFailure::update(&path, &error.to_string()))?;
+        let updated = engine
+            .write_version(&content, new_version)
+            .unwrap_or(content);
+        updated_files.insert(canonical, updated);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod pattern_tests {
+    use super::*;
+
+    fn entry(path: &str, pattern: &str) -> CustomVersionFile {
+        CustomVersionFile {
+            path: path.into(),
+            pattern: pattern.into(),
+        }
+    }
+
+    #[test]
+    fn entries_use_previous_content() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("meta.txt"), "version: 0").unwrap();
+        let entries = [
+            entry("meta.txt", r"version: (.*)"),
+            entry("meta.txt", r"version: \d\.(.*?)"),
+        ];
+        assert!(
+            check_pattern_writes(
+                dir.path(),
+                &entries,
+                &PackageVersions::default(),
+                Some("1.0.0"),
+                "1.1.0"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn only_written_manifests_are_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for (path, content) in [
+            ("package.json", r#"{"version":"1.0.0"}"#),
+            ("web/package.json", r#"{"version":"1.0.0"}"#),
+            ("plugin/gradle.properties", "version=1.0.0"),
+            ("VERSION", "1.0.0"),
+            ("Cargo.toml", "[workspace]\nmembers = ['public', 'private']"),
+            (
+                "public/Cargo.toml",
+                "[package]\nname = 'public'\nversion = '1.0.0'",
+            ),
+            (
+                "private/Cargo.toml",
+                "[package]\nname = 'private'\nversion = '1.0.0'\npublish = false",
+            ),
+        ] {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, content).unwrap();
+        }
+        for (path, skipped) in [
+            ("package.json", true),
+            ("./package.json", true),
+            ("web/package.json", false),
+            ("plugin/gradle.properties", false),
+            ("public/Cargo.toml", true),
+            ("private/Cargo.toml", false),
+            ("VERSION", false),
+        ] {
+            assert_eq!(
+                check_pattern_writes(
+                    root,
+                    &[entry(path, r"(\d+)")],
+                    &PackageVersions::default(),
+                    Some("1.0.0"),
+                    "1.1.0"
+                )
+                .is_ok(),
+                skipped,
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn missing_file_is_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(
+            check_pattern_writes(
+                dir.path(),
+                &[entry("missing", "(.*?)")],
+                &PackageVersions::default(),
+                Some("1.0.0"),
+                "1.1.0"
+            )
+            .is_ok()
+        );
+    }
+}

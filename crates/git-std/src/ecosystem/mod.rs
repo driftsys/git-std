@@ -33,7 +33,9 @@ pub(crate) use lock_sync::{LockSyncs, nested_lock_files, root_ecosystems_used_in
 pub(crate) use member_deps::CrateVersions;
 pub(crate) use members::member_manifests;
 pub(crate) use packages::PackageVersions;
-pub(crate) use readable::{check_readable, check_release_paths, check_versions_kept};
+pub(crate) use readable::{
+    check_pattern_writes, check_readable, check_release_paths, check_versions_kept,
+};
 pub(crate) use root_manifest::RootManifest;
 pub(crate) use rust::is_private;
 pub(crate) use syntax::check_syntax;
@@ -462,6 +464,9 @@ fn process_custom_files(
             .read_version(&updated)
             .unwrap_or_else(|| new_version.to_string());
 
+        engine
+            .check_write(&content, None, new_version)
+            .map_err(|error| VersionFileFailure::update(&path, &error.to_string()))?;
         file_io::write(&path, &updated)?;
 
         paths.push(path.clone());
