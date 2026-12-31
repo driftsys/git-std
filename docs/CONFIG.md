@@ -362,11 +362,9 @@ An entry without a `path` or a `regex` is an error (see
 [Checks of the file](#checks-of-the-file)). A bump gives a warning for a `path`
 without a file and for a `regex` that does not match, and does not fail.
 But if the `regex` matches and Git tracks the file only with another case, such
-as `app.txt` for `App.txt`, the bump stops before any change. This can only
-happen on a file system that ignores case, and only the builds for macOS and
-Windows find the difference. The case of the `path` of a package is not checked:
-if it differs from the tracked one, the release does not contain the new version
-of the package, and `git std tag` refuses it (#808).
+as `app.txt` for `App.txt`, the bump stops before any change. This happens on
+a file system that ignores case. On such a file system, the bump also stops if
+the `path` of a package differs from the tracked directory only in letter case.
 These entries are in addition to auto-detected version files (e.g.
 `Cargo.toml`). An entry for a plain `VERSION` file replaces its built-in update,
 if the pattern matches the content.
@@ -461,6 +459,8 @@ hidden = ["chore"]
 An entry without a `name` or a `path` is an error (see
 [Checks of the file](#checks-of-the-file)).
 
+Write each `path` with the letter case that Git tracks.
+
 Each package needs its own name, also if the packages are
 discovered. If two packages have the same name, or the same
 tags because `tag_template` has no `{name}`, the bump stops
@@ -486,8 +486,16 @@ this tag contains the directory, and one of these is true:
 
 - The package has no release tag with its own name.
 - The tag has a higher version than the release tags with
-  the name of the package, and the version files of the
-  package have this version. This does not apply to calver.
+  the name of the package, the version files of the package
+  have this version, and it is not the release of another
+  package (see below). This does not apply to calver.
+
+The version files do not confirm a release if another package has a tag with
+its own name and the same version on the same commit and has or had a
+directory with the same name. A moved package counts if its present directory
+is absent from the tagged commit, and a version file in another directory with
+the same last name, such as `package.json`, contains its name in that commit. A
+deleted package is not recognised.
 
 There is no stop if another package has the name of the
 directory, or with `--stable`. There is also none if the
@@ -496,8 +504,8 @@ root, as with `tag_prefix = "app@"` and `packages/app`.
 
 Add a tag with the new name to the same commit and push it
 by its name, or list all packages here. The message shows
-the command if the version files have the version of the
-tag, for example:
+the command if the version files confirm the release, for
+example:
 
 ```bash
 git tag @s/web@1.4.2 d38e6d1dfe21c0f0ca1e235ddf6c79fe70eb8d89

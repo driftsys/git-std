@@ -12,6 +12,7 @@ mod deno_workspace;
 pub(crate) mod deps;
 #[cfg(test)]
 mod glob_root_tests;
+mod letter_case;
 mod load;
 mod manifest;
 mod npm_search;
@@ -22,6 +23,7 @@ mod path_search_tests;
 mod scope_hint;
 mod version_files;
 mod workspace;
+pub(crate) use letter_case::is_same_file;
 
 pub(crate) use cargo_workspace::{is_excluded, without_dots};
 pub(crate) use load::read;
@@ -336,7 +338,7 @@ impl ProjectConfig {
     ///
     /// Returns explicit `[[packages]]` if non-empty, otherwise auto-discovers
     /// from workspace manifests when `monorepo = true`. Of two entries with one name and
-    /// one directory, only the first counts.
+    /// one path, only the first counts.
     pub fn resolved_packages(&self, repo_root: &Path) -> Vec<PackageConfig> {
         if !self.packages.is_empty() {
             let mut packages = self.packages.clone();

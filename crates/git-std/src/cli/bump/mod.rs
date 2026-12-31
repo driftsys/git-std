@@ -8,6 +8,7 @@ mod lifecycle;
 pub(crate) mod monorepo;
 mod monorepo_options;
 mod monorepo_root;
+mod package_paths;
 pub(crate) mod package_tags;
 mod patch;
 mod plan;
@@ -37,7 +38,7 @@ use crate::config::{PackageConfig, ProjectConfig};
 use crate::contract::{Diagnostic, print_json_error};
 use crate::{git, ui};
 
-/// Check the workspace list and package tags before planning a bump.
+/// Check the workspace list, package paths and tags before planning a bump.
 pub(in crate::cli) fn check_workspace(root: &Path, config: &ProjectConfig) -> Result<(), String> {
     if let Some(manifest) = config.list_without_package(root) {
         return Err(format!(
@@ -45,6 +46,7 @@ pub(in crate::cli) fn check_workspace(root: &Path, config: &ProjectConfig) -> Re
              the workspace list in {manifest} gives no package"
         ));
     }
+    package_paths::check_package_paths(root, config)?;
     shared_tags::check_shared_tags(root, config)
 }
 
