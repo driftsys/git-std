@@ -23,7 +23,7 @@ mod scope_hint;
 mod version_files;
 mod workspace;
 
-pub(crate) use cargo_workspace::is_excluded;
+pub(crate) use cargo_workspace::{is_excluded, without_dots};
 pub(crate) use load::read;
 pub use load::{UnknownKeys, load};
 pub(crate) use load::{default_config, parse};

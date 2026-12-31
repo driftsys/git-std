@@ -5,7 +5,7 @@ use std::path::Path;
 use super::{VersionOptions, print_error, print_json, print_text};
 use crate::app::OutputFormat;
 use crate::cli::bump::{
-    check_base_files, check_readable, check_workspace, existing_tag_error, require_packages,
+    check_base_files, check_readable, check_workspace, planned_tag_error, require_packages,
 };
 use crate::config::{ProjectConfig, Scheme, check_version_file_patterns};
 use crate::contract::{Diagnostic, Severity};
@@ -78,7 +78,7 @@ pub(super) fn release(
         }));
     }
     let tag = format!("{}{version}", config.versioning.tag_prefix);
-    Ok(existing_tag_error(dir, [tag.as_str()], false)?.map(Stop::plan))
+    Ok(planned_tag_error(dir, [tag.as_str()], false, true)?.map(Stop::plan))
 }
 
 /// Keep current fields available when a release check stops the plan.

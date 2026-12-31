@@ -79,6 +79,36 @@ pub(super) fn preflight(root: &Path, plan: &mut TagPlan, sign: bool) -> Result<(
             tag.action = "none";
         }
     }
+    if crate::git::ignores_letter_case(root) && plan.tags.iter().any(|tag| tag.action == "create") {
+        let existing = git::text(
+            root,
+            &["for-each-ref", "--format=%(refname:strip=2)", "refs/tags"],
+        )?;
+        use crate::git::{CaseCollision, case_collision, tag_directory_error};
+        for tag in plan.tags.iter().filter(|tag| tag.action == "create") {
+            let names = plan
+                .tags
+                .iter()
+                .map(|other| (other.name.as_str(), other.action == "create"))
+                .chain(existing.lines().map(|name| (name, false)));
+            for (other, creates_tag) in names {
+                let collision = case_collision(&tag.name, other);
+                require(
+                    collision != Some(CaseCollision::Name)
+                        && !(creates_tag && collision == Some(CaseCollision::Directory)),
+                    format!(
+                        "tag '{}' cannot be created: the tag '{other}' differs only in letter \
+                         case, in its name or in a directory of its name, and this file system \
+                         ignores letter case",
+                        tag.name
+                    ),
+                )?;
+            }
+            if let Some(message) = tag_directory_error(root, &tag.name) {
+                return Err(super::types::refuse(message));
+            }
+        }
+    }
     Ok(())
 }
 

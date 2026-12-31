@@ -75,7 +75,7 @@ pub(super) fn remove_excluded_crates(root: &Path, packages: &mut Vec<PackageConf
 }
 
 /// `path` without `.` and `..` components.
-pub(super) fn without_dots(path: &Path) -> PathBuf {
+pub(crate) fn without_dots(path: &Path) -> PathBuf {
     let mut result = PathBuf::new();
     for part in path.components() {
         match part {

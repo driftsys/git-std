@@ -106,23 +106,26 @@ fn a_package_with_the_tag_of_the_root_stops_the_bump() {
     let config = listed(versioning, &[("one", "a")]);
     let files = [(".git-std.toml", &*config), ("VERSION", "1.0.0\n")];
     let repo = repository(&files);
-    let refs = git(repo.path(), &["for-each-ref"]);
-    for args in [&["bump"][..], &["bump", "--dry-run"]] {
-        let output = std_command(repo.path(), args);
-        assert_eq!(output.status.code(), Some(2), "{output:?}");
-        let error = text(&output.stderr);
-        let expected = "the root and the package 'one' would both get the tag 'v1.1.0'";
-        assert!(error.contains(expected), "{error}");
-        assert_eq!(git(repo.path(), &["for-each-ref"]), refs);
-        assert_eq!(git(repo.path(), &["status", "--porcelain"]), "");
+    let message = "the package 'one' (a) and the root would have the same tags: \
+                   both tag prefixes are 'v' (change versioning.tag_template or \
+                   versioning.tag_prefix)";
+    assert_stops_with(repo.path(), "root", CODE, message);
+    let output = std_command(repo.path(), &["bump", "--format", "json"]);
+    assert!(output.stderr.is_empty());
+    let doc: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(doc["exit_code"], 2);
+    assert_eq!(doc["diagnostics"].as_array().unwrap().len(), 1);
+    for args in [
+        &["--no-tag"][..],
+        &["--no-commit"],
+        &["--stable", "--no-tag"],
+        &["--package", "one"],
+    ] {
+        assert_other_forms_stop(repo.path(), args, message);
     }
-    // Without tags, the bump is right.
-    succeeds(repo.path(), &["bump", "--no-tag"]);
-    let repo = repository(&files);
-    succeeds(repo.path(), &["bump", "--no-commit"]);
 }
 
-/// The names and the versions are different, but the text of the tags is the same.
+/// The longer prefix can be read as part of a version.
 #[test]
 fn two_packages_with_one_planned_tag_stop_the_bump() {
     let versioning = "[versioning]\ntag_template = \"{name}{version}\"\n";
@@ -137,8 +140,12 @@ fn two_packages_with_one_planned_tag_stop_the_bump() {
     let output = std_command(repo.path(), &["bump"]);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     let error = text(&output.stderr);
-    let expected = "the package 'a' and the package 'a1' would both get the tag 'a11.1.0'";
+    let expected = "the tags of the package 'a1' (m) would also count as releases of \
+                    the package 'a' (a): the tag prefix 'a1' is the tag prefix 'a' \
+                    followed by the start of a version (change versioning.tag_template \
+                    or versioning.tag_prefix)";
     assert!(error.contains(expected), "{error}");
+    assert_other_forms_stop(repo.path(), &["--no-tag"], expected);
     assert_eq!(git(repo.path(), &["for-each-ref"]), refs);
     assert_eq!(git(repo.path(), &["status", "--porcelain"]), "");
 }
@@ -185,7 +192,105 @@ fn a_member_with_the_name_of_the_root_is_released() {
     let root = named(", \"workspace\": [\".\", \"a\"]");
     let member = named("");
     let repo = repository(&[MONOREPO, ("deno.json", &root), ("a/deno.json", &member)]);
+    let output = succeeds(repo.path(), &["bump", "--dry-run", "--format", "json"]);
+    let doc: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(doc["root_previous_version"], "1.0.0");
+    assert_eq!(doc["packages"][0]["previous_version"], "1.0.0");
     succeeds(repo.path(), &["bump"]);
     let tags = git(repo.path(), &["tag", "--points-at", "HEAD"]);
     assert_eq!(tags, "a@1.1.0\nv1.1.0\n");
+}
+
+#[test]
+fn root_prefix_overlap() {
+    let config = listed(
+        "[versioning]\ntag_template='{name}{version}'\n",
+        &[("v2", "a")],
+    );
+    let repo = repository(&[(".git-std.toml", &config)]);
+    assert_stops_with(
+        repo.path(),
+        "root",
+        CODE,
+        "the tags of the package 'v2' (a) would also count as releases of the root: \
+         the tag prefix 'v2' is the tag prefix 'v' followed by the start of a version \
+         (change versioning.tag_template or versioning.tag_prefix)",
+    );
+}
+
+fn distinct_prefixes_plan(template: &str, other: &str) {
+    let config = listed(
+        &format!("[versioning]\ntag_template='{template}'\n"),
+        &[("core", "a"), (other, "m")],
+    );
+    let repo = repository(&[(".git-std.toml", &config)]);
+    for (name, version) in [("core", "1.0.0"), (other, "5.0.0")] {
+        let tag = template
+            .replace("{name}", name)
+            .replace("{version}", version);
+        git(repo.path(), &["tag", &tag, "HEAD~"]);
+    }
+    let output = succeeds(repo.path(), &["bump", "--dry-run", "--format", "json"]);
+    let doc: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(doc["root_previous_version"], "1.0.0");
+    assert_eq!(doc["packages"][0]["previous_version"], "1.0.0");
+    assert_eq!(doc["packages"][1]["previous_version"], "5.0.0");
+}
+
+#[test]
+fn at_separator_plan() {
+    distinct_prefixes_plan("{name}@{version}", "core2");
+}
+
+#[test]
+fn hyphen_separator_plan() {
+    distinct_prefixes_plan("{name}-{version}", "core2");
+}
+
+#[test]
+fn directory_separator_plan() {
+    distinct_prefixes_plan("{name}/v{version}", "core2");
+}
+
+#[test]
+fn letter_separator_plan() {
+    distinct_prefixes_plan("{name}v{version}", "core2");
+}
+
+#[test]
+fn nonnumeric_suffix_plan() {
+    distinct_prefixes_plan("{name}{version}", "core-utils");
+}
+
+#[test]
+fn hook_introduces_prefix_overlap() {
+    let repo = repository_without_tag_of_a(&[
+        (
+            ".git-std.toml",
+            "monorepo=true\n[versioning]\ntag_template='{name}{version}'",
+        ),
+        ("deno.json", r#"{"workspace":["a","m"]}"#),
+        ("a/deno.json", r#"{"name":"core","version":"1.0.0"}"#),
+        ("m/deno.json", r#"{"name":"other","version":"1.0.0"}"#),
+        (
+            ".githooks/pre-bump.hooks",
+            "! sed 's/other/core2/' m/deno.json > m/new && mv m/new m/deno.json\n",
+        ),
+    ]);
+    let refs = git(repo.path(), &["for-each-ref"]);
+    assert_other_forms_stop(
+        repo.path(),
+        &[],
+        "the tags of the package 'core2' (m) would also count as releases of the package 'core' (a)",
+    );
+    assert_eq!(git(repo.path(), &["for-each-ref"]), refs);
+    assert!(!repo.path().join("a/CHANGELOG.md").exists());
+    assert_eq!(
+        git(repo.path(), &["status", "--porcelain"]),
+        " M m/deno.json\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join("a/deno.json")).unwrap(),
+        r#"{"name":"core","version":"1.0.0"}"#
+    );
 }

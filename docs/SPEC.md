@@ -469,6 +469,16 @@ changelog, commit, and tag.
    that version, commit it in the version files first, or
    choose another one with `--release-as` if the scheme allows it.
    This check is not made with `--release-as` and `--no-tag` or `--no-commit`.
+   The bump also stops before any change if Git refuses a planned tag name,
+   or if an existing tag differs only in letter case on a file system that
+   ignores letter case. On such a file system, the bump also stops if a
+   directory part of the tag name, such as `web/` in `web/v1.0.1`, is on disk
+   below `refs/tags` in another letter case, such as `Web/`: Git would store
+   the tag as `Web/v1.0.1`. Tags in `packed-refs` do not count.
+   `git pack-refs --all` removes such a directory, unless it was empty or
+   holds something else than tags. These checks are skipped with `--no-tag` or
+   `--no-commit`. The letter-case checks apply when Git configures
+   `core.ignorecase = true` and the repository does not use reftable.
 7. Update all version files:
    a. Auto-detected built-in files (see §2.3.1).
    b. Custom files from `.git-std.toml`
@@ -1252,26 +1262,46 @@ UTF-8 and has a version, the bump stops with an error.
 Two packages cannot have the same name, whether they are discovered or listed in
 `[[packages]]`. The bump stops with exit code `2` before it changes any file,
 and names both directories. It also stops if two packages with different names
-would have the same tags, because `tag_template` has no `{name}`. Both stops
-also hold with `--dry-run`, `--stable`, `--package` and `--no-tag`, and if only
-one of the packages has new commits: the tags of one package would count as
-releases of the other one. Without `--stable`, the bump checks this again after
-a `pre-bump` hook. If two packages, or a package and the root, would get the
-same tag in one release for another reason, the bump stops too, except with
-`--no-tag` or `--no-commit`.
+would have the same tags, because `tag_template` has no `{name}`. A package
+tag prefix cannot equal `tag_prefix` of the root. When `tag_template` ends
+with `{version}`, the bump also stops if a tag prefix of the root or a
+package is another prefix followed by the start of a valid semver version,
+for example `core` and `core2` with `{name}{version}`. This rule applies
+when the release with the shorter prefix uses semver or patch, and when it can
+read a tag of the other one as a semver version. If the other one uses calver,
+this depends on its format: `core2` with `calver_format = "YYYY.PATCH"`, for
+example, does not stop the bump. A package with calver compares the
+tags of a package with a longer prefix with the calver format. All these
+configuration stops hold with `--dry-run`, `--stable`, `--package`,
+`--no-tag` and `--no-commit`, and if only one of the packages has new
+commits: the tags of one package would count as releases of the other one.
+Without `--stable`, the bump checks this again after a `pre-bump` hook. If two
+packages, or a package and the root, would get the same tag in one release
+for another reason, or tags that differ only in letter
+case, or whose names have a directory part that differs only in letter case,
+as `Web/v1.0.1` and `web/v2.0.1`, on a file system that ignores letter case,
+the bump stops too, except with `--no-tag` or `--no-commit`.
 
 Of two `[[packages]]` entries with the same name and the same directory, only
-the first counts. If the names are different, both packages are released: both
-releases write the same files, and each one gets its own tag and changelog
-section. A package can have the name of the root, because the tags of the root
-do not have its name.
+the first counts. If the names are different, both packages are released,
+and each one gets its own tag and changelog section. If the directory has a
+built-in version file, both releases write it, so the bump stops with exit
+code `2` before any change if their new versions are different. `--stable`
+does not have this stop. A package can have
+the name of the root, because the tags of the root do not have its name.
 
-`version --next` and `version --label` also stop in both cases. With a version
-tag, `version --format json` reports a warning. The other commands do not have
-these stops. For two packages with the same name,
+`version --next` and `version --label` also stop for the configuration
+conflicts above, except for two packages in one directory. With a version tag,
+`version --format json` reports a warning. The other commands do not have these
+stops. For two packages with the same name,
 `git std changelog --package` uses the first one. `git std tag` refuses a
 release commit that contains the same name twice, or in which two packages would
-get the same tag.
+get the same tag. On a file system that ignores letter case, a tag that must
+be created is refused if another selected tag or an existing tag has the same
+name in another letter case, if another selected tag that must be created
+has a directory part of its name in another letter case, or if a directory
+part of its name is on disk below `refs/tags` in another letter case. Tags
+that exist already are not compared with each other.
 
 A discovered package can get another name, for example `@s/web` in its
 `package.json` in place of the name `web` of its directory. The bump then does
@@ -1305,7 +1335,9 @@ commit of the tag, and push this tag by its name. The message shows the command
 if the version files of the package have the version of the tag. It shows none
 if this is true for two of the named packages and the same tag, if the new tag
 exists, or if the new tag has a character other than ASCII letters, digits and
-`@/._+-`.
+`@/._+-`. On a file system that ignores letter case, the message also omits
+the command if the two tags differ only in letter case and advises giving the
+package the name of its directory in its manifest or in `[[packages]]`.
 
 If the last names of two directories are the same, the tags with this name are
 searched for each of the two packages. A tag outside the history counts for a
@@ -1329,7 +1361,8 @@ contains a name that no package has any more, such as `web` in this example,
 with "unknown release package", and creates no tag. Tag such a commit before the
 update, or create its tags with `git tag`. If the tag of the package has the new
 name, the next bump continues from it. If it has the old name, the next bump
-stops and shows the command for the missing tag.
+stops and shows the command for the missing tag. The message has no command if
+the names differ only in letter case and the file system ignores it.
 
 The old name is still a commit scope if it is the name of the directory. With
 discovered packages, the name of the directory of each package is a commit scope
@@ -2607,9 +2640,9 @@ patch, a `version_files` pattern that is not valid is still reported first.
 | A `regex` of a `version_files` entry is not valid                                                                                                  | Always                       | `GITSTD-IO-READ`                      |
 | A version file of the root or of a package cannot be read, or a manifest that gives the packages is not valid                                      | Always                       | `GITSTD-IO-READ`                      |
 | `monorepo = true` and no package is found                                                                                                          | Always                       | `GITSTD-BUMP-PLAN`                    |
-| Two packages have the same name or the same tags                                                                                                   | Always                       | `GITSTD-BUMP-PLAN`                    |
+| Two packages have the same name, or tag prefixes of packages or the root cannot be told apart                                                      | Always                       | `GITSTD-BUMP-PLAN`                    |
 | A version file that the bump writes for the project or the root is not valid, is a symbolic link or is behind one, or has another case than in Git | When the label is not `none` | `GITSTD-IO-WRITE` or `GITSTD-IO-READ` |
-| The tag of the next version exists, for example on another branch (section 2.3 step 6)                                                             | When the label is not `none` | `GITSTD-BUMP-PLAN`                    |
+| The tag of the next version exists, is invalid, or collides by letter case (section 2.3 step 6)                                                    | When the label is not `none` | `GITSTD-BUMP-PLAN`                    |
 
 In a bare repository with a version tag, only the regex and tag checks apply.
 Without a version tag in a bare repository, only the check of the
@@ -2635,14 +2668,19 @@ because the version files can decide which tag is the latest release.
 
 - a stop that an option of the bump removes without a change of the version:
   a breaking change with `scheme = "patch"` (`--force`), and a `CHANGELOG.md`
-  that cannot be read (`--skip-changelog`);
+  that cannot be read (`--skip-changelog`). The checks of the tag name and of
+  its letter case are an exception: `--next` and `--label` repeat them even
+  though `--no-tag` and `--no-commit` skip them;
 - a stop for the state of the working tree or of the branch: changes that are
   not committed, a branch that is not the release branch, a bare repository
   with a version tag or with calver;
 - in monorepo mode, a stop that comes from the release of a package: a tag of
-  a package that exists, a version file of a package that is not valid, a
-  breaking change in a package with `scheme = "patch"`, two releases with the
-  same tag, a release tag with the name of a directory.
+  a package that exists, is invalid, or collides by letter case with an
+  existing tag or directory below `refs/tags` (section 2.3 step 6), a version
+  file of a package that is not valid, two packages in one directory with
+  different new versions, a breaking change in a package with
+  `scheme = "patch"`, two releases with the same tag or tags that collide by
+  letter case (section 2.3.3), a release tag with the name of a directory.
 
 #### `--describe` format
 
@@ -3371,9 +3409,14 @@ user's ordinary pre-push hook during publication.
 
 The complete release plan is validated before mutation. Root names use the
 configured tag prefix and package names use the tag template. Name collisions
-and invalid Git ref names are refused. Package selection omits the root tag;
-selection changes which tags are created, while the release entries are still
-validated together.
+and invalid Git ref names are refused. On a file system that ignores letter
+case, a tag that must be created is refused if another selected tag or an
+existing tag has the same name in another letter case, if another selected
+tag that must be created has a directory part of its name in another letter
+case, or if a directory part of its name is on disk below `refs/tags` in
+another letter case. Tags that exist already are not compared with each other.
+Package selection omits the root tag; selection changes which tags are
+created, while the release entries are still validated together.
 
 Tags are annotated with their corresponding version. Existing annotated tags
 must directly identify the target commit, carry the expected tag name and have

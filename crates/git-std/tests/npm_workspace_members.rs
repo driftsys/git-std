@@ -30,9 +30,10 @@ fn root(entries: &str) -> String {
     format!("{{\"workspaces\": {entries}}}")
 }
 
-/// The names of the packages that a bump would release, or the message of the failure.
+/// The names of the packages that a bump without tags would release, or the
+/// message of the failure.
 fn planned(repo: &Path) -> Result<Vec<String>, String> {
-    let output = std_command(repo, &["bump", "--dry-run", "--format", "json"]);
+    let output = std_command(repo, &["bump", "--dry-run", "--no-tag", "--format", "json"]);
     let plan: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let Some(packages) = plan["packages"].as_array() else {
         return Err(plan["diagnostics"][0]["message"].to_string());

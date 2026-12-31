@@ -3,8 +3,16 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use super::cmd::{GitError, git};
+use super::cmd::{GitError, git, git_success};
 use super::query::head_oid;
+
+/// Whether Git accepts the name of a tag.
+pub fn is_valid_tag_name(dir: &Path, name: &str) -> Result<bool, GitError> {
+    if name.starts_with('-') {
+        return Ok(false);
+    }
+    git_success(dir, &["check-ref-format", &format!("refs/tags/{name}")])
+}
 
 /// Collect all tags as `(commit_sha, tag_name)` pairs sorted by creator date (newest first, ties broken by
 /// descending version name).
@@ -242,6 +250,16 @@ mod tests {
             "git tag failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
+    }
+
+    #[test]
+    fn valid_tag_names() {
+        let dir = tempfile::tempdir().unwrap();
+        init_repo(dir.path());
+        for name in ["My Web@1.0.0", "a~1.0.0", "a..b", "-a@1.0.0"] {
+            assert!(!is_valid_tag_name(dir.path(), name).unwrap(), "{name}");
+        }
+        assert!(is_valid_tag_name(dir.path(), "@s/web@1.0.0").unwrap());
     }
 
     #[test]

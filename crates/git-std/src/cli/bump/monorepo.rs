@@ -25,6 +25,7 @@ use super::push::refuse_submodule_only_push;
 use super::renamed_packages::refuse_renamed_packages;
 use super::result::print_skipped;
 use super::shared_tags::refuse_equal_tags;
+use super::shared_version_file::refuse_shared_version_file;
 use crate::app::OutputFormat;
 use crate::config::deps;
 use crate::config::{PackageConfig, ProjectConfig, Scheme};
@@ -210,7 +211,11 @@ pub(super) fn plan_monorepo_bump(
         return version_file_failure(opts, &workdir, &failure);
     }
 
-    if let Err(code) = refuse_equal_tags(opts, root_plan.as_ref(), &package_plans) {
+    if let Err(code) = refuse_shared_version_file(&workdir, config, opts, &package_plans) {
+        return code;
+    }
+
+    if let Err(code) = refuse_equal_tags(dir, opts, root_plan.as_ref(), &package_plans) {
         return code;
     }
     let root_tag = root_plan.iter().map(|plan| plan.tag.as_str());
