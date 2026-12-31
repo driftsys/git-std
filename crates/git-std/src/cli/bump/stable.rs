@@ -119,6 +119,18 @@ pub(super) fn run_stable(config: &ProjectConfig, opts: &BumpOptions) -> i32 {
     }
 
     let config_path = workdir.join(".git-std.toml");
+    // The commit on the stable branch must contain the change of this file.
+    let cause = if config_path.is_symlink() {
+        Some("symbolic link")
+    } else if git::is_ignored(&workdir, ".git-std.toml") {
+        Some("Git ignores the file")
+    } else {
+        None
+    };
+    if let Some(cause) = cause {
+        ui::error(&format!("cannot update .git-std.toml: {cause}"));
+        return 2;
+    }
     // `main` has read the file already, so these fail only if it changed since.
     let existing = match config::read(&workdir) {
         Ok(content) => content.unwrap_or_default(),

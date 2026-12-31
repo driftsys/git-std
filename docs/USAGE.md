@@ -129,7 +129,10 @@ tree dirty. For a bump, also with `--dry-run`, a file with a key that git-std
 does not know cannot be used.
 
 Git-std stages its managed version files, synced lock files, and changelog. It
-does not stage an untracked lock file that Git ignores.
+does not stage an untracked file that Git ignores: such a version file or
+changelog is updated, and such a lock file is synced, but the release commit
+does not contain them. A `VERSION` file that Git ignores is updated only by an
+entry in `version_files`.
 Lifecycle hooks must explicitly stage extra release outputs with `git add` or
 `git rm`. The release commit includes the resulting index, including hook-staged
 additions, modifications, and deletions. Unstaged extra outputs are left out.

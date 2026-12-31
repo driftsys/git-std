@@ -17,7 +17,9 @@ and refuses one that it cannot use.
 Make `.git-std.toml` a regular file, not a link. In a clone with
 `core.symlinks=false`, Git writes a tracked link as a text file that holds the
 path of the target. That text is not valid TOML, so the commands stop. `git std
-tag` refuses a link in every clone.
+tag` refuses a link in every clone. `git std bump --stable` stops for a
+link, and for a file that Git ignores, because it changes this file on the
+new branch.
 
 ## Checks of the file
 

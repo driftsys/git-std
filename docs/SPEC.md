@@ -570,9 +570,11 @@ changelog, commit, and tag.
    not a maintenance release.
 10. Prepend the section to `CHANGELOG.md`.
 11. Create commit: `chore(release): <version>`.
-    All updated version files and synced lock files are
-    included in the release commit, except the ignored lock
-    files of step 8. Commit the resulting index, also including
+    All updated version files, the changelog and the synced lock files are
+    included in the release commit, except a file that Git ignores and does
+    not track. Such a file is updated on the disk (a `VERSION` file only from
+    an entry in `version_files`), and the release commit does not contain it.
+    Commit the resulting index, also including
     outputs explicitly staged by lifecycle hooks. Do not automatically stage
     extra hook outputs or substitute their unstaged contents. A release can
     change no file, for example with `--skip-changelog` in a repository without
@@ -683,9 +685,11 @@ package manager of the project accepts them. But a `package.json` that has no
 version and is only empty or has such extensions does not stop the bump, because
 the bump does not write it. An entry in `version_files` does not prevent the
 stop. But an entry for a file that neither the built-in update nor the package
-manager writes in this bump, such as a template, does not need a valid file. A
-file that Git ignores and does not track does not stop the bump, because it is
-not in the release, unless an entry updates it.
+manager writes in this bump, such as a template, does not need a valid file.
+A file that is not valid, and that Git ignores and does not track, does not
+stop the bump, unless an entry updates it, and stays as it is. For a valid
+one, see step 11. A symbolic link in place of a version file that the bump
+writes stops the bump, also if Git ignores the link.
 
 The bump checks the files again after a `pre-bump` hook, and then stops before
 it writes a version. It also stops then if the hook removed the version from a
@@ -765,7 +769,11 @@ be declared via `[[version_files]]` in
 the global `scheme = "patch"` in `.git-std.toml`. A package with its own scheme
 gets `patch` too, except a package with `calver`, which keeps it. A
 configuration that is not valid TOML, has a value that cannot be used or has an
-unknown key (section 3.1) stops the command before it creates the branch. The
+unknown key (section 3.1) stops the command before it creates the branch.
+So does a `.git-std.toml` that is a symbolic link, or a path
+`.git-std.toml` that Git ignores and does not track, also if the file does
+not exist: the commit on the stable branch could not contain the change.
+The exit code is `2`, also with `--dry-run`. The
 configuration of the original branch does not change. In a monorepo, the new
 version of the original branch is the version of the root. All members of a
 Cargo workspace get it too, also the packages, except the ones with
@@ -831,7 +839,7 @@ Never create files that don't already exist. If there
 is more than one of these files, for example a
 `VERSION` file next to a `Cargo.toml`, all get the new
 version. A `VERSION` file that Git ignores does not
-count.
+count. Only an entry in `version_files` updates it.
 
 Outside monorepo mode, if the root `Cargo.toml` has `[package].version` and
 `[workspace.package].version`, both get the new version, also if the old
@@ -1623,7 +1631,8 @@ In a bump of a single project, git-std computes the text of `CHANGELOG.md` befor
 - Before the release commit, hooks may stage additional outputs with `git add`
   or `git rm`. These staged additions, modifications, and deletions are included
   in signed and unsigned release commits. Git-std still stages its own managed
-  release paths automatically. Extra unstaged outputs are excluded.
+  release paths automatically, except a file that Git ignores and does not
+  track. Extra unstaged outputs are excluded.
 - `--no-commit` skips release finalization's staging, commit, and tag phases; hook
   staging remains. Stable-branch setup retains its separate configuration commit.
   Failed hooks or commits leave outputs for inspection without automatic cleanup.

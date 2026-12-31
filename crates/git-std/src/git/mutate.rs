@@ -12,19 +12,29 @@ pub fn workdir(dir: &Path) -> Result<PathBuf, GitError> {
 }
 
 /// Stage the given files. Files that do not exist on disk are silently
-/// skipped (matching the previous git2 behavior).
+/// skipped (matching the previous git2 behavior). An untracked file that Git
+/// ignores is skipped too: the release does not contain it.
 pub fn stage_files(dir: &Path, paths: &[&str]) -> Result<(), GitError> {
-    let existing: Vec<&str> = paths
-        .iter()
-        .filter(|p| dir.join(p).exists())
-        .copied()
-        .collect();
-    if existing.is_empty() {
-        return Ok(());
+    let (mut tracked, mut untracked) = (Vec::new(), Vec::new());
+    // Ask for each path as an argument: Git changes the form of an accent only there. A
+    // name such as `:x.txt` is not a pattern.
+    for path in paths.iter().filter(|path| dir.join(path).exists()) {
+        let query = ["--literal-pathspecs", "ls-files", "--error-unmatch", "--"];
+        if git_success(dir, &[&query[..], &[path]].concat())? {
+            tracked.push(*path);
+        } else if !is_ignored(dir, &format!("./{path}")) {
+            untracked.push(*path);
+        }
     }
-    let mut args = vec!["add", "--"];
-    args.extend(existing);
-    git_ok(dir, &args)
+    if !tracked.is_empty() {
+        let update = ["--literal-pathspecs", "add", "--update", "--"];
+        git_ok(dir, &[&update[..], &tracked].concat())?;
+    }
+    if !untracked.is_empty() {
+        let add = ["--literal-pathspecs", "add", "--"];
+        git_ok(dir, &[&add[..], &untracked].concat())?;
+    }
+    Ok(())
 }
 
 /// Stage the untracked files `paths`. Git refuses an ignored one.
