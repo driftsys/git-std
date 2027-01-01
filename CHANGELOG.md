@@ -1,5 +1,603 @@
 # Changelog
 
+## [0.14.0] (2027-01-01)
+
+### Bug Fixes
+
+- **release:** mark the GitHub release of a prerelease tag as a prerelease
+  ([#922]) ([b3f40c6])
+- **git-std:** commit the npm lock files and keep the versions that the bump
+  wrote ([#918]) ([3b50e96]), closes [#830], [#839]
+- **git-std:** release the correct package after a rename or a move ([#917])
+  ([c31655c]), closes [#808], [#824], [#843]
+- **git-std:** stop the bump before a pattern damages a version file ([#915])
+  ([40bb725]), closes [#831]
+- **git-std:** release with ignored files, stop --stable for an unusable config
+  ([#916]) ([62dc0b0]), closes [#811], [#832]
+- **git-std:** stop the bump before package tags or files collide ([#914])
+  ([721447c]), closes [#841], [#845], [#851], [#853]
+- **git-std:** accept directory scopes and skip missing Deno members ([#913])
+  ([e2cdef3]), closes [#846], [#852]
+- **git-std:** refuse bump options that were ignored ([#912]) ([76ab0be]), refs
+  [#897], [#898]
+- **git-std:** stop version --next and --label where the bump stops ([#908])
+  ([3354865]), closes [#902], [#903], [#904], [#883]
+- **git-std:** stop bump, version and changelog when a shallow clone lacks
+  history ([#906]) ([a97e597]), closes [#901]
+- **git-std:** make version --next agree with bump, refuse --prerelease with
+  patch scheme ([#900]) ([1b563b2]), closes [#876], [#877], [#878]
+- **git-std:** warn about a missing .hooks file in hook enable and correct six
+  small faults ([#899]) ([e71a509]), closes [#870], [#871], [#872], [#873],
+  [#874], [#875], [#880]
+- **git-std:** say that a tag exists in the tag dry run and stop at the largest
+  patch number ([#896]) ([7c785cb]), closes [#889], [#887]
+- **git-std:** end the search of version_files paths with links in node_modules
+  ([#890]) ([251b96a]), closes [#882]
+- **git-std:** give correct versions for patch scheme and Poetry, end npm
+  workspace search ([#881]) ([e08d752]), closes [#866], [#840], [#847], [#888]
+- **git-std:** report a missing .hooks file in hook list and correct four small
+  faults ([#868]) ([4480149]), closes [#859], [#861], [#862], [#864], [#865]
+- **git-std:** report hook scripts and configuration keys that have no effect
+  ([#857]) ([e9d5b83]), closes [#819], [#802], [#836]
+- **git-std:** find the packages of a monorepo as the package managers do
+  ([#842]) ([2d2dde1]), closes [#790], [#822], [#825], [#828], [#837]
+- **git-std:** write the exact version of the release to package.json ([#835])
+  ([ef34f3c]), closes [#829]
+- **git-std:** stop for version files and patterns that cannot be used ([#826])
+  ([1d2036f]), closes [#814], [#812], [#800]
+- **git-std:** find versions by the structure of TOML and JSON files ([#815])
+  ([eb94faf]), closes [#799], [#798], [#804], [#806]
+- **git-std:** keep user files in init and read global options only before the
+  command ([#817]) ([b41d3f6]), closes [#793], [#795], [#796], [#810]
+- **git-std:** stop if the configuration cannot be read ([#803]) ([3698365]),
+  closes [#794]
+- **git-std:** make git std bump and git std tag agree on releases ([#797])
+  ([0643823]), closes [#775]
+- **git-std:** make init, bootstrap and doctor safe for unusual repositories
+  ([#788]) ([eb2502a]), closes [#751], [#754], [#760], [#761], [#762], [#764]
+- **git-std:** complete releases with links, lock files, odd paths and empty
+  releases ([#789]) ([b9b9c2d]), closes [#771], [#772], [#776], [#777], [#778],
+  [#779], [#780], [#781], [#782], [#784]
+- **git-std:** list each change once in the changelog and keep its links
+  ([#787]) ([648f10d]), closes [#765], [#768], [#769], [#773], [#783]
+- **git-std:** respect lock files, workspace.exclude, extra tags and special
+  paths ([#785]) ([e687917]), closes [#704], [#752], [#753], [#758], [#759],
+  [#767], [#770]
+- **git-std:** find every version file, or stop before a change ([#774])
+  ([8c80a40]), closes [#699], [#720], [#728], [#740], [#741]
+- **git-std:** treat a changelog range as lint does, and find its release tag
+  ([#756]) ([fd93d21]), closes [#547], [#552], [#629], [#630]
+- **git-std:** read a message from standard input and correct hook texts
+  ([#748]) ([5b38f03]), closes [#549], [#550], [#670], [#672], [#685], [#688],
+  [#723]
+
+### Refactoring
+
+- **git-std:** split doctor.rs and bump/monorepo.rs by concept ([#907])
+  ([0f33537]), closes [#886], [#855]
+
+### Documentation
+
+- **git-std:** correct hook examples and tighten the std-bump skill guards
+  ([#786]) ([e13bf59]), closes [#763], [#639]
+
+### BREAKING CHANGES
+
+- on a file system that ignores letter case, git std bump
+  exits with 2, and git std version --next and --label with 1, if the path
+  of a package differs from the tracked directory only in letter case. Before, the bump exited with 0 and did not
+  release the package, or released only a part of it.
+- git std bump exits with 2 if the write of a
+  version_files entry would join two numbers, replace only a part of the
+  current version, or replace a text before it. Before, it wrote a damaged
+  file and exited with 0.
+- git std bump --stable exits with 2 if .git-std.toml is a
+  symbolic link or if Git ignores it. Before, a link gave exit code 0, an
+  empty commit on the stable branch and a changed link target.
+- git std bump, version --next, version --label and tag
+  stop before any change if Git cannot create a tag of the release, or if
+  the tags of two releases cannot be told apart. git std bump also stops if
+  two packages in one directory would write different versions in the same
+  built-in version file. Before, the bump stopped after the commit, hid the
+  existing tag or read the version of another release.
+- a Deno workspace list in which no entry gives a
+  package stops the bump. 0.13.0 released the root alone. The name of a
+  missing Deno directory is no commit scope, so strict lint refuses it.
+- with scheme = "patch", bump --release-as with a
+  version or another word than patch exits with 2; before, it
+  released the next patch version. bump --first-release with a
+  version tag stops because the tag exists; before, it released the
+  next patch version.
+- with semver, bump --prerelease together with
+  --release-as or --first-release exits with 2; before, it released a
+  stable version.
+- `git std bump --stable` together with `--release-as`,
+  `--prerelease` or `--first-release` stops with exit code 2. Before, the three
+  options were ignored.
+- `git std bump --minor` without `--stable` stops with exit
+  code 2. Before, `--minor` was ignored.
+- version --next and --label exit with 1 when the tag
+  of the next version exists; when a version file cannot be read, is
+  not valid or is a symbolic link; when monorepo = true has no
+  packages; when two packages have the same name or the same tags; and
+  with calver when a version_files pattern is not valid. Before, they
+  printed a version with exit code 0. With --format json and a version
+  tag, next and label are null in these states.
+- git std bump, git std changelog and git std
+  version --next, --label and --describe now stop with exit code 1
+  in a shallow clone that lacks commits of the range they read;
+  before, they gave a result from the incomplete history with exit
+  code 0. Fetch the history with git fetch --unshallow --tags, or
+  set fetch-depth: 0 in the CI checkout. A monorepo package without
+  a tag, and a package range that contains a boundary commit, need
+  the whole history.
+- git std version --next and --label now print the
+  version and the label that git std bump plans in a repository
+  without a version tag, with exit code 0; use git std version
+  without a flag to test for a missing tag. With calver in monorepo
+  mode and no commit since the root tag, --next prints the current
+  version and --label prints none. git std bump --prerelease now
+  stops with exit code 2 when scheme = "patch" and --stable is not
+  given; before, the flag was ignored and a stable patch release was
+  made.
+- in a [[version_files]] path, a name with a wildcard
+  no longer matches node_modules, and `**` no longer goes into a
+  directory node_modules or into a link to a directory. A version file
+  that only such a search reached is no longer updated. To update a
+  file below node_modules, name that directory in the path without a
+  wildcard. A file behind a link cannot be updated through the link,
+  so name its real path. Before, a file behind a link that `**` reached
+  stopped the bump with `cannot update <file>: symbolic link`, and now
+  the bump goes on without that file. A name with a wildcard that
+  starts with a dot, such as `.*`, no longer matches . and .., so
+  `.*/VERSION` no longer gives the VERSION file of the repository root
+  or the one of its parent directory.
+- with scheme = "patch", git std version --next prints
+  the next patch version and --label prints patch, where both followed
+  the kind of the commits before. In a Poetry project, the bump writes
+  the exact version of the release to pyproject.toml, such as
+  1.1.0-rc.0 or 2027.01.0, where Poetry 2.3 and later wrote 1.1.0rc0
+  or 2027.1.0. The bump no longer runs poetry version for a
+  pyproject.toml without a version, so Poetry 1 no longer adds a
+  version line to it. The bump stops with exit code 2 if poetry version
+  removes the version. In an npm workspace, the name of a package below
+  node_modules is no longer a commit scope, and git std tag refuses a
+  release commit that names such a package. A workspaces list with an
+  entry that names node_modules and no member now always stops the bump
+  with "no packages found", also if the dependencies are not installed.
+  A list whose entries with a wildcard find only links to directories,
+  or stop at such a link before their last name, stops the bump in the
+  same way, where it released the root alone before. The package in a
+  directory behind such a link is no longer a commit scope.
+- git std hook enable and git std hook disable exit with
+  1 and change nothing if the hook file that the command has to change is
+  not a git-std shim, for example a script of the user or a link. Rename
+  such a file by hand. In the JSON output of git std hook list and git std
+  doctor, enabled is false for a script without a call of "git std hook
+  run" or "git-std hook run" for the hook, for a directory and for a shim
+  of the first versions. A call on a comment line does not count. git-std
+  reads only the text of the script, so enabled is also false, and git std
+  doctor exits with 1, for a working script that calls git-std through
+  another file, from another language or through a variable for the
+  program. Do not add a second call to such a script: add the comment
+  `# git std hook run <hook>` at the end of the line that leads to the call.
+  Except on Windows, enabled is also false for a file that its owner
+  cannot execute, and for a carriage return at the end of the #! line or
+  of the line with the command. git std doctor exits with 1 for a shim of
+  the first versions, for such a carriage return, for a script, a
+  directory or a link without such a call if the .hooks file has commands,
+  for a script with such a call, also with the name of the hook in a
+  variable, if the .hooks file is missing (an empty .hooks file is
+  enough), and, in a repository with Git LFS rules, for a pre-push hook
+  that is a link to a shim.
+- `lint`, `commit`, `bump`, `changelog`, `version`,
+  `registry` and `--context` now stop for a `.git-std.toml` with a value
+  of the wrong type, a `scheme` other than `semver`, `calver` or `patch`,
+  a `scopes` string other than `"auto"`, a list element that is not a
+  string, or an entry of `version_files` or `packages` without a required
+  key. They used the default or skipped the entry before. With the root
+  scheme `calver`, a `calver_format` that is not valid is an error, not a
+  warning. This includes `YY.WW.DP`, which the documents named although no
+  version of git-std could use the token `DP`: use `YY.WW.PATCH`. `git std
+  tag` refuses a release commit that an older version made with such a
+  format, where that version warned and used `YYYY.MM.PATCH`: create the
+  tag of such a commit with `git tag`, or correct the format, remove the
+  section of that version from `CHANGELOG.md` and make the release commit
+  again. So the default commit-msg hook refuses each commit until the file
+  is repaired. `git std bump`, also with `--dry-run` and `--stable`, now
+  stops for a key that it does not know. `git std tag` now refuses a
+  release commit whose file has such a key. Before, it gave a warning for
+  most such keys and no message for `scheme`, `changelog` or
+  `version_files` in a table where they have no effect. For such a key,
+  `lint`, `commit`, `changelog`, `version`, `registry` and `--context`
+  only print a warning on stderr, and go on. On a terminal, the default
+  commit-msg hook does not show this warning, because a hook shows the
+  output of a command only if it fails: run `git std doctor`. `git std
+  doctor` prints no warning: it reports a hint for such a key and for a
+  value that cannot be used, and its exit code is then `1`, where it was
+  `0`. `hook`, `bootstrap` and `init` print nothing about the content of
+  the file. A file with `scheme` in `[versioning]`, which git-std 0.3.0 to
+  0.12.2 wrote with `bump --stable`, stops `git std bump` until `scheme =
+  "patch"` is moved to the top of the file, or until the key is deleted if
+  the top of the file has a `scheme` already. Such a stable branch without
+  a `scheme` at the top used semver before, and uses patch-only bumps
+  after the move. `git std tag` still tags a release commit with this one
+  key, and prints a warning.
+- if neither a Cargo nor an npm workspace gives a member, and the
+  workspace list of a deno.json has entries but gives no package, for example
+  because a pattern matches nothing, git std bump in monorepo mode without
+  [[packages]] stops with exit code 2, also with --stable. Before, it could
+  release the root alone. The subdirectories are not searched for version files in
+  this case.
+- some packages of a monorepo without [[packages]] had the name
+  of their directory, such as one, and now get the name in their manifest, such
+  as @s/one. This applies to these packages:
+  - a Deno member whose manifest has a comment, a trailing comma or a byte order
+    mark
+  - all members, if the deno.json or deno.jsonc in the root has one of these
+  - all npm members, if the package.json in the root starts with a byte order mark
+
+  In the last two cases, members outside crates/, packages/, modules/ and libs/
+  had no release before, and now have one.
+  In these two cases, git-std also released directories in crates/, packages/,
+  modules/ and libs/ that the list does not name, such as libs/helper with a
+  VERSION file. It does not release them any more, and there is no message. To
+  release them, list all packages in [[packages]].
+  The bump does not use the tags with the old name. If a package has only release
+  tags with the old name, for example one@3.0.0, the next bump stops and names the
+  last one. Give its commit a tag with the real name. Older releases do not need
+  one. Push this tag by its name, because --follow-tags does not send a
+  lightweight tag:
+
+  ```bash
+  git tag '@s/one@3.0.0' 'one@3.0.0^{commit}'
+  git push origin '@s/one@3.0.0'
+  ```
+
+  "git std tag" refuses a release commit of an older version with "unknown release
+  package" if it contains the old name, and creates no tag. Tag such a commit
+  before the update, or create its tags with "git tag" afterwards. If the tag of
+  the package has the new name, the next bump continues from it. If it has the old
+  name, the next bump stops and shows the command for the missing tag.
+  With strict = true or "git std lint --strict", the old name is still a commit
+  scope only if it is the name of a directory directly in crates/, packages/ or
+  modules/. For a package in another directory, for example libs/web, scopes =
+  ["web"] keeps the old scope. Such a list replaces the names of the directories
+  in these three, so add the ones that you use as scopes.
+- in monorepo mode without [[packages]], git std bump stops with
+  exit code 2 if a manifest that it reads to find the packages is not valid or
+  cannot be read. In the root, it reads Cargo.toml, package.json, and deno.json or
+  deno.jsonc in this order, until one of them gives members. So a package.json
+  with a comment also stops the bump of a Rust crate that is not a workspace. The
+  stop also applies to the package.json of an npm member, which was left out
+  before, and to the deno.json or deno.jsonc of a Deno member, also if the member
+  has no new commit. Correct the file that the error names.
+- in monorepo mode, git std bump stops with exit code 2 if two
+  packages have the same name, or if versioning.tag_template has no {name} and
+  there are two packages. This also applies if only one of the packages has new
+  commits, which gave a release before. Give each package its own name:
+  - for an npm or Cargo member, change the name in its manifest
+  - for a Deno member, set "name" in its deno.json
+  - for a package that is found by its version file, rename its directory
+  - or list all packages in [[packages]] with different names
+
+  For equal tags, add {name} to the template. A package with a new name, or a
+  template with a new form, has no release tag yet. To continue from the last
+  release, add a tag in the new form to its commit. The next bump stops and asks
+  for this tag only if the old tags have the name of the directory of a
+  discovered package, and no package has this name now. In the other cases, the
+  package is released with all its commits. Push the tag by its name,
+  because --follow-tags does not send a lightweight tag. For example:
+
+  ```bash
+  git tag 'web-two@1.0.0' 'web@1.0.0^{commit}'
+  git push origin 'web-two@1.0.0'
+  ```
+- git-std does not release these directories of an npm workspace
+  any more: a directory that an entry with "!" excludes, also if a later entry
+  names it, except in the form "apps/web/", a directory below it that only a
+  search through it finds, a hidden directory that only a wildcard matches, and
+  all directories below node_modules. To release one of them, list all packages in
+  [[packages]]. More members are found: `x/**` also gives x, and entries with "/"
+  at the start, `{a,b}`, `[^a]` or `a**`, and a list in workspaces.packages, are
+  now read as npm reads them. Before, git-std could find these packages only by
+  the scan of crates, packages, modules and libs, with the name of the directory.
+  They now have the name in their package.json, so that their tags have another
+  name. If such a package has only release tags with the name of the directory,
+  the next bump stops and names the tag. Add a tag with the new name to the same
+  commit and push it by its name, or keep the old name: list the packages in
+  [[packages]]. If a list gave no member before and gives members now, that scan
+  is not used any more. It then does not release a directory outside the list,
+  such as libs/helper with a VERSION file, and there is no message. To release
+  such a directory, list all packages in [[packages]]. The same applies to a Deno
+  workspace. Before, git-std ignored a list in workspaces.packages of
+  package.json, and released the members of the workspace list in deno.json. Now
+  the npm list decides if it gives a member. The members that only the Deno list
+  names are then not released, and there is no message. Deno itself uses both
+  lists. To release the members of both, list all packages in [[packages]]. A
+  member with one name in its package.json and another one in its deno.json now
+  has the name in the package.json. If its release tags have the other name, and
+  this is not the name of its directory, the bump does not find them and does not
+  stop: it releases all commits of the package again. Add a tag with the new name
+  to the commit of the last release before the next bump. "git std tag" refuses a
+  release commit of an older version with "unknown release package" if it names a
+  package that is not found any more or has another name now. Tag such commits
+  before the update, or create their tags with "git tag" afterwards. With strict =
+  true or "git std lint --strict", the name of the directory is still a commit
+  scope only if the directory is directly in crates/, packages/ or modules/. For a
+  package in another directory, for example libs/web, scopes = ["web"] keeps this
+  scope. Such a list replaces the names of the directories in these three, so add
+  the ones that you use as scopes. With `.*` in the workspaces list, the name of
+  the root is no longer a commit scope, unless "." is also in the list. If the
+  list matches packages and these rules leave none of them, for example
+  `["packages/*", "!packages/a"]` with only packages/a, that scan is not used
+  either: the bump stops with exit code 2 and "no packages found", also with
+  --stable, unless a Cargo or a Deno workspace gives a package. Before, "!" had no
+  effect there, and the bump released these packages. The bump stops with exit
+  code 2 if git-std does not support the pattern of an entry, for example
+  `!packages/@(a|b)`. List the packages in [[packages]] then.
+- git std bump stops with exit code 2 if a release tag has the
+  name of the directory of a discovered package, the commit of the tag contains
+  this directory, and one of these is true:
+  - The package has no release tag with its own name. This also applies to a
+    package that was renamed on purpose: before, the bump released it with all
+    its commits. It applies as well to a package without a release, if another
+    package had a directory with the same name and these tags.
+  - The package has such tags, but the tag with the name of the directory has a
+    higher version, and the version files of the package have this version. This
+    does not apply to calver.
+
+  There is no stop if another package has the name of the directory, if the tags
+  with the name of the directory are the tags of the root (tag_prefix = "app@" and
+  packages/app), or with --stable. Add a tag with the new name to the commit of
+  the old tag, and push it by its name, because --follow-tags does not send a
+  lightweight tag. Or list all packages in [[packages]].
+- The preversion, version and postversion scripts do not
+  run for a version that npm version would change, such as 2026.12.27.0. So
+  files that they build and stage are not in the release: use the
+  post-version hook. With workspaces=true and include-workspace-root=true,
+  the members of a workspace no longer get the version of the root: add an
+  entry in [[version_files]] with the paths of the members, such as
+  `packages/*/package.json`. With calver, --release-as stops for an empty
+  version, and for one with white space inside it, a control character, a
+  quote or a backslash.
+- `git std bump` stops before any change if it would write a
+  `package.json` that is not valid JSON, for example because it has comments or a
+  trailing comma. It checks this again after a `pre-bump` hook. An entry in
+  `version_files` does not prevent the stop. Correct the file: remove comments and
+  trailing commas, also if the package manager accepts them. The bump also stops
+  if a `pre-bump` hook removed the version from a file that the bump would write
+  without an entry in `version_files`. The hook can still remove the whole file, or
+  let a crate inherit its version.
+- `git std bump` stops with exit code 2 before any change, also
+  with `--dry-run` and `--stable`, if the `regex` of a `version_files` entry does
+  not compile or has no capture group. This also holds for an entry whose `path`
+  has no file and for an entry of a package that is not released. `git std
+  version` (except with calver) and `git std tag` fail for such an entry too.
+  Correct the entry in `.git-std.toml`. A release commit with such an entry cannot
+  be tagged with `git std tag`, because it reads the file of that commit.
+- on macOS and Windows, `git std bump` stops before any
+  change if an entry in `version_files` finds a version in a file that Git
+  tracks only with another case. Write the entry with the case that
+  `git ls-files` shows.
+- `git std bump` stops before any change if it would write a
+  `Cargo.toml`, `pyproject.toml` or `project.toml` that is not valid TOML, or a
+  `deno.json`, `deno.jsonc` or `project.json` that is not valid JSON. It checks this
+  again after a `pre-bump` hook. An entry in `version_files` does not prevent the
+  stop, also not for a `pyproject.toml` next to a `poetry.lock`. Correct the file.
+- the module `toml_helpers` of `standard-version` is private, and
+  its functions for the search in lines are removed. Use `CargoVersionFile` or
+  `PyprojectVersionFile`.
+- git std init and git std init --refresh end with exit code 1
+  if Git cannot stage the files. Before, they ended with 0.
+- git std init without --force keeps a hook script that is not a
+  shim of git-std. Before, it replaced or deleted the script.
+- git std init does not stage files that it does not change,
+  except an untracked .git-std.toml and the untracked .hooks file of an active
+  shim that it stages. So a second run that selects the same hooks does not stage
+  hook files that are not yet tracked.
+- git std lfs install ends with exit code 1 if the pre-push hook
+  is a link to a shim. Before, it changed the mode of the target and ended with 0.
+- --version, -V and --update after a command, as in
+  `git std lint --version`, are a usage error with exit code 2. Before, they
+  printed the version or started the update. `git std --version`, `git std -V`
+  and `git std --update` work as before.
+- a .git-std.toml that exists and cannot be read or parsed is
+  an error. Before, the commands used the defaults, with a warning for a file
+  that is not valid TOML and without a message in the other cases.
+- `bump --stable` ends with exit code 2 for such a file. Before,
+  it ended with 1 for a file that it could not read or parse, and it went on for
+  a link without a target.
+- `git std tag` ends with exit code 1, not 2, if the file of the
+  target commit is not valid UTF-8, and it refuses a commit in which
+  .git-std.toml is a directory.
+- `git std changelog --package` with --full or --range is a
+  usage error. Before, these options had no effect.
+- in standard-changelog, `VersionRelease::prev_tag` is now
+  `compare`, with both ends of the link, and `build_release` and
+  `build_tagged_release` take these two names.
+
+[0.14.0]: https://github.com/driftsys/git-std/compare/v0.13.0...v0.14.0
+[b3f40c6]: https://github.com/driftsys/git-std/commit/b3f40c6
+[#922]: https://github.com/driftsys/git-std/issues/922
+[3b50e96]: https://github.com/driftsys/git-std/commit/3b50e96
+[#918]: https://github.com/driftsys/git-std/issues/918
+[#830]: https://github.com/driftsys/git-std/issues/830
+[#839]: https://github.com/driftsys/git-std/issues/839
+[c31655c]: https://github.com/driftsys/git-std/commit/c31655c
+[#917]: https://github.com/driftsys/git-std/issues/917
+[#808]: https://github.com/driftsys/git-std/issues/808
+[#824]: https://github.com/driftsys/git-std/issues/824
+[#843]: https://github.com/driftsys/git-std/issues/843
+[40bb725]: https://github.com/driftsys/git-std/commit/40bb725
+[#915]: https://github.com/driftsys/git-std/issues/915
+[#831]: https://github.com/driftsys/git-std/issues/831
+[62dc0b0]: https://github.com/driftsys/git-std/commit/62dc0b0
+[#916]: https://github.com/driftsys/git-std/issues/916
+[#811]: https://github.com/driftsys/git-std/issues/811
+[#832]: https://github.com/driftsys/git-std/issues/832
+[721447c]: https://github.com/driftsys/git-std/commit/721447c
+[#914]: https://github.com/driftsys/git-std/issues/914
+[#841]: https://github.com/driftsys/git-std/issues/841
+[#845]: https://github.com/driftsys/git-std/issues/845
+[#851]: https://github.com/driftsys/git-std/issues/851
+[#853]: https://github.com/driftsys/git-std/issues/853
+[e2cdef3]: https://github.com/driftsys/git-std/commit/e2cdef3
+[#913]: https://github.com/driftsys/git-std/issues/913
+[#846]: https://github.com/driftsys/git-std/issues/846
+[#852]: https://github.com/driftsys/git-std/issues/852
+[76ab0be]: https://github.com/driftsys/git-std/commit/76ab0be
+[#912]: https://github.com/driftsys/git-std/issues/912
+[#897]: https://github.com/driftsys/git-std/issues/897
+[#898]: https://github.com/driftsys/git-std/issues/898
+[3354865]: https://github.com/driftsys/git-std/commit/3354865
+[#908]: https://github.com/driftsys/git-std/issues/908
+[#902]: https://github.com/driftsys/git-std/issues/902
+[#903]: https://github.com/driftsys/git-std/issues/903
+[#904]: https://github.com/driftsys/git-std/issues/904
+[#883]: https://github.com/driftsys/git-std/issues/883
+[a97e597]: https://github.com/driftsys/git-std/commit/a97e597
+[#906]: https://github.com/driftsys/git-std/issues/906
+[#901]: https://github.com/driftsys/git-std/issues/901
+[1b563b2]: https://github.com/driftsys/git-std/commit/1b563b2
+[#900]: https://github.com/driftsys/git-std/issues/900
+[#876]: https://github.com/driftsys/git-std/issues/876
+[#877]: https://github.com/driftsys/git-std/issues/877
+[#878]: https://github.com/driftsys/git-std/issues/878
+[e71a509]: https://github.com/driftsys/git-std/commit/e71a509
+[#899]: https://github.com/driftsys/git-std/issues/899
+[#870]: https://github.com/driftsys/git-std/issues/870
+[#871]: https://github.com/driftsys/git-std/issues/871
+[#872]: https://github.com/driftsys/git-std/issues/872
+[#873]: https://github.com/driftsys/git-std/issues/873
+[#874]: https://github.com/driftsys/git-std/issues/874
+[#875]: https://github.com/driftsys/git-std/issues/875
+[#880]: https://github.com/driftsys/git-std/issues/880
+[7c785cb]: https://github.com/driftsys/git-std/commit/7c785cb
+[#896]: https://github.com/driftsys/git-std/issues/896
+[#889]: https://github.com/driftsys/git-std/issues/889
+[#887]: https://github.com/driftsys/git-std/issues/887
+[251b96a]: https://github.com/driftsys/git-std/commit/251b96a
+[#890]: https://github.com/driftsys/git-std/issues/890
+[#882]: https://github.com/driftsys/git-std/issues/882
+[e08d752]: https://github.com/driftsys/git-std/commit/e08d752
+[#881]: https://github.com/driftsys/git-std/issues/881
+[#866]: https://github.com/driftsys/git-std/issues/866
+[#840]: https://github.com/driftsys/git-std/issues/840
+[#847]: https://github.com/driftsys/git-std/issues/847
+[#888]: https://github.com/driftsys/git-std/issues/888
+[4480149]: https://github.com/driftsys/git-std/commit/4480149
+[#868]: https://github.com/driftsys/git-std/issues/868
+[#859]: https://github.com/driftsys/git-std/issues/859
+[#861]: https://github.com/driftsys/git-std/issues/861
+[#862]: https://github.com/driftsys/git-std/issues/862
+[#864]: https://github.com/driftsys/git-std/issues/864
+[#865]: https://github.com/driftsys/git-std/issues/865
+[e9d5b83]: https://github.com/driftsys/git-std/commit/e9d5b83
+[#857]: https://github.com/driftsys/git-std/issues/857
+[#819]: https://github.com/driftsys/git-std/issues/819
+[#802]: https://github.com/driftsys/git-std/issues/802
+[#836]: https://github.com/driftsys/git-std/issues/836
+[2d2dde1]: https://github.com/driftsys/git-std/commit/2d2dde1
+[#842]: https://github.com/driftsys/git-std/issues/842
+[#790]: https://github.com/driftsys/git-std/issues/790
+[#822]: https://github.com/driftsys/git-std/issues/822
+[#825]: https://github.com/driftsys/git-std/issues/825
+[#828]: https://github.com/driftsys/git-std/issues/828
+[#837]: https://github.com/driftsys/git-std/issues/837
+[ef34f3c]: https://github.com/driftsys/git-std/commit/ef34f3c
+[#835]: https://github.com/driftsys/git-std/issues/835
+[#829]: https://github.com/driftsys/git-std/issues/829
+[1d2036f]: https://github.com/driftsys/git-std/commit/1d2036f
+[#826]: https://github.com/driftsys/git-std/issues/826
+[#814]: https://github.com/driftsys/git-std/issues/814
+[#812]: https://github.com/driftsys/git-std/issues/812
+[#800]: https://github.com/driftsys/git-std/issues/800
+[eb94faf]: https://github.com/driftsys/git-std/commit/eb94faf
+[#815]: https://github.com/driftsys/git-std/issues/815
+[#799]: https://github.com/driftsys/git-std/issues/799
+[#798]: https://github.com/driftsys/git-std/issues/798
+[#804]: https://github.com/driftsys/git-std/issues/804
+[#806]: https://github.com/driftsys/git-std/issues/806
+[b41d3f6]: https://github.com/driftsys/git-std/commit/b41d3f6
+[#817]: https://github.com/driftsys/git-std/issues/817
+[#793]: https://github.com/driftsys/git-std/issues/793
+[#795]: https://github.com/driftsys/git-std/issues/795
+[#796]: https://github.com/driftsys/git-std/issues/796
+[#810]: https://github.com/driftsys/git-std/issues/810
+[3698365]: https://github.com/driftsys/git-std/commit/3698365
+[#803]: https://github.com/driftsys/git-std/issues/803
+[#794]: https://github.com/driftsys/git-std/issues/794
+[0643823]: https://github.com/driftsys/git-std/commit/0643823
+[#797]: https://github.com/driftsys/git-std/issues/797
+[#775]: https://github.com/driftsys/git-std/issues/775
+[eb2502a]: https://github.com/driftsys/git-std/commit/eb2502a
+[#788]: https://github.com/driftsys/git-std/issues/788
+[#751]: https://github.com/driftsys/git-std/issues/751
+[#754]: https://github.com/driftsys/git-std/issues/754
+[#760]: https://github.com/driftsys/git-std/issues/760
+[#761]: https://github.com/driftsys/git-std/issues/761
+[#762]: https://github.com/driftsys/git-std/issues/762
+[#764]: https://github.com/driftsys/git-std/issues/764
+[b9b9c2d]: https://github.com/driftsys/git-std/commit/b9b9c2d
+[#789]: https://github.com/driftsys/git-std/issues/789
+[#771]: https://github.com/driftsys/git-std/issues/771
+[#772]: https://github.com/driftsys/git-std/issues/772
+[#776]: https://github.com/driftsys/git-std/issues/776
+[#777]: https://github.com/driftsys/git-std/issues/777
+[#778]: https://github.com/driftsys/git-std/issues/778
+[#779]: https://github.com/driftsys/git-std/issues/779
+[#780]: https://github.com/driftsys/git-std/issues/780
+[#781]: https://github.com/driftsys/git-std/issues/781
+[#782]: https://github.com/driftsys/git-std/issues/782
+[#784]: https://github.com/driftsys/git-std/issues/784
+[648f10d]: https://github.com/driftsys/git-std/commit/648f10d
+[#787]: https://github.com/driftsys/git-std/issues/787
+[#765]: https://github.com/driftsys/git-std/issues/765
+[#768]: https://github.com/driftsys/git-std/issues/768
+[#769]: https://github.com/driftsys/git-std/issues/769
+[#773]: https://github.com/driftsys/git-std/issues/773
+[#783]: https://github.com/driftsys/git-std/issues/783
+[e687917]: https://github.com/driftsys/git-std/commit/e687917
+[#785]: https://github.com/driftsys/git-std/issues/785
+[#704]: https://github.com/driftsys/git-std/issues/704
+[#752]: https://github.com/driftsys/git-std/issues/752
+[#753]: https://github.com/driftsys/git-std/issues/753
+[#758]: https://github.com/driftsys/git-std/issues/758
+[#759]: https://github.com/driftsys/git-std/issues/759
+[#767]: https://github.com/driftsys/git-std/issues/767
+[#770]: https://github.com/driftsys/git-std/issues/770
+[8c80a40]: https://github.com/driftsys/git-std/commit/8c80a40
+[#774]: https://github.com/driftsys/git-std/issues/774
+[#699]: https://github.com/driftsys/git-std/issues/699
+[#720]: https://github.com/driftsys/git-std/issues/720
+[#728]: https://github.com/driftsys/git-std/issues/728
+[#740]: https://github.com/driftsys/git-std/issues/740
+[#741]: https://github.com/driftsys/git-std/issues/741
+[fd93d21]: https://github.com/driftsys/git-std/commit/fd93d21
+[#756]: https://github.com/driftsys/git-std/issues/756
+[#547]: https://github.com/driftsys/git-std/issues/547
+[#552]: https://github.com/driftsys/git-std/issues/552
+[#629]: https://github.com/driftsys/git-std/issues/629
+[#630]: https://github.com/driftsys/git-std/issues/630
+[5b38f03]: https://github.com/driftsys/git-std/commit/5b38f03
+[#748]: https://github.com/driftsys/git-std/issues/748
+[#549]: https://github.com/driftsys/git-std/issues/549
+[#550]: https://github.com/driftsys/git-std/issues/550
+[#670]: https://github.com/driftsys/git-std/issues/670
+[#672]: https://github.com/driftsys/git-std/issues/672
+[#685]: https://github.com/driftsys/git-std/issues/685
+[#688]: https://github.com/driftsys/git-std/issues/688
+[#723]: https://github.com/driftsys/git-std/issues/723
+[0f33537]: https://github.com/driftsys/git-std/commit/0f33537
+[#907]: https://github.com/driftsys/git-std/issues/907
+[#886]: https://github.com/driftsys/git-std/issues/886
+[#855]: https://github.com/driftsys/git-std/issues/855
+[e13bf59]: https://github.com/driftsys/git-std/commit/e13bf59
+[#786]: https://github.com/driftsys/git-std/issues/786
+[#763]: https://github.com/driftsys/git-std/issues/763
+[#639]: https://github.com/driftsys/git-std/issues/639
+
 ## [0.13.0] (2026-12-25)
 
 ### Changed Behaviour
