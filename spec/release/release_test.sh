@@ -77,7 +77,10 @@ validate_workflow_shape() {
         ]
         abort "hosted verification is not wired" unless hosted_lines == expected_hosted_lines
         upload_paths = steps.find { |step| step["name"] == "Upload artifacts" }.fetch("with").fetch("path").lines.map(&:strip).reject(&:empty?)
-        release_files = jobs.fetch("release").fetch("steps").find { |step| step["name"] == "Create release" }.fetch("with").fetch("files").lines.map(&:strip).reject(&:empty?)
+        release_inputs = jobs.fetch("release").fetch("steps").find { |step| step["name"] == "Create release" }.fetch("with")
+        prerelease = "${{ contains(github.ref_name, " + 39.chr + "-" + 39.chr + ") }}"
+        abort "prerelease tag becomes the latest release" unless release_inputs["prerelease"] == prerelease
+        release_files = release_inputs.fetch("files").lines.map(&:strip).reject(&:empty?)
         upload_prefix = "release-assets/git-std-${{ matrix.target }}"
         release_prefix = "git-std-*"
         suffixes = %w[.tar.gz .tar.gz.sha256 .tar.gz.sigstore.json .tar.gz.spdx.json .tar.gz.provenance.sigstore.json]
@@ -275,6 +278,10 @@ test_workflow_shape_rejects_steps_that_can_be_skipped() {
 
 test_workflow_shape_rejects_a_workflow_without_manual_run() {
     assert_shape_error 's|^  workflow_dispatch:|  # workflow_dispatch:|' "no manual run"
+}
+
+test_workflow_shape_rejects_a_prerelease_that_becomes_the_latest_release() {
+    assert_shape_error '/^ *prerelease:/d' "prerelease tag becomes the latest release"
 }
 
 test_workflow_shape_accepts_an_exact_provenance_version() {

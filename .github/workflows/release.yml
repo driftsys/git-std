@@ -247,6 +247,9 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           name: ${{ github.ref_name }}
+          # A tag such as v1.2.3-rc.0 must not become the latest release, which
+          # install.sh downloads.
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             git-std-*.tar.gz
             git-std-*.tar.gz.sha256
