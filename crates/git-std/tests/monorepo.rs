@@ -634,7 +634,7 @@ fn calver_monorepo_dry_run_shows_date_version() {
     assert!(output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     // Version should contain current year.
-    let year = chrono_free_current_year();
+    let (year, _) = current_year_and_month();
     assert!(
         stderr.contains(&year),
         "expected calver year {year} in output: {stderr}"
@@ -646,8 +646,7 @@ fn calver_monorepo_patch_increments_same_period() {
     let dir = tempfile::tempdir().unwrap();
     init_calver_monorepo(dir.path());
 
-    let year = chrono_free_current_year();
-    let month = chrono_free_current_month();
+    let (year, month) = current_year_and_month();
     let first_tag = format!("core@{year}.{month}.0");
     let root_tag = format!("v{year}.{month}.0");
 
@@ -673,34 +672,14 @@ fn calver_monorepo_patch_increments_same_period() {
     );
 }
 
-/// Get current year as string without chrono dependency.
-fn chrono_free_current_year() -> String {
-    let secs = std::time::SystemTime::now()
+/// The current year and month in UTC, without a zero before the month.
+fn current_year_and_month() -> (String, String) {
+    let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
-    let days = secs / 86400;
-    // Howard Hinnant algorithm (simplified).
-    let z = days + 719468;
-    let era = z.div_euclid(146097);
-    let doe = z.rem_euclid(146097);
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe + era * 400;
-    y.to_string()
-}
-
-/// Get current month (1–12) as string without chrono dependency.
-fn chrono_free_current_month() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
-    let days = secs / 86400;
-    let z = days + 719468;
-    let doe = z.rem_euclid(146097);
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    m.to_string()
+        .unwrap();
+    let date = standard_changelog::format_date(now.as_secs() as i64);
+    let mut parts = date.split('-');
+    let year = parts.next().unwrap().to_owned();
+    let month = parts.next().unwrap().trim_start_matches('0').to_owned();
+    (year, month)
 }

@@ -207,3 +207,19 @@ fn git_commit_hooks_stage_outputs_and_failure_preserves_index() {
         }
     }
 }
+
+#[test]
+fn unstaged_hook_output_is_warned_only_for_a_commit() {
+    for args in [&[][..], &["--no-commit"]] {
+        let repo = fixture("post-version", "! echo changed > metadata.txt\n");
+        let output = bump(&repo, args);
+        assert!(output.status.success(), "{output:?}");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            errors.contains("warning: metadata.txt changed and is not in the release commit"),
+            args.is_empty(),
+            "{errors}"
+        );
+        assert_eq!(repo.git(&["show", "HEAD:metadata.txt"]), "1.0.0");
+    }
+}

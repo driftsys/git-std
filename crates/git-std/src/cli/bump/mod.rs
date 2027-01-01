@@ -20,6 +20,7 @@ mod shared_tags;
 mod shared_version_file;
 mod stable;
 mod stable_config;
+mod unreleased_changes;
 mod version_facts;
 mod version_files;
 

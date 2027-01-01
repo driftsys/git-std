@@ -4,7 +4,9 @@ use crate::cli::bump::BumpOptions;
 use crate::cli::bump::monorepo_root::RootPlan;
 use crate::cli::bump::version_files::DEPENDENCIES;
 use crate::config::ProjectConfig;
-use crate::ecosystem::{CrateVersions, LockSyncs, PackageVersions, VersionFileFailure};
+use crate::ecosystem::{
+    CrateVersions, LockSyncs, ManifestVersions, PackageVersions, VersionFileFailure,
+};
 use crate::ui;
 use std::path::{Path, PathBuf};
 
@@ -23,7 +25,7 @@ pub(super) fn write_versions(
     if opts.format != OutputFormat::Json {
         print_versions(workdir, &updated);
     }
-    let (mut all_modified, mut lock_syncs, crates) = result?;
+    let (mut all_modified, mut lock_syncs, crates, manifest_versions) = result?;
 
     let manifests = crates.update_dependencies()?;
     lock_syncs.add_crates(workdir, &manifests);
@@ -36,18 +38,21 @@ pub(super) fn write_versions(
     }
     lock_syncs.add_node(workdir, &all_modified);
 
-    Ok((all_modified, lock_syncs.run(workdir)))
+    let synced = lock_syncs.run(workdir);
+    manifest_versions.restore()?;
+    Ok((all_modified, synced))
 }
 
 /// Write the new versions, and add each change to `updated`. Returns the modified paths,
-/// the lock files to sync, and the crates whose dependency entries need an update.
+/// the lock files to sync, the crates whose dependency entries need an update, and the
+/// versions that each `package.json` must keep.
 fn write_version_files(
     workdir: &Path,
     config: &ProjectConfig,
     root_plan: &Option<RootPlan>,
     package_plans: &[PackageBumpPlan],
     updated: &mut Vec<standard_version::UpdateResult>,
-) -> Result<(Vec<PathBuf>, LockSyncs, CrateVersions), VersionFileFailure> {
+) -> Result<(Vec<PathBuf>, LockSyncs, CrateVersions, ManifestVersions), VersionFileFailure> {
     let all_packages = config.resolved_packages(workdir);
     let mut all_modified: Vec<PathBuf> = Vec::new();
     let mut lock_syncs = LockSyncs::default();
@@ -81,6 +86,12 @@ fn write_version_files(
     let all_dirs: Vec<PathBuf> = all_packages.iter().map(|p| workdir.join(&p.path)).collect();
     let crates = CrateVersions::read(workdir, &all_dirs);
 
+    let mut manifest_versions = ManifestVersions::default();
+    for dir in &all_dirs {
+        manifest_versions.record(dir);
+    }
+    manifest_versions.record(workdir);
+
     for plan in package_plans {
         let pkg_dir = workdir.join(&plan.path);
 
@@ -90,8 +101,10 @@ fn write_version_files(
             &plan.new_version,
             custom_files.map_or(&[], Vec::as_slice),
             &versions,
+            &mut manifest_versions,
         )?;
 
+        manifest_versions.record_written(&bump_result);
         updated.extend(bump_result.update_results.iter().cloned());
 
         all_modified.extend(bump_result.update_results.iter().map(|r| r.path.clone()));
@@ -109,15 +122,21 @@ fn write_version_files(
     if let Some(root) = root_plan {
         let custom_files: Vec<standard_version::CustomVersionFile> =
             crate::config::resolve_custom_version_files(workdir, &config.version_files);
-        let bump_result =
-            crate::ecosystem::write_versions(workdir, &root.new_version, &custom_files, &versions)?;
+        let bump_result = crate::ecosystem::write_versions(
+            workdir,
+            &root.new_version,
+            &custom_files,
+            &versions,
+            &mut manifest_versions,
+        )?;
+        manifest_versions.record_written(&bump_result);
         updated.extend(bump_result.update_results.iter().cloned());
         all_modified.extend(bump_result.update_results.iter().map(|r| r.path.clone()));
         all_modified.extend(bump_result.modified_paths);
         lock_syncs.add("", bump_result.lock_ecosystems);
     }
 
-    Ok((all_modified, lock_syncs, crates))
+    Ok((all_modified, lock_syncs, crates, manifest_versions))
 }
 
 /// Print each file once, with its version before and after the bump. The root and a

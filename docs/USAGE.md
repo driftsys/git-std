@@ -128,14 +128,18 @@ exit code `2` (`GITSTD-IO-READ` in JSON mode), also if the same edit made the
 tree dirty. For a bump, also with `--dry-run`, a file with a key that git-std
 does not know cannot be used.
 
-Git-std stages its managed version files, synced lock files, and changelog. It
-does not stage an untracked file that Git ignores: such a version file or
+Git-std stages its managed version files, synced lock files, and changelog.
+It also stages changed tracked `package-lock.json` and `npm-shrinkwrap.json`
+files, even if synchronization failed. It does not stage an untracked file
+that Git ignores: such a version file or
 changelog is updated, and such a lock file is synced, but the release commit
 does not contain them. A `VERSION` file that Git ignores is updated only by an
 entry in `version_files`.
-Lifecycle hooks must explicitly stage extra release outputs with `git add` or
+Lifecycle hooks must explicitly stage other release outputs with `git add` or
 `git rm`. The release commit includes the resulting index, including hook-staged
-additions, modifications, and deletions. Unstaged extra outputs are left out.
+additions, modifications, and deletions. Other unstaged extra outputs are
+left out. After the release commit, each tracked file with unstaged changes
+gets a warning.
 `post-bump` runs after the release commit and cannot add files to it.
 
 With `--no-commit`, release finalization skips staging, committing, and tagging;

@@ -242,11 +242,19 @@ pub(super) fn finalize_bump(
 
     // Update all detected version files and sync ecosystem lock files.
     let crates = crate::ecosystem::CrateVersions::read(workdir, &[]);
-    let bump_result =
-        match crate::ecosystem::write_versions(workdir, new_version, &custom_files, &packages) {
-            Ok(result) => result,
-            Err(failure) => return version_file_failure(opts, workdir, &failure),
-        };
+    let mut manifests = crate::ecosystem::ManifestVersions::default();
+    manifests.record(workdir);
+    let bump_result = match crate::ecosystem::write_versions(
+        workdir,
+        new_version,
+        &custom_files,
+        &packages,
+        &mut manifests,
+    ) {
+        Ok(result) => result,
+        Err(failure) => return version_file_failure(opts, workdir, &failure),
+    };
+    manifests.record_written(&bump_result);
     let version_results = bump_result.update_results;
     let mut extra_modified = bump_result.modified_paths;
     let changed_dependencies = match crates.update_dependencies() {
@@ -258,6 +266,9 @@ pub(super) fn finalize_bump(
     lock_syncs.add("", bump_result.lock_ecosystems);
     lock_syncs.add_crates(workdir, &changed_dependencies);
     let synced_locks = lock_syncs.run(workdir);
+    if let Err(failure) = manifests.restore() {
+        return version_file_failure(opts, workdir, &failure);
+    }
 
     if let Err(code) = run_lifecycle_hook("post-version", &[new_version], opts.format) {
         return lifecycle_failure(opts, "post-version", code);
@@ -349,7 +360,7 @@ pub(super) fn finalize_bump(
             paths_to_stage.push(lock.as_str());
         }
 
-        if let Err(e) = git::stage_files(workdir, &paths_to_stage) {
+        if let Err(e) = super::unreleased_changes::stage(workdir, &paths_to_stage) {
             return machine_or_human_error(
                 opts,
                 "GITSTD-GIT-OPERATION",
@@ -375,6 +386,7 @@ pub(super) fn finalize_bump(
             );
         }
 
+        super::unreleased_changes::warn(workdir);
         ui::blank();
         if opts.format != OutputFormat::Json {
             ui::info(&format!("Committed: {}", commit_msg.green()));
