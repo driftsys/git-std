@@ -11,6 +11,14 @@ pub fn workdir(dir: &Path) -> Result<PathBuf, GitError> {
     Ok(PathBuf::from(output))
 }
 
+/// Tracked files with unstaged changes, relative to the repository root.
+pub fn unstaged_files(dir: &Path) -> Result<Vec<String>, GitError> {
+    Ok(git(dir, &["diff", "--name-only", "-z"])?
+        .split_terminator('\0')
+        .map(str::to_owned)
+        .collect())
+}
+
 /// Stage the given files. Files that do not exist on disk are silently
 /// skipped (matching the previous git2 behavior). An untracked file that Git
 /// ignores is skipped too: the release does not contain it.

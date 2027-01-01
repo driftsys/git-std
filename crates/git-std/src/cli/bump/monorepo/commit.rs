@@ -34,7 +34,7 @@ pub(super) fn commit_and_tag(
         paths_to_stage.push(lock.clone());
     }
     let stage_refs: Vec<&str> = paths_to_stage.iter().map(|s| s.as_str()).collect();
-    git::stage_files(workdir, &stage_refs)
+    crate::cli::bump::unreleased_changes::stage(workdir, &stage_refs)
         .map_err(|e| git_failure(opts, format!("cannot stage files: {e}")))?;
 
     let commit_msg = build_commit_message(root_plan, package_plans);
@@ -47,6 +47,8 @@ pub(super) fn commit_and_tag(
     };
     git::commit_with_flags(dir, &commit_msg, &flags)
         .map_err(|e| git_failure(opts, format!("cannot create commit: {e}")))?;
+
+    crate::cli::bump::unreleased_changes::warn(workdir);
 
     if opts.format != OutputFormat::Json {
         ui::blank();

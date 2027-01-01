@@ -490,7 +490,11 @@ changelog, commit, and tag.
    bump. When a custom `[[version_files]]` entry changes,
    the lock files of all ecosystems in the root are synced.
    The synced files are part of the release commit,
-   except untracked files that Git ignores. If there
+   except untracked files that Git ignores.
+   A tracked `package-lock.json` or `npm-shrinkwrap.json` that changed is
+   part of the release commit too, also if it was not synced or its sync
+   failed: `npm version` writes the new version into it. A deleted one is
+   not. If there
    are both a `uv.lock` and a `poetry.lock`, only
    `uv.lock` is synced. The plan of a dry run can also
    name a lock file that the bump does not sync, when
@@ -544,6 +548,18 @@ changelog, commit, and tag.
    build and add with `git add` are not in the release.
    Use the `post-version` hook instead.
 
+   A setting or a script of npm can change the version in another
+   `package.json` than the one that the bump wrote, or change it again
+   while a lock file is synced. After the lock files are synced, the bump
+   reads the `package.json` of the root and each `package.json` that it
+   wrote. A monorepo bump also reads the one of each package, and does this
+   check after each `npm version` too, before the entries in
+   `version_files`. If the version is not the one from before the first
+   write, or the one that the bump wrote, the bump writes that version again
+   and gives a warning. If the file now has no version or cannot be read,
+   the bump stops with exit code `2`. The hooks `post-version` and
+   `post-changelog` run later, and their changes are not checked.
+
    With the settings `workspaces=true` and
    `include-workspace-root=true` in `.npmrc`,
    `npm version` writes no other `package.json` than the
@@ -576,7 +592,13 @@ changelog, commit, and tag.
     an entry in `version_files`), and the release commit does not contain it.
     Commit the resulting index, also including
     outputs explicitly staged by lifecycle hooks. Do not automatically stage
-    extra hook outputs or substitute their unstaged contents. A release can
+    extra hook outputs or substitute their unstaged contents, except the npm
+    lock files described in step 8.
+    After the commit, the bump gives a warning for each tracked file that
+    still has a change that is not staged, for example
+    `gen.txt changed and is not in the release commit`: a later bump refuses
+    this work tree. If Git cannot list the changed files, the bump adds no lock
+    file here and gives no such warning. A release can
     change no file, for example with `--skip-changelog` in a repository without
     a version file. Its commit is then empty.
 12. Create annotated tag: `<tag_prefix><version>`.
@@ -1661,7 +1683,8 @@ In a bump of a single project, git-std computes the text of `CHANGELOG.md` befor
 - `?` (advisory) commands: non-zero exit prints a warning,
   bump continues.
 - `~` (fix) commands: treated as `!`, with a warning. There is no fix mode: as
-  for any other command, extra outputs must be staged with `git add`.
+  for any other command, extra outputs must be staged with `git add`, except
+  the npm lock files described in section 2.3, step 8.
 - A pattern at the end of a line is a part of the command (`chmod +x bin/*`), and
   `sh` expands it. It is not a filter. Not every `sh` expands braces
   (`*.{js,css}`).
@@ -1688,7 +1711,9 @@ In a bump of a single project, git-std computes the text of `CHANGELOG.md` befor
   or `git rm`. These staged additions, modifications, and deletions are included
   in signed and unsigned release commits. Git-std still stages its own managed
   release paths automatically, except a file that Git ignores and does not
-  track. Extra unstaged outputs are excluded.
+  track. Extra unstaged outputs are excluded, except the npm lock files
+  described in step 8. The bump names tracked files that remain changed in a
+  warning (section 2.3, step 11).
 - `--no-commit` skips release finalization's staging, commit, and tag phases; hook
   staging remains. Stable-branch setup retains its separate configuration commit.
   Failed hooks or commits leave outputs for inspection without automatic cleanup.

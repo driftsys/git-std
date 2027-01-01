@@ -19,7 +19,7 @@ pub use mutate::{
     CommitFlags, add, add_tracked, branch_exists, checkout_branch, commit_with_flags,
     create_annotated_tag, create_branch, create_signed_tag, first_tag_on_remote, is_ignored,
     is_tracked, is_untracked, is_working_tree_dirty, push_follow_tags, stage_files,
-    stage_tracked_modified, workdir,
+    stage_tracked_modified, unstaged_files, workdir,
 };
 pub use query::{
     commit_date, config_value, current_branch, detect_host, head_oid, push_remote,

@@ -11,6 +11,7 @@ mod file_io;
 mod flutter;
 mod gradle;
 mod lock_sync;
+mod manifest_versions;
 mod member_deps;
 mod members;
 mod node;
@@ -30,6 +31,7 @@ pub(crate) use detected::built_in_version;
 pub use detected::dry_run_version_files;
 pub use file_io::VersionFileFailure;
 pub(crate) use lock_sync::{LockSyncs, nested_lock_files, root_ecosystems_used_in};
+pub(crate) use manifest_versions::ManifestVersions;
 pub(crate) use member_deps::CrateVersions;
 pub(crate) use members::member_manifests;
 pub(crate) use packages::PackageVersions;
@@ -285,11 +287,12 @@ fn all_ecosystems() -> Vec<Box<dyn Ecosystem>> {
 /// `packages` lists the packages of a monorepo and the crates that have their
 /// version from a package. The ecosystems do not write `new_version` into their
 /// manifests, except the one in `root`.
-pub fn write_versions(
+pub(crate) fn write_versions(
     root: &Path,
     new_version: &str,
     custom_files: &[CustomVersionFile],
     packages: &PackageVersions,
+    manifests: &mut ManifestVersions,
 ) -> Result<BumpResult, VersionFileFailure> {
     // The other updates change the versions that this compares.
     let plain_directories = plain::directories(root, custom_files, packages);
@@ -356,6 +359,7 @@ pub fn write_versions(
         }
     }
 
+    manifests.record_only(root)?;
     let custom_count_before = update_results.len();
 
     // Process custom [[version_files]] via regex engine.
